@@ -16,6 +16,15 @@ fun signingValue(prop: String, env: String): String? =
     keyProps.getProperty(prop) ?: System.getenv(env)?.takeIf { it.isNotEmpty() }
 val releaseStoreFile = signingValue("storeFile", "ANDROID_KEYSTORE_PATH")
 
+// 测试包：包名加 .debug 后缀、桌面名叫 X-Music Debug，能和正式版同时装在手机上。
+// 打开方式：环境变量 X_MUSIC_TEST_BUILD=1，或 flutter build apk --android-project-arg testBuild=true。
+// 正式发布（release.yml）不设它，包名保持不变。
+val isTestBuild: Boolean = run {
+    val v = (project.findProperty("testBuild")?.toString() ?: System.getenv("X_MUSIC_TEST_BUILD") ?: "")
+        .trim().lowercase()
+    v == "1" || v == "true" || v == "yes"
+}
+
 android {
     namespace = "io.github.hoadl114514.netease_client"
     compileSdk = flutter.compileSdkVersion
@@ -39,6 +48,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appLabel"] = "X-Music"
     }
 
     signingConfigs {
@@ -55,6 +65,17 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            if (isTestBuild) {
+                applicationIdSuffix = ".debug"
+                versionNameSuffix = "-debug"
+                manifestPlaceholders["appLabel"] = "X-Music Debug"
+            }
+        }
+        // flutter run 装的 debug 包同样带后缀，不会覆盖手机上的正式版。
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            manifestPlaceholders["appLabel"] = "X-Music Debug"
         }
     }
 }
