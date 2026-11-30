@@ -1483,6 +1483,7 @@ class NeteaseApi {
             ArtistRef('${a['id']}', '${a['name']}'),
       ],
       albumId: album is Map && _int(album['id']) > 0 ? '${album['id']}' : null,
+      origin: SongOrigin.fromCode(_int(raw['originCoverType'])),
     );
   }
 

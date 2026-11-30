@@ -102,11 +102,18 @@ class SongTile extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    [song.artist, if (song.album.isNotEmpty) song.album].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, color: context.colors.textSecondary),
+                  Row(
+                    children: [
+                      if (song.origin.label case final l?) ...[OriginBadge(l), const SizedBox(width: 6)],
+                      Expanded(
+                        child: Text(
+                          [song.artist, if (song.album.isNotEmpty) song.album].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, color: context.colors.textSecondary),
+                        ),
+                      ),
+                    ],
                   ),
                   if (footer case final f?) ...[const SizedBox(height: 3), f],
                 ],
@@ -125,6 +132,33 @@ class SongTile extends StatelessWidget {
                 onPressed: () => showSongActions(context, song, onRemove: onRemove),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 「原唱」/「翻唱」小标签，和网易云官方客户端一样放在歌手前面。
+class OriginBadge extends StatelessWidget {
+  const OriginBadge(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        border: Border.all(color: context.scheme.primary.withValues(alpha: 0.7)),
+        borderRadius: BorderRadius.circular(AppRadius.tag),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: context.scheme.primary,
+          height: 1.3,
         ),
       ),
     );
