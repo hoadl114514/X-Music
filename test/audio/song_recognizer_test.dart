@@ -52,6 +52,9 @@ class _FakeBackend implements RecognitionBackend {
   }) async => notices.add((success, title, text));
 
   @override
+  Future<void> openNotificationSettings() async {}
+
+  @override
   Future<void> stop() async {
     stops++;
     recording = false;

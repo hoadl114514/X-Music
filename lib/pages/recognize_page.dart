@@ -166,6 +166,15 @@ class _RecognizePageState extends State<RecognizePage> {
                       .playQueue([for (final m in r.matches) m.song], start: i, title: '听歌识曲'),
             ),
         ],
+        const SizedBox(height: 16),
+        // ColorOS 等系统默认关掉第三方应用的横幅通知，应用自己打不开，只能引导用户去设置里勾选。
+        Center(
+          child: TextButton.icon(
+            onPressed: r.backend.openNotificationSettings,
+            icon: const Icon(Icons.notifications_active_outlined, size: 18),
+            label: const Text('结果通知没有横幅？去设置开启'),
+          ),
+        ),
       ],
     );
   }

@@ -45,6 +45,9 @@ abstract class RecognitionBackend {
 
   /// 识别结束（成功或失败）时发一条系统通知，锁屏和横幅都会显示。
   Future<void> notifyResult({required bool success, required String title, required String text});
+
+  /// 打开识别结果通知的系统设置（部分系统要在这里手动开启横幅通知）。
+  Future<void> openNotificationSettings();
 }
 
 class RecognitionError implements Exception {
@@ -129,6 +132,15 @@ class PlatformRecognitionBackend implements RecognitionBackend {
       // 不支持的平台。
     } on PlatformException {
       // 通知发不出去不影响识别结果。
+    }
+  }
+
+  @override
+  Future<void> openNotificationSettings() async {
+    try {
+      await _channel.invokeMethod<bool>('openNotificationSettings');
+    } on MissingPluginException {
+      // 不支持的平台。
     }
   }
 

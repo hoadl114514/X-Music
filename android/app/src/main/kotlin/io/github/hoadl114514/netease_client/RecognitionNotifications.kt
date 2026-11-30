@@ -86,6 +86,23 @@ object RecognitionNotifications {
         context.getSystemService(NotificationManager::class.java).notify(RESULT_ID, n)
     }
 
+    /**
+     * 打开「听歌识曲结果」渠道的系统设置页。ColorOS、OriginOS 等系统不管渠道重要性，
+     * 第三方应用的横幅通知默认关闭，应用也没法自己打开，只能让用户去这里勾选。
+     */
+    fun openResultSettings(context: Context) {
+        ensureChannels(context)
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, RESULT_CHANNEL)
+        } else {
+            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(android.net.Uri.fromParts("package", context.packageName, null))
+        }
+        context.startActivity(intent)
+    }
+
     fun clearResult(context: Context) {
         context.getSystemService(NotificationManager::class.java).cancel(RESULT_ID)
     }

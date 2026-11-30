@@ -67,6 +67,14 @@ class AudioRecognitionChannel(private val activity: Activity, messenger: BinaryM
                     )
                     result.success(null)
                 }
+                "openNotificationSettings" -> {
+                    try {
+                        RecognitionNotifications.openResultSettings(activity)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
                 "stop" -> {
                     stop()
                     result.success(null)
