@@ -37,12 +37,16 @@ jobs:
       - run: flutter test
 
       - name: Build APKs
+        # 测试包：包名 io.github.hoadl114514.netease_client.debug，桌面名 X-Music Debug，
+        # 可以和正式版同时安装。正式发布见 release.yml，不带这个变量。
+        env:
+          X_MUSIC_TEST_BUILD: '1'
         run: |
           flutter build apk --release --split-per-abi
           mkdir dist
           sha=$(git rev-parse --short HEAD)
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/x-music-$sha-arm64-v8a.apk"
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "dist/x-music-$sha-armeabi-v7a.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/x-music-$sha-debug-arm64-v8a.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "dist/x-music-$sha-debug-armeabi-v7a.apk"
 
       - uses: actions/upload-artifact@v4
         with:

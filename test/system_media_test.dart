@@ -1,14 +1,25 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/audio/system_media.dart';
+import 'package:netease_client/data/models.dart';
+import 'package:netease_client/lyrics/lyric_info.dart';
 import 'package:netease_client/state/account_controller.dart';
 import 'package:netease_client/state/player_controller.dart';
+import 'package:netease_client/state/settings.dart';
 
 import 'support/fakes.dart';
 
+Map<String, dynamic> _lyricInfo(MediaItem? item) =>
+    jsonDecode(item!.extras![LyricInfo.mediaMetadataKey] as String) as Map<String, dynamic>;
+
 void main() {
   late FakeEngine engine;
+  late FakeBackend backend;
+  late AppSettings settings;
   late PlayerController player;
   late SystemMediaBridge bridge;
   late AccountController account;
@@ -16,13 +27,11 @@ void main() {
 
   setUp(() async {
     engine = FakeEngine();
-    player = PlayerController(
-      engine: engine,
-      backend: FakeBackend(),
-      settings: await testSettings(),
-    );
+    backend = FakeBackend();
+    settings = await testSettings();
+    player = PlayerController(engine: engine, backend: backend, settings: settings);
     account = AccountController(api: NeteaseApi(), settings: await testSettings());
-    bridge = SystemMediaBridge(player, account);
+    bridge = SystemMediaBridge(player, account, settings);
   });
   tearDown(() => player.dispose());
 
@@ -83,5 +92,32 @@ void main() {
     await pumpEventQueue();
     expect(notices, ['登录后才能收藏歌曲']);
     await sub.cancel();
+  });
+
+  test('publishes pending lyricInfo then updates when lyrics arrive or offset changes', () async {
+    final gate = Completer<void>();
+    backend.lyricsGate = (_) => gate.future;
+    backend.lyricsMap[('1', LyricSource.netease)] = karaoke(lines: 2);
+
+    await player.playQueue(queue);
+    final pending = _lyricInfo(bridge.mediaItem.value);
+    expect(pending['songId'], '1');
+    expect(pending['songName'], '歌曲1');
+    expect(pending['lyric'], '');
+    expect(pending.containsKey('rawLyric'), isFalse);
+
+    gate.complete();
+    await pumpEventQueue();
+
+    final loaded = _lyricInfo(bridge.mediaItem.value);
+    expect(loaded['lyric'], startsWith('[00:10.000]'));
+    expect(loaded['rawLyric'], startsWith('[00:10.000]<00:10.000>'));
+
+    final stateBefore = bridge.playbackState.value;
+    player.adjustLyricOffset(const Duration(seconds: 1));
+    final shifted = _lyricInfo(bridge.mediaItem.value);
+    expect(shifted['lyric'], startsWith('[00:09.000]'));
+    expect(shifted['rawLyric'], startsWith('[00:09.000]<00:09.000>'));
+    expect(identical(stateBefore, bridge.playbackState.value), isTrue);
   });
 }
