@@ -89,21 +89,6 @@ class Song {
 
   List<Color> get palette => _palette ?? fallbackPalette(id);
 
-  /// 换上原唱 / 翻唱标记，其它不变。
-  Song withOrigin(SongOrigin origin) => Song(
-    id: id,
-    title: title,
-    artist: artist,
-    album: album,
-    duration: duration,
-    coverUrl: coverUrl,
-    subtitle: subtitle,
-    artists: artists,
-    albumId: albumId,
-    origin: origin,
-    palette: _palette,
-  );
-
   /// 存本地缓存用。封面主色不存，读回来用占位色。
   Map<String, Object?> toJson() => {
     'id': id,

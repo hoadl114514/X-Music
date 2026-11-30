@@ -177,8 +177,7 @@ class PlaylistTracks {
   /// 本次运行里读过 / 同步过的，切回来不用再读文件。
   final _memory = <String, List<Song>>{};
 
-  // 2：歌曲带上原唱 / 翻唱标记，旧缓存里没有，作废重取。
-  static const _version = 2;
+  static const _version = 1;
 
   /// 先发缓存（有的话），再发和服务端比对后的列表（和缓存一样就不再发）。
   /// [cache] 为 false 时不读也不写缓存（别人的歌单没必要存）。
