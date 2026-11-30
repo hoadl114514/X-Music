@@ -33,6 +33,8 @@ flutter run              # 连接 Android / iOS 设备或模拟器
 
 构建正式签名的 APK：在 `android/` 下新建 `key.properties`（已被 `.gitignore` 忽略），写入 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`，再运行 `flutter build apk --release`。没有这个文件时 release 包退回 debug 签名，只适合本地调试。
 
+构建测试包：`X_MUSIC_TEST_BUILD=1 flutter build apk --release`（或加 `--android-project-arg testBuild=true`）。测试包的包名是 `io.github.hoadl114514.netease_client.debug`，桌面名叫 X-Music Debug，可以和正式版同时安装，数据也互不影响。CI 每次推送构建的 APK 和 `flutter run` 装的包都是测试包；只有 Release 工作流出的是正式包名。
+
 `web/` 目录只用于在浏览器里快速预览界面，不是发布目标（QQ 歌词解密依赖 64 位整数，Web 上不可用）。
 
 ## 已实现
