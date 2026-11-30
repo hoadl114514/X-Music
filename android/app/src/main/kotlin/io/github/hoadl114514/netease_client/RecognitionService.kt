@@ -1,9 +1,5 @@
 package io.github.hoadl114514.netease_client
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -97,33 +93,7 @@ class RecognitionService : Service() {
     }
 
     private fun startForegroundCompat(system: Boolean) {
-        val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "听歌识曲", NotificationManager.IMPORTANCE_LOW).apply {
-                    setShowBadge(false)
-                },
-            )
-        }
-        val open = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-        val notification = builder
-            .setSmallIcon(R.drawable.ic_stat_music)
-            .setContentTitle("正在听歌识曲")
-            .setContentText(if (system) "正在录制手机内部播放的声音" else "正在通过麦克风收听")
-            .setContentIntent(open)
-            .setOngoing(true)
-            .build()
+        val notification = RecognitionNotifications.progress(this, system)
         // microphone 类型是 Android 11 才有的；Android 10 上录麦克风不需要声明类型。
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val type = if (system) {
@@ -131,11 +101,11 @@ class RecognitionService : Service() {
             } else {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             }
-            startForeground(NOTIFICATION_ID, notification, type)
+            startForeground(RecognitionNotifications.PROGRESS_ID, notification, type)
         } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && system) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            startForeground(RecognitionNotifications.PROGRESS_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            startForeground(RecognitionNotifications.PROGRESS_ID, notification)
         }
     }
 
@@ -145,8 +115,6 @@ class RecognitionService : Service() {
         private const val EXTRA_SOURCE = "source"
         private const val EXTRA_RESULT_CODE = "resultCode"
         private const val EXTRA_RESULT_DATA = "resultData"
-        private const val CHANNEL_ID = "io.github.hoadl114514.netease_client.recognition"
-        private const val NOTIFICATION_ID = 4107
 
         /** 录音开始（参数为 null）或失败（错误信息）时回调一次，在服务所在的主线程。 */
         @Volatile var onStarted: ((String?) -> Unit)? = null

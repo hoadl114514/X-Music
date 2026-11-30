@@ -58,6 +58,15 @@ class AudioRecognitionChannel(private val activity: Activity, messenger: BinaryM
                         }
                     }
                 }
+                "notifyResult" -> {
+                    RecognitionNotifications.result(
+                        activity,
+                        call.argument<Boolean>("success") == true,
+                        call.argument<String>("title") ?: "听歌识曲",
+                        call.argument<String>("text") ?: "",
+                    )
+                    result.success(null)
+                }
                 "stop" -> {
                     stop()
                     result.success(null)
@@ -76,6 +85,7 @@ class AudioRecognitionChannel(private val activity: Activity, messenger: BinaryM
         }
         pendingStart = result
         pendingSource = source
+        RecognitionNotifications.clearResult(activity)
         // 录内部声音同样要 RECORD_AUDIO 权限（AudioPlaybackCapture 的要求）。
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PERMISSION_REQUEST)

@@ -42,6 +42,15 @@ class _FakeBackend implements RecognitionBackend {
   @override
   Future<String> fingerprint(Float32List samples) async => 'FP${samples.length}';
 
+  final notices = <(bool, String, String)>[];
+
+  @override
+  Future<void> notifyResult({
+    required bool success,
+    required String title,
+    required String text,
+  }) async => notices.add((success, title, text));
+
   @override
   Future<void> stop() async {
     stops++;
@@ -117,6 +126,9 @@ void main() {
     expect(queries.last.queryParameters['times'], '2');
     expect(queries.first.queryParameters['sessionId'], queries.last.queryParameters['sessionId']);
     expect(backend.stops, greaterThan(0));
+    expect(backend.notices.single.$1, isTrue);
+    expect(backend.notices.single.$2, '识别成功：晴天');
+    expect(backend.notices.single.$3, '歌手 · 专辑');
     r.dispose();
   });
 
@@ -128,9 +140,12 @@ void main() {
         return http.Response('{}', 200);
       }),
     );
-    final r = SongRecognizer(api: api, backend: _FakeBackend(loud: false));
+    final backend = _FakeBackend(loud: false);
+    final r = SongRecognizer(api: api, backend: backend);
     await r.start(RecognitionSource.system);
     expect(r.phase, RecognitionPhase.failed);
+    expect(backend.notices.single.$1, isFalse);
+    expect(backend.notices.single.$2, '识别失败');
     expect(r.message, contains('没有录到手机里的声音'));
     expect(queried, isFalse);
     r.dispose();

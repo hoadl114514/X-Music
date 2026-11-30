@@ -42,6 +42,9 @@ abstract class RecognitionBackend {
   Future<String> fingerprint(Float32List samples);
 
   Future<void> stop();
+
+  /// 识别结束（成功或失败）时发一条系统通知，锁屏和横幅都会显示。
+  Future<void> notifyResult({required bool success, required String title, required String text});
 }
 
 class RecognitionError implements Exception {
@@ -107,6 +110,25 @@ class PlatformRecognitionBackend implements RecognitionBackend {
       await _channel.invokeMethod<void>('stop');
     } on MissingPluginException {
       // 不支持的平台。
+    }
+  }
+
+  @override
+  Future<void> notifyResult({
+    required bool success,
+    required String title,
+    required String text,
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('notifyResult', {
+        'success': success,
+        'title': title,
+        'text': text,
+      });
+    } on MissingPluginException {
+      // 不支持的平台。
+    } on PlatformException {
+      // 通知发不出去不影响识别结果。
     }
   }
 
@@ -185,6 +207,7 @@ class SongRecognizer extends ChangeNotifier {
         _ => e.message,
       };
       _set(_error == null ? RecognitionPhase.idle : RecognitionPhase.failed);
+      if (_error != null) unawaited(_notify());
       return;
     }
     if (token != _token) return;
@@ -289,6 +312,23 @@ class SongRecognizer extends ChangeNotifier {
     _stopTimer();
     await backend.stop();
     _set(phase);
+    await _notify();
+  }
+
+  /// 成功和失败都发通知：识别时用户常常切到别的应用去放歌，不在识曲页面上。
+  Future<void> _notify() {
+    if (_disposed) return Future.value();
+    if (_phase == RecognitionPhase.matched && _matches.isNotEmpty) {
+      final song = _matches.first.song;
+      final detail = [song.artist, song.album].where((s) => s.isNotEmpty).join(' · ');
+      final more = _matches.length > 1 ? '（另有 ${_matches.length - 1} 个可能的结果）' : '';
+      return backend.notifyResult(success: true, title: '识别成功：${song.title}', text: '$detail$more');
+    }
+    return backend.notifyResult(
+      success: false,
+      title: _phase == RecognitionPhase.notFound ? '没有识别出来' : '识别失败',
+      text: _error ?? '请再试一次',
+    );
   }
 
   void _stopTimer() {
