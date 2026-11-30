@@ -170,6 +170,7 @@ class _Results extends StatelessWidget {
                   },
                   itemBuilder: (context, items, i) => SongTile(
                     song: items[i],
+                    showOrigin: true,
                     onTap: () =>
                         PlayerScope.read(context)
                             .playQueue(List.of(items), start: i, title: '搜索：$k'),
