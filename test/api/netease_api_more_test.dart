@@ -201,6 +201,14 @@ void main() {
           },
         ],
       },
+      // 专辑 / 歌手接口不带 originCoverType，用歌曲详情补。
+      '/song/detail': {
+        'code': 200,
+        'songs': [
+          {'id': 1, 'name': 'x', 'originCoverType': 1},
+          {'id': 5, 'name': '我的地盘', 'originCoverType': 2},
+        ],
+      },
     });
     final a = await api.artistDetail('6452');
     expect(a.artist.avatarUrl, 'https://a.jpg');
@@ -212,6 +220,8 @@ void main() {
     expect(al.album.publishTime!.year, 2004);
     expect(al.songs.single.coverUrl, 'https://cover.jpg');
     expect(al.songs.single.albumId, '18903');
+    expect(a.hotSongs.single.origin, SongOrigin.original);
+    expect(al.songs.single.origin, SongOrigin.cover);
   });
 
   test('addToPlaylist sends op, pid and numeric track ids; errors surface', () async {

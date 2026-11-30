@@ -1271,8 +1271,27 @@ class NeteaseApi {
     if (a is! Map) throw const ApiException('歌手不存在');
     return (
       artist: _parseArtist(a)!,
-      hotSongs: [for (final s in _list(data['hotSongs'])) ?parseSong(s)],
+      hotSongs: await _fillOrigin([for (final s in _list(data['hotSongs'])) ?parseSong(s)]),
     );
+  }
+
+  /// 歌手热门歌曲、专辑这些旧接口不带 `originCoverType`，
+  /// 用歌曲详情补上原唱 / 翻唱标记。补不上就原样返回，不影响列表本身。
+  Future<List<Song>> _fillOrigin(List<Song> songs) async {
+    if (songs.isEmpty) return songs;
+    try {
+      final details = await songDetails([for (final s in songs) s.id]);
+      final origins = {for (final d in details) d.id: d.origin};
+      return [
+        for (final s in songs)
+          switch (origins[s.id]) {
+            final o? when o != s.origin => s.withOrigin(o),
+            _ => s,
+          },
+      ];
+    } catch (_) {
+      return songs;
+    }
   }
 
   /// 关注 / 取消关注歌手。网页端歌手页的「收藏」就是这个接口，
@@ -1385,7 +1404,7 @@ class NeteaseApi {
       for (final s in _list(data['songs']))
         if (parseSong(s) case final song?) song.coverUrl == null ? _withCover(song, album) : song,
     ];
-    return (album: album, songs: songs);
+    return (album: album, songs: await _fillOrigin(songs));
   }
 
   static Song _withCover(Song s, Album a) => Song(
@@ -1398,6 +1417,7 @@ class NeteaseApi {
     subtitle: s.subtitle,
     artists: s.artists,
     albumId: s.albumId ?? a.id,
+    origin: s.origin,
   );
 
   // ---------------------------------------------------------------- 搜索其他类型
