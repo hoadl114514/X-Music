@@ -19,6 +19,7 @@ class SongTile extends StatelessWidget {
     this.onRemove,
     this.selected,
     this.footer,
+    this.showOrigin = false,
   });
 
   final Song song;
@@ -37,6 +38,9 @@ class SongTile extends StatelessWidget {
 
   /// 序号（从 1 开始）。为 null 时不显示。
   final int? index;
+
+  /// 歌手前显示「原唱」/「翻唱」标签。只有搜索结果打开，用来区分同名的不同版本。
+  final bool showOrigin;
 
   /// 替代右侧时长显示的文字（如播放次数）。
   final String? trailing;
@@ -104,7 +108,10 @@ class SongTile extends StatelessWidget {
                   const SizedBox(height: 2),
                   Row(
                     children: [
-                      if (song.origin.label case final l?) ...[OriginBadge(l), const SizedBox(width: 6)],
+                      if (song.origin.label case final label? when showOrigin) ...[
+                        OriginBadge(label),
+                        const SizedBox(width: 6),
+                      ],
                       Expanded(
                         child: Text(
                           [song.artist, if (song.album.isNotEmpty) song.album].join(' · '),
