@@ -9,7 +9,13 @@ import 'qq_lyrics.dart';
 
 /// 按来源取歌词，结果按 (歌曲, 来源) 缓存。
 class LyricService {
-  LyricService({required this._netease, required this._qq, required this._amll, this._store});
+  LyricService({
+    required this._netease,
+    required this._qq,
+    required this._amll,
+    this._store,
+    this.searchDelay = const Duration(seconds: 3),
+  });
 
   final NeteaseApi _netease;
   final QqLyrics _qq;
@@ -31,6 +37,9 @@ class LyricService {
   ///
   /// 各来源同时请求，再按顺序取第一个有歌词的。这样前面的来源慢或超时，
   /// 后面的来源不用排队等，总耗时最多是最慢的那一个。
+  ///
+  /// 例外是要搜索的 QQ：它的搜索接口按 IP 限流，每首歌都去搜很快就会被封。
+  /// 所以 QQ 不是首选时，等前面的来源都没歌词、或者等了 [searchDelay] 还没结果，才开始搜。
   Future<Lyrics> fetch(
     Song song,
     LyricSource preferred, {
@@ -39,23 +48,50 @@ class LyricService {
   }) async {
     final rest = order ?? fallbackOrder;
     final tries = [preferred, if (fallback) ...rest.where((s) => s != preferred)];
-    final pending = [for (final s in tries) _fetchFrom(song, s)];
+    // 搜索类来源先关在闸门后面，到点或轮到它时再放行。
+    final gates = [
+      for (final s in tries) s == preferred || !_searches(s) ? null : Completer<void>(),
+    ];
+    void open(Completer<void>? gate) {
+      if (gate != null && !gate.isCompleted) gate.complete();
+    }
+
+    final pending = [
+      for (var i = 0; i < tries.length; i++)
+        gates[i] == null
+            ? _fetchFrom(song, tries[i])
+            : gates[i]!.future.then((_) => _fetchFrom(song, tries[i])),
+    ];
+    final timer = gates.every((g) => g == null)
+        ? null
+        : Timer(searchDelay, () => gates.forEach(open));
     // 先挂上错误处理，排在后面的来源先失败时不会变成未处理的异常。
     for (final f in pending) {
       f.ignore();
     }
     Object? lastError;
-    for (final f in pending) {
-      try {
-        final lyrics = await f;
-        if (!lyrics.isEmpty) return lyrics;
-      } catch (e) {
-        lastError = e;
+    try {
+      for (var i = 0; i < pending.length; i++) {
+        open(gates[i]); // 轮到这个来源了，还没开始的现在开始。
+        try {
+          final lyrics = await pending[i];
+          if (!lyrics.isEmpty) return lyrics;
+        } catch (e) {
+          lastError = e;
+        }
       }
+    } finally {
+      timer?.cancel();
     }
     if (lastError != null && !fallback) throw lastError;
     return Lyrics.empty;
   }
+
+  /// 前面的来源这么久还没结果，就不再等，开始搜索类来源。
+  final Duration searchDelay;
+
+  /// 要靠搜索匹配、而且搜索接口限流的来源。
+  static bool _searches(LyricSource s) => s == LyricSource.qq;
 
   /// 同一首歌同一来源只发一次请求：请求中的共用同一个 Future，成功后缓存，失败后下次重试。
   Future<Lyrics> _fetchFrom(Song song, LyricSource source) {

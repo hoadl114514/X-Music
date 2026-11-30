@@ -134,6 +134,80 @@ void main() {
     expect(netease.calls, 1);
   });
 
+  test('自动换源时前面的来源有歌词，就不去搜 QQ', () async {
+    var qqCalls = 0;
+    final service = LyricService(
+      netease: _Netease({'lrc': '[00:01.00]网易云'}),
+      qq: QqLyrics(
+        client: MockClient((_) async {
+          qqCalls++;
+          return http.Response('', 500);
+        }),
+      ),
+      amll: AmllLyrics(client: MockClient((_) async => http.Response('lyric not found', 404))),
+    );
+    final l = await service.fetch(_song, LyricSource.netease);
+    expect(l.source, LyricSource.netease);
+    await pumpEventQueue();
+    expect(qqCalls, 0);
+  });
+
+  test('前面的来源都没有歌词时才搜 QQ', () async {
+    var qqCalls = 0;
+    final service = LyricService(
+      netease: _Netease({}),
+      qq: QqLyrics(
+        client: MockClient((_) async {
+          qqCalls++;
+          return http.Response('', 500);
+        }),
+      ),
+      amll: AmllLyrics(client: MockClient((_) async => http.Response('lyric not found', 404))),
+    );
+    await service.fetch(_song, LyricSource.netease);
+    expect(qqCalls, greaterThan(0));
+  });
+
+  test('前面的来源卡住超过等待时间，QQ 也开始搜', () async {
+    var qqCalls = 0;
+    final hang = Completer<http.Response>();
+    final service = LyricService(
+      netease: _Netease({}),
+      qq: QqLyrics(
+        client: MockClient((_) async {
+          qqCalls++;
+          return http.Response('', 500);
+        }),
+      ),
+      amll: AmllLyrics(client: MockClient((_) => hang.future)),
+      searchDelay: const Duration(milliseconds: 50),
+    );
+    final result = service.fetch(_song, LyricSource.amll);
+    await pumpEventQueue();
+    expect(qqCalls, 0);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(qqCalls, greaterThan(0));
+    hang.complete(http.Response('lyric not found', 404));
+    await result;
+  });
+
+  test('首选 QQ 时立刻请求', () async {
+    var qqCalls = 0;
+    final service = LyricService(
+      netease: _Netease({}),
+      qq: QqLyrics(
+        client: MockClient((_) async {
+          qqCalls++;
+          return http.Response('', 500);
+        }),
+      ),
+      amll: AmllLyrics(client: MockClient((_) async => http.Response('lyric not found', 404))),
+    );
+    service.fetch(_song, LyricSource.qq).ignore();
+    await pumpEventQueue();
+    expect(qqCalls, greaterThan(0));
+  });
+
   test('自动换源顺序：网易云 → AMLL → QQ', () {
     expect(LyricService.fallbackOrder, [LyricSource.netease, LyricSource.amll, LyricSource.qq]);
   });

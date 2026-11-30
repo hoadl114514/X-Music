@@ -41,6 +41,14 @@ class QqMatch {
 /// 下载到的原始歌词文本。
 typedef QqLyricTexts = ({String original, String translation, String romaji});
 
+/// QQ 的 musicu 接口按 IP 限流：短时间内请求太多时返回 `code: 2001`，大约一分钟后恢复。
+class QqRateLimitedException implements Exception {
+  const QqRateLimitedException();
+
+  @override
+  String toString() => 'QQ音乐搜索太频繁，请稍后再试';
+}
+
 class QqLyrics {
   QqLyrics({http.Client? client}) : _client = client ?? http.Client();
 
@@ -51,6 +59,11 @@ class QqLyrics {
     'Referer': 'https://c.y.qq.com/',
   };
   static const _timeout = Duration(seconds: 12);
+  static final _musicu = Uri.parse('https://u.y.qq.com/cgi-bin/musicu.fcg');
+
+  /// 按关键词缓存搜索结果：同一首歌重试、换版本时不重复搜。
+  static const _searchCacheSize = 64;
+  final _searchCache = <String, List<QqSong>>{};
 
   void close() => _client.close();
 
@@ -106,54 +119,96 @@ class QqLyrics {
     return fallback;
   }
 
+  /// 搜索候选：联想搜索（smartbox）拿 id，再一次请求批量查歌曲信息补上时长和专辑。
+  ///
+  /// 不用桌面版搜索 `DoSearchForQQMusicDesktop`：它按 IP 限流，连搜四五次就返回 2001，
+  /// 每首歌搜几个关键词，切几首歌就会被封。联想搜索没有这个限制。结果按关键词缓存。
   Future<List<QqSong>> search(String keyword) async {
+    if (_searchCache.remove(keyword) case final cached?) {
+      return _searchCache[keyword] = cached; // 挪到最新。
+    }
+    final ids = await smartboxIds(keyword);
+    final found = ids.isEmpty ? const <QqSong>[] : await trackInfo(ids);
+    _searchCache[keyword] = found;
+    while (_searchCache.length > _searchCacheSize) {
+      _searchCache.remove(_searchCache.keys.first);
+    }
+    return found;
+  }
+
+  Future<Map<String, dynamic>> _musicuRequest(Map<String, dynamic> body, String what) async {
     final res = await _client
         .post(
-          Uri.parse('https://u.y.qq.com/cgi-bin/musicu.fcg'),
+          _musicu,
           headers: {..._headers, 'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'req_1': {
-              'module': 'music.search.SearchCgiService',
-              'method': 'DoSearchForQQMusicDesktop',
-              'param': {'num_per_page': 20, 'page_num': 1, 'query': keyword, 'search_type': 0},
-            },
-          }),
+          body: jsonEncode(body),
         )
         .timeout(_timeout);
-    if (res.statusCode != 200) throw http.ClientException('QQ 搜索 HTTP ${res.statusCode}');
+    if (res.statusCode != 200) throw http.ClientException('QQ $what HTTP ${res.statusCode}');
     final data = jsonDecode(utf8.decode(res.bodyBytes));
     final req = data is Map ? data['req_1'] : null;
+    if (req is Map && req['code'] == 2001) throw const QqRateLimitedException();
     if (data['code'] != 0 || req is! Map || req['code'] != 0) {
-      throw http.ClientException('QQ 搜索接口返回失败');
+      throw http.ClientException('QQ $what接口返回失败');
     }
-    final list = (((req['data'] as Map?)?['body'] as Map?)?['song'] as Map?)?['list'];
-    final out = <int, QqSong>{};
-    for (final raw in list is List ? list : const []) {
-      if (raw is! Map) continue;
-      // 同一首歌的其他发行版本在 grp 里。
-      for (final e in [raw, ...?(raw['grp'] as List?)]) {
-        if (e is! Map) continue;
-        final id = int.tryParse('${e['id']}') ?? 0;
-        var title = '${e['title'] ?? e['name'] ?? ''}';
-        final rawName = '${e['name'] ?? ''}';
-        if (title.isNotEmpty && rawName.contains(title)) title = rawName;
-        final artists = [
-          for (final s in (e['singer'] as List?) ?? const [])
-            if (s is Map && '${s['name'] ?? ''}'.isNotEmpty) '${s['name']}',
-        ];
-        if (id <= 0 || title.isEmpty || artists.isEmpty) continue;
-        final album = e['album'];
-        out[id] = QqSong(
-          id: id,
-          name: title,
-          artists: artists,
-          album: album is Map ? '${album['title'] ?? album['name'] ?? ''}' : '',
-          durationMs: (int.tryParse('${e['interval']}') ?? 0) * 1000,
-          subtitle: '${e['subtitle'] ?? ''}',
-        );
-      }
-    }
-    return out.values.toList();
+    return (req['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+  }
+
+  /// 联想搜索：最多返回几首歌，只有 id、歌名和歌手，没有时长。
+  Future<List<int>> smartboxIds(String keyword) async {
+    final res = await _client
+        .get(
+          Uri.https('c.y.qq.com', '/splcloud/fcgi-bin/smartbox_new.fcg', {
+            'key': keyword,
+            'format': 'json',
+          }),
+          headers: _headers,
+        )
+        .timeout(_timeout);
+    if (res.statusCode != 200) throw http.ClientException('QQ 联想搜索 HTTP ${res.statusCode}');
+    final data = jsonDecode(utf8.decode(res.bodyBytes));
+    if (data is! Map || data['code'] != 0) throw http.ClientException('QQ 联想搜索接口返回失败');
+    final items = ((data['data'] as Map?)?['song'] as Map?)?['itemlist'];
+    return [
+      for (final e in items is List ? items : const [])
+        if (e is Map && (int.tryParse('${e['id']}') ?? 0) > 0) int.parse('${e['id']}'),
+    ];
+  }
+
+  /// 一次请求批量取歌曲信息（歌名、歌手、专辑、时长）。
+  Future<List<QqSong>> trackInfo(List<int> ids) async {
+    final data = await _musicuRequest({
+      'comm': {'ct': 24, 'cv': 0},
+      'req_1': {
+        'module': 'music.trackInfo.UniformRuleCtrl',
+        'method': 'CgiGetTrackInfo',
+        'param': {'ids': ids, 'types': List.filled(ids.length, 0)},
+      },
+    }, '歌曲信息');
+    final tracks = data['tracks'];
+    return [for (final e in tracks is List ? tracks : const []) ?_parseSong(e)];
+  }
+
+  static QqSong? _parseSong(Object? e) {
+    if (e is! Map) return null;
+    final id = int.tryParse('${e['id']}') ?? 0;
+    var title = '${e['title'] ?? e['name'] ?? ''}';
+    final rawName = '${e['name'] ?? ''}';
+    if (title.isNotEmpty && rawName.contains(title)) title = rawName;
+    final artists = [
+      for (final s in (e['singer'] as List?) ?? const [])
+        if (s is Map && '${s['name'] ?? ''}'.isNotEmpty) '${s['name']}',
+    ];
+    if (id <= 0 || title.isEmpty || artists.isEmpty) return null;
+    final album = e['album'];
+    return QqSong(
+      id: id,
+      name: title,
+      artists: artists,
+      album: album is Map ? '${album['title'] ?? album['name'] ?? ''}' : '',
+      durationMs: (int.tryParse('${e['interval']}') ?? 0) * 1000,
+      subtitle: '${e['subtitle'] ?? ''}',
+    );
   }
 
   Future<QqLyricTexts> download(int songId) async {
