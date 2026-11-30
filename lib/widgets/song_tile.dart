@@ -104,7 +104,7 @@ class SongTile extends StatelessWidget {
                   const SizedBox(height: 2),
                   Row(
                     children: [
-                      if (song.original) ...[const OriginalBadge(), const SizedBox(width: 6)],
+                      if (song.origin.label case final l?) ...[OriginBadge(l), const SizedBox(width: 6)],
                       Expanded(
                         child: Text(
                           [song.artist, if (song.album.isNotEmpty) song.album].join(' · '),
@@ -138,9 +138,11 @@ class SongTile extends StatelessWidget {
   }
 }
 
-/// 「原唱」小标签，和网易云官方客户端一样放在歌手前面。
-class OriginalBadge extends StatelessWidget {
-  const OriginalBadge({super.key});
+/// 「原唱」/「翻唱」小标签，和网易云官方客户端一样放在歌手前面。
+class OriginBadge extends StatelessWidget {
+  const OriginBadge(this.text, {super.key});
+
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -151,7 +153,7 @@ class OriginalBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.tag),
       ),
       child: Text(
-        '原唱',
+        text,
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,

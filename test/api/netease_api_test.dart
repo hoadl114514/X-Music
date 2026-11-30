@@ -172,9 +172,10 @@ void main() {
     expect(r.total, 99);
     final s = r.songs.first;
     expect((s.id, s.title, s.artist, s.album, s.subtitle), ('5', '歌', 'A / B', '专辑', 'Song'));
-    expect(s.original, isTrue);
-    expect(r.songs.last.original, isFalse);
-    expect(Song.fromJson(s.toJson())?.original, isTrue);
+    expect(s.origin, SongOrigin.original);
+    expect(r.songs.last.origin, SongOrigin.cover);
+    expect(Song.fromJson(s.toJson())?.origin, SongOrigin.original);
+    expect(Song.fromJson(r.songs.last.toJson())?.origin, SongOrigin.cover);
     expect(s.duration, const Duration(milliseconds: 1234));
     expect(s.coverUrl, 'https://p1.music.126.net/x.jpg');
   });

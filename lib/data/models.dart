@@ -32,6 +32,24 @@ class SongRcmd {
   final String? quality;
 }
 
+/// 网易云 `originCoverType`：0 未知，1 原唱，2 翻唱。
+enum SongOrigin {
+  unknown(null),
+  original('原唱'),
+  cover('翻唱');
+
+  const SongOrigin(this.label);
+
+  /// 列表里显示的标签；未知时不显示。
+  final String? label;
+
+  static SongOrigin fromCode(Object? code) => switch (code) {
+    1 => original,
+    2 => cover,
+    _ => unknown,
+  };
+}
+
 class Song {
   const Song({
     required this.id,
@@ -43,7 +61,7 @@ class Song {
     this.subtitle,
     this.artists = const [],
     this.albumId,
-    this.original = false,
+    this.origin = SongOrigin.unknown,
     this._palette,
   });
 
@@ -65,8 +83,8 @@ class Song {
   /// 别名或译名，例如 `(TV动画《…》片头曲)`。
   final String? subtitle;
 
-  /// 网易云标注为原唱（接口的 `originCoverType == 1`），列表里显示「原唱」标签。
-  final bool original;
+  /// 网易云标注的原唱 / 翻唱（接口的 `originCoverType`），列表里显示对应标签。
+  final SongOrigin origin;
   final List<Color>? _palette;
 
   List<Color> get palette => _palette ?? fallbackPalette(id);
@@ -81,7 +99,7 @@ class Song {
     if (coverUrl != null) 'cover': coverUrl,
     if (subtitle != null) 'sub': subtitle,
     if (albumId != null) 'albumId': albumId,
-    if (original) 'original': true,
+    if (origin != SongOrigin.unknown) 'origin': origin.index,
     if (artists.isNotEmpty)
       'artists': [
         for (final a in artists) [a.id, a.name],
@@ -103,7 +121,7 @@ class Song {
       coverUrl: json['cover'] as String?,
       subtitle: json['sub'] as String?,
       albumId: json['albumId'] as String?,
-      original: json['original'] == true,
+      origin: SongOrigin.fromCode(json['origin']),
       artists: [
         for (final a in json['artists'] as List? ?? const [])
           if (a is List && a.length == 2 && a[0] is String && a[1] is String)
