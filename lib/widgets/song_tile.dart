@@ -102,11 +102,18 @@ class SongTile extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    [song.artist, if (song.album.isNotEmpty) song.album].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, color: context.colors.textSecondary),
+                  Row(
+                    children: [
+                      if (song.original) ...[const OriginalBadge(), const SizedBox(width: 6)],
+                      Expanded(
+                        child: Text(
+                          [song.artist, if (song.album.isNotEmpty) song.album].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, color: context.colors.textSecondary),
+                        ),
+                      ),
+                    ],
                   ),
                   if (footer case final f?) ...[const SizedBox(height: 3), f],
                 ],
@@ -125,6 +132,31 @@ class SongTile extends StatelessWidget {
                 onPressed: () => showSongActions(context, song, onRemove: onRemove),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 「原唱」小标签，和网易云官方客户端一样放在歌手前面。
+class OriginalBadge extends StatelessWidget {
+  const OriginalBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        border: Border.all(color: context.scheme.primary.withValues(alpha: 0.7)),
+        borderRadius: BorderRadius.circular(AppRadius.tag),
+      ),
+      child: Text(
+        '原唱',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: context.scheme.primary,
+          height: 1.3,
         ),
       ),
     );

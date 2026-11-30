@@ -1483,6 +1483,8 @@ class NeteaseApi {
             ArtistRef('${a['id']}', '${a['name']}'),
       ],
       albumId: album is Map && _int(album['id']) > 0 ? '${album['id']}' : null,
+      // 0 未知，1 原唱，2 翻唱。官方客户端只给 1 打「原唱」标签。
+      original: _int(raw['originCoverType']) == 1,
     );
   }
 

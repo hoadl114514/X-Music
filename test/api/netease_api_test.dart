@@ -160,7 +160,9 @@ void main() {
                 'al': {'name': '专辑', 'picUrl': 'http://p1.music.126.net/x.jpg'},
                 'dt': 1234,
                 'tns': ['Song'],
+                'originCoverType': 1,
               },
+              {'id': 6, 'name': '翻唱', 'originCoverType': 2},
             ],
           },
         }),
@@ -168,8 +170,11 @@ void main() {
     );
     final r = await api.searchSongs('歌');
     expect(r.total, 99);
-    final s = r.songs.single;
+    final s = r.songs.first;
     expect((s.id, s.title, s.artist, s.album, s.subtitle), ('5', '歌', 'A / B', '专辑', 'Song'));
+    expect(s.original, isTrue);
+    expect(r.songs.last.original, isFalse);
+    expect(Song.fromJson(s.toJson())?.original, isTrue);
     expect(s.duration, const Duration(milliseconds: 1234));
     expect(s.coverUrl, 'https://p1.music.126.net/x.jpg');
   });
