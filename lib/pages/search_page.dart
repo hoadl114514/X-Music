@@ -15,6 +15,7 @@ import '../widgets/song_tile.dart';
 import 'library/playlist_page.dart';
 import 'music/artist_page.dart';
 import 'music/nav.dart';
+import 'recognize_page.dart';
 
 /// 搜索。输入时显示联想（匹配的搜索历史 + 补全词 + 几条快速结果，像搜索引擎的下拉框），
 /// 输入框为空时显示搜索历史和热搜；
@@ -121,6 +122,11 @@ class _SearchPageState extends State<SearchPage> {
           ),
         ),
         actions: [
+          IconButton(
+            onPressed: () => RecognizePage.open(context),
+            tooltip: '听歌识曲',
+            icon: const Icon(Icons.graphic_eq_rounded),
+          ),
           IconButton(
             onPressed: () => _search(_input.text),
             tooltip: '搜索',

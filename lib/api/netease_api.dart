@@ -200,6 +200,65 @@ class NeteaseApi {
     return [for (final id in ids) ?byId[id]];
   }
 
+  /// 听歌识曲。[fingerprint] 是原生端用网易云的 WASM 算法从 8 kHz 单声道录音算出的指纹（Base64），
+  /// [seconds] 是那段录音的秒数。同一次识别的多次尝试用同一个 [sessionId]，[attempt] 从 1 递增。
+  /// 没识别出来时返回空列表。
+  ///
+  /// 接口参照 api-enhanced 的 `module/audio_match.js`（网易云 Chrome 扩展用的接口），不需要登录。
+  Future<List<AudioMatch>> audioMatch(
+    String fingerprint,
+    int seconds, {
+    String sessionId = '0123456789abcdef',
+    int attempt = 1,
+  }) async {
+    final http.Response res;
+    try {
+      res = await _client
+          .get(
+            Uri.https('interface.music.163.com', '/api/music/audio/match', {
+              'sessionId': sessionId,
+              'algorithmCode': 'shazam_v2',
+              'duration': '$seconds',
+              'rawdata': fingerprint,
+              'times': '$attempt',
+              'decrypt': '1',
+            }),
+            headers: {'User-Agent': ClientProfile.pc.userAgent},
+          )
+          .timeout(_timeout);
+    } catch (e) {
+      throw ApiException('网络请求失败：$e', network: true);
+    }
+    if (res.statusCode != 200) throw ApiException('HTTP ${res.statusCode}', code: res.statusCode);
+    var matches = parseAudioMatches(_check(_decodeJson(utf8.decode(res.bodyBytes))));
+    if (matches.isEmpty) return matches;
+    // 识曲结果里的歌曲是旧格式，没有封面，再批量取一次详情补上；取不到就用原来的。
+    try {
+      final detailed = {
+        for (final s in await songDetails([for (final m in matches) m.song.id])) s.id: s,
+      };
+      matches = [
+        for (final m in matches) AudioMatch(song: detailed[m.song.id] ?? m.song, offset: m.offset),
+      ];
+    } catch (_) {}
+    return matches;
+  }
+
+  /// 解析识曲接口的返回：`data.result` 是 `{song, startTime}` 列表，startTime 是录音在歌里的位置（毫秒）。
+  /// 同一首歌只留第一条。
+  static List<AudioMatch> parseAudioMatches(Map<String, Object?> body) {
+    final seen = <String>{};
+    return [
+      for (final r in _list(_obj(body['data'])['result']))
+        if (r is Map)
+          if (parseSong(r['song']) case final song? when seen.add(song.id))
+            AudioMatch(
+              song: song,
+              offset: Duration(milliseconds: _int(r['startTime'])),
+            ),
+    ];
+  }
+
   /// 这首歌实际提供的音质档位（与账号权益无关），从低到高。
   Future<List<QualityInfo>> qualities(String songId) async {
     final data = await _api('https://interface.music.163.com/api/song/music/detail/get', {
@@ -2137,6 +2196,16 @@ class QrCheck {
 
   /// 登录成功（803）时网易云下发的 Cookie。
   final Map<String, String> cookies;
+}
+
+/// 听歌识曲的一个结果。
+class AudioMatch {
+  const AudioMatch({required this.song, required this.offset});
+
+  final Song song;
+
+  /// 录到的片段大约在歌里的哪个位置。
+  final Duration offset;
 }
 
 class SearchSuggestion {

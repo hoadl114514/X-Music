@@ -6,6 +6,10 @@
     <!-- 后台播放：前台服务 + 媒体通知（audio_service）。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- 听歌识曲：麦克风录音；录手机内部声音（AudioPlaybackCapture）也要这个权限，再加录屏授权。 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <!-- Android 13+ 显示媒体通知需要。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- 保存图片：Android 9 及以下写相册需要；10+ 走 MediaStore 不需要。 -->
@@ -45,6 +49,10 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <!-- 听歌识曲录音（麦克风 / 手机内部声音）。 -->
+        <service android:name=".RecognitionService"
+            android:foregroundServiceType="microphone|mediaProjection"
+            android:exported="false" />
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
             android:exported="true" tools:ignore="Instantiatable">
             <intent-filter>

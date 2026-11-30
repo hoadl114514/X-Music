@@ -31,6 +31,15 @@ QRC 解密（QQ 修改版三重 DES + zlib）以及 QRC 时间语义，改编自
 `module/register_xeapikey.js` 与 `module/song_url_v1.js` 移植。
 参考提交：984cc02
 
+## 听歌识曲指纹算法（ncm-afp）
+
+`android/app/src/main/assets/afp/afp.js` 与 `afp.wasm.js` 原样取自
+[NeteaseCloudMusicApiEnhanced/api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)
+（MIT License，Copyright (c) 2013-2022 Binaryify）的 `public/audio_match_demo/`，参考提交：23d9e9d。
+这两个文件由 [mos9527/ncm-afp](https://github.com/mos9527/ncm-afp) 整理，其中的 WASM 指纹算法来自网易云音乐官方
+Chrome 扩展（https://fn.music.163.com/g/chrome-extension-home-page-beta/）。
+`lib/api/netease_api.dart` 中的识曲接口参数参照该项目的 `module/audio_match.js`。
+
 ## just_audio
 
 `third_party/just_audio/` 是 just_audio 0.10.6 的副本，安卓端加了输出位深、重采样、
