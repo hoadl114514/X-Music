@@ -238,47 +238,142 @@ void main() {
     });
   });
 
-  test('fetch searches, matches and returns word-synced lyrics', () async {
-    final queries = <String>[];
-    final client = MockClient((req) async {
-      if (req.url.host == 'u.y.qq.com') {
-        queries.add((jsonDecode(req.body) as Map)['req_1']['param']['query'] as String);
-        return http.Response(
-          jsonEncode({
+  http.Response json(Object body) => http.Response(
+    jsonEncode(body),
+    200,
+    headers: {'content-type': 'application/json; charset=utf-8'},
+  );
+
+  Map<String, dynamic> track(int id, {String name = '稻香', int interval = 223}) => {
+    'id': id,
+    'name': name,
+    'title': name,
+    'singer': [
+      {'name': '周杰伦'},
+    ],
+    'album': {'name': '魔杰座'},
+    'interval': interval,
+  };
+
+  test(
+    'fetch searches via smartbox + track info, matches and returns word-synced lyrics',
+    () async {
+      final keys = <String>[];
+      final client = MockClient((req) async {
+        if (req.url.path.endsWith('smartbox_new.fcg')) {
+          keys.add(req.url.queryParameters['key']!);
+          return json({
+            'code': 0,
+            'data': {
+              'song': {
+                'itemlist': [
+                  {'id': '7', 'name': '稻香', 'singer': '周杰伦'},
+                  {'id': '8', 'name': '稻香', 'singer': '周杰伦/别人'},
+                ],
+              },
+            },
+          });
+        }
+        if (req.url.host == 'u.y.qq.com') {
+          final body = jsonDecode(req.body) as Map;
+          expect(body['req_1']['method'], 'CgiGetTrackInfo');
+          expect(body['req_1']['param']['ids'], [7, 8]);
+          return json({
             'code': 0,
             'req_1': {
               'code': 0,
               'data': {
-                'body': {
-                  'song': {
-                    'list': [
-                      {
-                        'id': 7,
-                        'title': '稻香',
-                        'name': '稻香',
-                        'singer': [
-                          {'name': '周杰伦'},
-                        ],
-                        'album': {'title': '魔杰座'},
-                        'interval': 223,
-                      },
-                    ],
-                  },
-                },
+                'tracks': [track(7), track(8, interval: 300)],
               },
             },
-          }),
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      }
-      expect(req.bodyFields['musicid'], '7');
-      return http.Response('<root><content>$_encrypted</content></root>', 200);
-    });
-    final lyrics = await QqLyrics(client: client).fetch(_source);
-    expect(queries.first, '稻香 周杰伦');
-    expect(lyrics.source, LyricSource.qq);
-    expect(lyrics.wordSynced, isTrue);
-    expect(lyrics.lines.single.text, '你好');
+          });
+        }
+        expect(req.bodyFields['musicid'], '7');
+        return http.Response('<root><content>$_encrypted</content></root>', 200);
+      });
+      final lyrics = await QqLyrics(client: client).fetch(_source);
+      expect(keys.first, '稻香 周杰伦');
+      expect(lyrics.source, LyricSource.qq);
+      expect(lyrics.wordSynced, isTrue);
+      expect(lyrics.lines.single.text, '你好');
+    },
+  );
+
+  test('search results are cached per keyword', () async {
+    var smartbox = 0, info = 0;
+    final qq = QqLyrics(
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('smartbox_new.fcg')) {
+          smartbox++;
+          return json({
+            'code': 0,
+            'data': {
+              'song': {
+                'itemlist': [
+                  {'id': '7'},
+                ],
+              },
+            },
+          });
+        }
+        info++;
+        return json({
+          'code': 0,
+          'req_1': {
+            'code': 0,
+            'data': {
+              'tracks': [track(7)],
+            },
+          },
+        });
+      }),
+    );
+    expect((await qq.search('稻香')).single.durationMs, 223000);
+    expect((await qq.search('稻香')).single.id, 7);
+    expect((smartbox, info), (1, 1));
+  });
+
+  test('no smartbox hits means no track info request', () async {
+    var info = 0;
+    final qq = QqLyrics(
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('smartbox_new.fcg')) {
+          return json({
+            'code': 0,
+            'data': {
+              'song': {'itemlist': []},
+            },
+          });
+        }
+        info++;
+        return json({});
+      }),
+    );
+    expect(await qq.search('无'), isEmpty);
+    expect(info, 0);
+  });
+
+  test('code 2001 is reported as rate limiting', () async {
+    final qq = QqLyrics(
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('smartbox_new.fcg')) {
+          return json({
+            'code': 0,
+            'data': {
+              'song': {
+                'itemlist': [
+                  {'id': '7'},
+                ],
+              },
+            },
+          });
+        }
+        return json({
+          'code': 0,
+          'req_1': {'code': 2001},
+        });
+      }),
+    );
+    await expectLater(qq.fetch(_source), throwsA(isA<QqRateLimitedException>()));
   });
 }

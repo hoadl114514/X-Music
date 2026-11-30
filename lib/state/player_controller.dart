@@ -12,6 +12,7 @@ import '../data/models.dart';
 import '../data/retry.dart';
 import '../data/track_cache.dart';
 import '../lyrics/lyric_service.dart';
+import '../lyrics/qq_lyrics.dart' show QqRateLimitedException;
 import '../widgets/cover_palette.dart';
 import 'settings.dart';
 
@@ -954,9 +955,11 @@ class PlayerController extends ChangeNotifier {
         return;
       }
       _lyrics = l;
-    } catch (_) {
+    } catch (e) {
       if (stale()) return;
-      if (!fallback) _notices.add('${source.label}歌词获取失败');
+      if (!fallback) {
+        _notices.add(e is QqRateLimitedException ? '$e' : '${source.label}歌词获取失败');
+      }
     } finally {
       if (!stale()) {
         _lyricsLoading = false;
