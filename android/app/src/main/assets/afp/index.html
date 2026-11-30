@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- 听歌识曲的音频指纹：网易云官方 Chrome 扩展里的 WASM 指纹算法，
+     afp.js / afp.wasm.js 取自 NeteaseCloudMusicApiEnhanced/api-enhanced 的 public/audio_match_demo
+     （原作 mos9527/ncm-afp），未改动。原生端 FingerprintEngine 在一个不显示的 WebView 里加载本页。 -->
+<html>
+<head><meta charset="UTF-8"></head>
+<body>
+<script src="afp.wasm.js"></script>
+<script src="afp.js"></script>
+<script>
+  // samples：8 kHz 单声道 32 位浮点 PCM（小端）的 Base64。结果通过 AfpBridge 回调给原生端。
+  function runFP(id, samples) {
+    try {
+      var bytes = globalThis.b64decode(samples);
+      var pcm = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2);
+      GenerateFP(pcm).then(
+        function (fp) { AfpBridge.onResult(id, fp); },
+        function (e) { AfpBridge.onError(id, String(e)); }
+      );
+    } catch (e) {
+      AfpBridge.onError(id, String(e));
+    }
+  }
+  AfpBridge.onReady();
+</script>
+</body>
+</html>

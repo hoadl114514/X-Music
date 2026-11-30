@@ -21,6 +21,8 @@ import java.io.File
 
 // 继承 AudioServiceActivity，让界面和后台播放服务共用同一个 FlutterEngine。
 class MainActivity : AudioServiceActivity() {
+    private var recognition: AudioRecognitionChannel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestNotificationPermission()
@@ -66,6 +68,7 @@ class MainActivity : AudioServiceActivity() {
             }
         }
         AudioOutputChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        recognition = AudioRecognitionChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "shareText" -> {
@@ -146,6 +149,24 @@ class MainActivity : AudioServiceActivity() {
                 main.post { result.error("save_failed", e.message, null) }
             }
         }.start()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (recognition?.onRequestPermissionsResult(requestCode, grantResults) == true) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (recognition?.onActivityResult(requestCode, resultCode, data) == true) return
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onDestroy() {
+        // 界面没了录音也就没人用了；不然前台服务和录屏授权会一直挂着。
+        if (isFinishing) recognition?.stop()
+        super.onDestroy()
     }
 
     private fun notificationsEnabled(): Boolean =
