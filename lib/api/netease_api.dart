@@ -333,7 +333,7 @@ class NeteaseApi {
     };
   }
 
-  /// 退出登录：让服务端注销当前 Cookie（`MUSIC_U` 随之失效）。只发请求，不清本地 Cookie。
+  /// 退出登录接口。只发请求，不清本地 Cookie；实测服务端不一定让 `MUSIC_U` 失效。
   Future<void> logout() =>
       _withFallback(() => _eapi('/api/logout', const {}), () => _weapi('/api/logout', const {}));
 

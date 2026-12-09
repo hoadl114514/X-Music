@@ -241,7 +241,8 @@ Future<void> exportCookie(BuildContext context) async {
       content: const Text(
         'Cookie 就是你的登录凭证，拿到它的人不需要密码就能登录并操作你的网易云账号。\n\n'
         '请不要随意发给他人，也不要粘贴到不信任的网站或应用。\n\n'
-        '如果担心 Cookie 已经泄露，请在设置里点「退出登录」，当前 Cookie 会随之注销失效。',
+        '注意：本应用的「退出登录」只会清除本机保存的 Cookie，不能保证服务端让它失效。'
+        '如果担心已经泄露，建议在网易云官方 App 里修改密码，让旧的登录失效。',
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
