@@ -207,10 +207,11 @@ class AccountController extends ChangeNotifier {
   /// 共建歌单的协作者也能删歌（自己加的和别人加的都行，和官方 App 一致）。
   bool canEditTracks(Playlist p) => isOwn(p) || likedPlaylist?.id == p.id || isShared(p);
 
-  /// 启动时用保存的 Cookie 恢复登录。网络失败时保留 Cookie，下次再试。
-  Future<void> restore() async {
+  /// 启动时用保存的 Cookie 恢复登录。网络失败时保留 Cookie，下次再试；
+  /// Cookie 已失效（服务端返回未登录）时清掉登录态，回到未登录，并返回 true。
+  Future<bool> restore() async {
     final saved = parseCookie(_settings.cookie);
-    if (!saved.containsKey('MUSIC_U')) return;
+    if (!saved.containsKey('MUSIC_U')) return false;
     _api.cookies = saved;
     await _restoreCached();
     try {
@@ -218,6 +219,7 @@ class AccountController extends ChangeNotifier {
     } catch (_) {
       // 离线等情况：不清 Cookie。有缓存时继续显示缓存，没有时界面显示未登录。
     }
+    return !isLoggedIn && _settings.cookie.isEmpty;
   }
 
   /// 用一段 Cookie 文本登录，成功返回账号，失败抛 [ApiException]。
@@ -258,6 +260,10 @@ class AccountController extends ChangeNotifier {
         _setBusy(false);
       }
     }
+    _clearLogin();
+  }
+
+  void _clearLogin() {
     _api.cookies = const {};
     _settings.cookie = '';
     _profile = null;
@@ -269,21 +275,33 @@ class AccountController extends ChangeNotifier {
   /// 重新拉取歌单和喜欢列表。
   Future<void> refresh() => _refresh();
 
+  /// 拉取账号、歌单和喜欢列表。服务端说 Cookie 无效（取不到账号，或返回 301 未登录）时
+  /// 清掉登录态回到未登录，不再停在「已登录但什么都加载不出来」的状态。网络错误照常抛出。
   Future<void> _refresh({UserProfile? profile}) async {
-    final p = profile ?? await _api.account();
-    _profile = p;
-    if (p == null) {
-      _playlists = const [];
-      _liked = {};
+    try {
+      final p = profile ?? await _api.account();
+      if (p == null) {
+        if (_api.hasLoginCookie) {
+          _clearLogin();
+          return;
+        }
+        _profile = null;
+        _playlists = const [];
+        _liked = {};
+        notifyListeners();
+        return;
+      }
+      _profile = p;
       notifyListeners();
-      return;
+      // 喜欢列表取不到不影响歌单显示，红心按未喜欢处理。
+      final liked = _api.likedSongIds(p.userId).catchError((Object _) => <String>{});
+      _playlists = await _api.userPlaylists(p.userId);
+      _liked = await liked;
+      notifyListeners();
+    } on ApiException catch (e) {
+      if (!e.needsLogin || profile != null) rethrow;
+      _clearLogin();
     }
-    notifyListeners();
-    // 喜欢列表取不到不影响歌单显示，红心按未喜欢处理。
-    final liked = _api.likedSongIds(p.userId).catchError((Object _) => <String>{});
-    _playlists = await _api.userPlaylists(p.userId);
-    _liked = await liked;
-    notifyListeners();
   }
 
   /// 切换喜欢。先改界面，接口失败再改回来并抛出错误。
