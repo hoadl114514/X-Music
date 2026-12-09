@@ -245,7 +245,19 @@ class AccountController extends ChangeNotifier {
     }
   }
 
-  void logout() {
+  /// 退出登录：先请服务端注销当前 Cookie，让导出过的 Cookie 一起失效，再清掉本地登录态。
+  /// 服务端请求失败（断网等）不影响本地退出。
+  Future<void> logout() async {
+    if (_api.hasLoginCookie) {
+      _setBusy(true);
+      try {
+        await _api.logout().timeout(const Duration(seconds: 8));
+      } catch (_) {
+        // 本地照样退出。
+      } finally {
+        _setBusy(false);
+      }
+    }
     _api.cookies = const {};
     _settings.cookie = '';
     _profile = null;

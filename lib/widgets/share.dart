@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../app/app.dart';
 import '../data/models.dart';
@@ -56,4 +59,28 @@ Future<void> openUrl(String url) async {
   }
   await Clipboard.setData(ClipboardData(text: url));
   AppScope.toast('已复制链接：$url');
+}
+
+/// 保存一个文本文件，返回给用户看的保存位置。
+///
+/// Android 存到 `Download/X-Music`（Android 9 及以下没有存储权限时先申请，返回 null，授权后再试）；
+/// 桌面端存到系统「下载」目录下的 X-Music 文件夹，没有下载目录时用文档目录。
+/// 网页端不支持写文件，抛 [UnsupportedError]。
+Future<String?> saveTextFile(String name, String text) async {
+  if (kIsWeb) throw UnsupportedError('网页端不支持保存文件');
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    return _channel.invokeMethod<String>('saveText', {'name': name, 'text': text});
+  }
+  final base = await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
+  final dir = Directory('${base.path}${Platform.pathSeparator}X-Music');
+  await dir.create(recursive: true);
+  final dot = name.lastIndexOf('.');
+  final stem = dot > 0 ? name.substring(0, dot) : name;
+  final ext = dot > 0 ? name.substring(dot) : '';
+  var file = File('${dir.path}${Platform.pathSeparator}$name');
+  for (var n = 1; await file.exists(); n++) {
+    file = File('${dir.path}${Platform.pathSeparator}$stem ($n)$ext');
+  }
+  await file.writeAsString(text);
+  return file.path;
 }

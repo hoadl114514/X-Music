@@ -14,6 +14,7 @@ import '../state/account_controller.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/share.dart';
+import 'export_page.dart';
 import 'login_page.dart';
 import 'lyric_sources_page.dart';
 
@@ -34,9 +35,26 @@ class SettingsPage extends StatelessWidget {
               leading: const Icon(Icons.person_rounded),
               title: Text(p.nickname),
               subtitle: Text('UID ${p.userId}${p.vipType > 0 ? ' · 会员' : ''}'),
-              trailing: TextButton(onPressed: account.logout, child: const Text('退出登录')),
-            )
-          else
+              trailing: TextButton(
+                onPressed: account.busy ? null : account.logout,
+                child: const Text('退出登录'),
+              ),
+            ),
+          if (account.isLoggedIn) ...[
+            ListTile(
+              leading: const Icon(Icons.playlist_play_rounded),
+              title: const Text('导出歌曲列表'),
+              subtitle: const Text('把喜欢的音乐、歌单、听歌记录存成 txt，方便导入其他平台'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => ExportPage.open(context),
+            ),
+            ListTile(
+              leading: const Icon(Icons.cookie_outlined),
+              title: const Text('导出 Cookie'),
+              subtitle: const Text('复制当前登录的 Cookie，请勿泄露给他人'),
+              onTap: () => exportCookie(context),
+            ),
+          ] else
             ListTile(
               leading: const Icon(Icons.login_rounded),
               title: const Text('登录账号'),
