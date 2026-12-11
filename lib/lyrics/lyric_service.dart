@@ -22,7 +22,7 @@ class LyricService {
   final DataCache? _store;
 
   /// 缓存格式版本。解析逻辑大改时加一，旧缓存自动作废。
-  static const _version = 3;
+  static const _version = 4;
 
   /// 本次运行里各来源取到的结果（包括没有歌词的），同一首歌换来换去不用重复请求。
   final _cache = <(String, LyricSource), Lyrics>{};
