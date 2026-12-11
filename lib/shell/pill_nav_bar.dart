@@ -180,36 +180,36 @@ class _MiuixNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: tokens.navBar.withValues(alpha: 0.88),
-            border: Border(top: BorderSide(color: tokens.divider, width: 0.5)),
-          ),
-          child: Padding(
-            // 手势条很高时少留一点，和 Miuix 一样把这段高度从按钮里扣掉（最多 8）。
-            padding: EdgeInsets.only(bottom: bottom),
-            child: SizedBox(
-              height: bottom > 0 ? 56 : 64,
-              child: Row(
-                children: [
-                  for (var i = 0; i < items.length; i++)
-                    Expanded(
-                      child: _MiuixNavItem(
-                        item: items[i],
-                        selected: i == selectedIndex,
-                        color: tokens.navItem,
-                        onTap: () => onTap(i),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+    final blur = tokens.blurNav;
+    final bar = DecoratedBox(
+      decoration: BoxDecoration(
+        color: blur ? tokens.navBar.withValues(alpha: 0.88) : tokens.navBar,
+        border: Border(top: BorderSide(color: tokens.divider, width: 0.5)),
+      ),
+      child: Padding(
+        // 手势条很高时少留一点，和 Miuix 一样把这段高度从按钮里扣掉（最多 8）。
+        padding: EdgeInsets.only(bottom: bottom),
+        child: SizedBox(
+          height: bottom > 0 ? 56 : 64,
+          child: Row(
+            children: [
+              for (var i = 0; i < items.length; i++)
+                Expanded(
+                  child: _MiuixNavItem(
+                    item: items[i],
+                    selected: i == selectedIndex,
+                    color: tokens.navItem,
+                    onTap: () => onTap(i),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
+    );
+    if (!blur) return bar;
+    return ClipRect(
+      child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30), child: bar),
     );
   }
 }

@@ -18,6 +18,7 @@ import '../widgets/share.dart';
 import 'export_page.dart';
 import 'login_page.dart';
 import 'lyric_sources_page.dart';
+import 'music/nav.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -66,7 +67,18 @@ class SettingsPage extends StatelessWidget {
                 ),
             ],
           ),
-          const _Section(title: '外观', children: [_AppearanceTiles()]),
+          _Section(
+            title: '外观',
+            children: [
+              ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: const Text('主题设置'),
+                subtitle: Text('${settings.uiStyle.label} · ${settings.themeMode.label}'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => ThemeSettingsPage.open(context),
+              ),
+            ],
+          ),
           _Section(
             title: '播放',
             children: [
@@ -178,12 +190,13 @@ class SettingsPage extends StatelessWidget {
   }
 }
 
-/// 外观：主题模式、动态取色、主题色。
-class _AppearanceTiles extends StatelessWidget {
-  const _AppearanceTiles();
+/// 主题设置：切换 Miuix / Material 3，两种风格各有一组自己的设置，互不影响。
+class ThemeSettingsPage extends StatelessWidget {
+  const ThemeSettingsPage({super.key});
 
-  // 外层的 ListenableBuilder 只重建设置页的列表，这里是 const 子组件，不会跟着重建，
-  // 所以自己监听设置，否则开关点了不变，要退出重进才显示。
+  static Future<void> open(BuildContext context) =>
+      SubPage.push(context, const SubPage(title: '主题设置', body: ThemeSettingsPage()));
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: AppScope.of(context).settings,
@@ -193,76 +206,187 @@ class _AppearanceTiles extends StatelessWidget {
   Widget _build(BuildContext context) {
     final settings = AppScope.of(context).settings;
     final supported = AppScope.dynamicColorSupported(context);
-    final useDynamic = supported && settings.dynamicColor;
-    final scheme = context.scheme;
+    final ring = context.scheme.onSurface;
     final miuix = settings.uiStyle == UiStyle.miuix;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    String current(UiStyle u) => settings.uiStyle == u ? '（使用中）' : '';
+
+    // Miuix：强调色、跟随壁纸、底栏毛玻璃、侧滑翻页。
+    final miuixDynamic = supported && settings.miuixDynamicColor;
+    // Material 3：动态取色、主题色。
+    final md3Dynamic = supported && settings.dynamicColor;
+
+    Widget swatches(List<Widget> children) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(spacing: 12, runSpacing: 12, children: children),
+    );
+
+    return ListView(
       children: [
-        ListTile(
-          leading: const Icon(Icons.style_outlined),
-          title: const Text('界面风格'),
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: SegmentedButton<UiStyle>(
-              segments: [
-                for (final u in UiStyle.values) ButtonSegment(value: u, label: Text(u.label)),
-              ],
-              selected: {settings.uiStyle},
-              showSelectedIcon: false,
-              onSelectionChanged: (v) => settings.uiStyle = v.first,
+        _Section(
+          title: '界面',
+          children: [
+            ListTile(
+              leading: const Icon(Icons.style_outlined),
+              title: const Text('界面风格'),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: SegmentedButton<UiStyle>(
+                  segments: [
+                    for (final u in UiStyle.values) ButtonSegment(value: u, label: Text(u.label)),
+                  ],
+                  selected: {settings.uiStyle},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (v) => settings.uiStyle = v.first,
+                ),
+              ),
             ),
-          ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.dark_mode_outlined),
-          title: const Text('主题'),
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: SegmentedButton<AppThemeMode>(
-              segments: [
-                for (final m in AppThemeMode.values) ButtonSegment(value: m, label: Text(m.label)),
-              ],
-              selected: {settings.themeMode},
-              showSelectedIcon: false,
-              onSelectionChanged: (v) => settings.themeMode = v.first,
+            ListTile(
+              leading: const Icon(Icons.dark_mode_outlined),
+              title: const Text('深浅色'),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: SegmentedButton<AppThemeMode>(
+                  segments: [
+                    for (final m in AppThemeMode.values)
+                      ButtonSegment(value: m, label: Text(m.label)),
+                  ],
+                  selected: {settings.themeMode},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (v) => settings.themeMode = v.first,
+                ),
+              ),
             ),
-          ),
+          ],
         ),
-        // Miuix 用固定的蓝色配色，动态取色和主题色只在 Material 3 下显示。
-        if (!miuix) ...[
-          SwitchListTile(
-            secondary: const Icon(Icons.wallpaper_rounded),
-            title: const Text('动态取色'),
-            subtitle: Text(supported ? '跟随系统壁纸的颜色' : '需要 Android 12 及以上'),
-            value: useDynamic,
-            onChanged: supported ? (v) => settings.dynamicColor = v : null,
-          ),
-          ListTile(
-            enabled: !useDynamic,
-            leading: const Icon(Icons.palette_outlined),
-            title: const Text('主题色'),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  for (final (name, color) in AppTheme.seeds)
-                    _SeedSwatch(
-                      name: name,
-                      color: color,
-                      selected: !useDynamic && settings.seedColor == color,
-                      enabled: !useDynamic,
-                      onTap: () => settings.seedColor = color,
-                      ring: scheme.onSurface,
-                    ),
-                ],
+        // 正在用的风格排在前面。
+        for (final style in miuix ? UiStyle.values : UiStyle.values.reversed)
+          if (style == UiStyle.miuix)
+            _Section(
+              title: 'Miuix${current(UiStyle.miuix)}',
+              children: [
+                ListTile(
+                  enabled: !miuixDynamic,
+                  leading: const Icon(Icons.color_lens_outlined),
+                  title: const Text('强调色'),
+                  subtitle: swatches([
+                    for (final (name, color) in MiuixTheme.accents)
+                      _AccentDot(
+                        name: name,
+                        color: color,
+                        selected: !miuixDynamic && settings.miuixAccent == color,
+                        enabled: !miuixDynamic,
+                        onTap: () => settings.miuixAccent = color,
+                        ring: ring,
+                      ),
+                  ]),
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.wallpaper_rounded),
+                  title: const Text('强调色跟随壁纸'),
+                  subtitle: Text(supported ? '用系统壁纸的主色代替上面选的颜色' : '需要 Android 12 及以上'),
+                  value: miuixDynamic,
+                  onChanged: supported ? (v) => settings.miuixDynamicColor = v : null,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.blur_on_rounded),
+                  title: const Text('底栏毛玻璃'),
+                  subtitle: const Text('底栏半透明，模糊后面的内容；关掉是不透明底色'),
+                  value: settings.miuixBlurNav,
+                  onChanged: (v) => settings.miuixBlurNav = v,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.swipe_right_alt_rounded),
+                  title: const Text('侧滑翻页'),
+                  subtitle: const Text('新页面从右侧推入，可从左边缘滑回；关掉用淡入转场'),
+                  value: settings.miuixSlideTransition,
+                  onChanged: (v) => settings.miuixSlideTransition = v,
+                ),
+              ],
+            )
+          else
+            _Section(
+              title: 'Material 3${current(UiStyle.md3)}',
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.wallpaper_rounded),
+                  title: const Text('动态取色'),
+                  subtitle: Text(supported ? '跟随系统壁纸的颜色' : '需要 Android 12 及以上'),
+                  value: md3Dynamic,
+                  onChanged: supported ? (v) => settings.dynamicColor = v : null,
+                ),
+                ListTile(
+                  enabled: !md3Dynamic,
+                  leading: const Icon(Icons.palette_outlined),
+                  title: const Text('主题色'),
+                  subtitle: swatches([
+                    for (final (name, color) in AppTheme.seeds)
+                      _SeedSwatch(
+                        name: name,
+                        color: color,
+                        selected: !md3Dynamic && settings.seedColor == color,
+                        enabled: !md3Dynamic,
+                        onTap: () => settings.seedColor = color,
+                        ring: ring,
+                      ),
+                  ]),
+                ),
+              ],
+            ),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+}
+
+/// Miuix 强调色的圆点：纯色，选中时外圈描边、中间一个对勾。
+class _AccentDot extends StatelessWidget {
+  const _AccentDot({
+    required this.name,
+    required this.color,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+    required this.ring,
+  });
+
+  final String name;
+  final Color color;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+  final Color ring;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: name,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: name,
+        child: InkResponse(
+          onTap: enabled ? onTap : null,
+          radius: 26,
+          child: Opacity(
+            opacity: enabled ? 1 : 0.38,
+            child: Container(
+              width: 44,
+              height: 44,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: selected ? ring : Colors.transparent, width: 2),
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                child: selected
+                    ? const Icon(Icons.check_rounded, color: Colors.white, size: 20)
+                    : null,
               ),
             ),
           ),
-        ],
-      ],
+        ),
+      ),
     );
   }
 }

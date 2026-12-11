@@ -36,6 +36,10 @@ class AppSettings extends ChangeNotifier {
   static const _kDeviceId = 'device_id';
   static const _kThemeMode = 'theme_mode';
   static const _kUiStyle = 'ui_style';
+  static const _kMiuixAccent = 'miuix_accent';
+  static const _kMiuixDynamic = 'miuix_dynamic_color';
+  static const _kMiuixBlurNav = 'miuix_blur_nav';
+  static const _kMiuixSlide = 'miuix_slide_transition';
   static const _kDynamicColor = 'dynamic_color';
   static const _kSeedColor = 'seed_color';
   static const _kMobileQuality = 'mobile_quality';
@@ -208,6 +212,22 @@ class AppSettings extends ChangeNotifier {
   /// 界面风格，默认 Miuix；设置里可以换回 Material 3。
   UiStyle get uiStyle => UiStyle.byName(_prefs.getString(_kUiStyle));
   set uiStyle(UiStyle v) => _set(() => _prefs.setString(_kUiStyle, v.name));
+
+  /// Miuix 的强调色，默认 Miuix 蓝。和 Material 3 的 [seedColor] 分开保存。
+  Color get miuixAccent => Color(_prefs.getInt(_kMiuixAccent) ?? MiuixTheme.blue.toARGB32());
+  set miuixAccent(Color v) => _set(() => _prefs.setInt(_kMiuixAccent, v.toARGB32()));
+
+  /// Miuix 的强调色跟随壁纸（Android 12+），默认关闭。
+  bool get miuixDynamicColor => _prefs.getBool(_kMiuixDynamic) ?? false;
+  set miuixDynamicColor(bool v) => _set(() => _prefs.setBool(_kMiuixDynamic, v));
+
+  /// Miuix 底栏半透明并模糊后面的内容，默认开。关掉是不透明底色。
+  bool get miuixBlurNav => _prefs.getBool(_kMiuixBlurNav) ?? true;
+  set miuixBlurNav(bool v) => _set(() => _prefs.setBool(_kMiuixBlurNav, v));
+
+  /// Miuix 翻页用侧滑推入（可从左边缘滑回），默认开；关掉用 Material 的淡入转场。
+  bool get miuixSlideTransition => _prefs.getBool(_kMiuixSlide) ?? true;
+  set miuixSlideTransition(bool v) => _set(() => _prefs.setBool(_kMiuixSlide, v));
 
   /// 浅色 / 深色 / 跟随系统，默认跟随系统。
   AppThemeMode get themeMode => AppThemeMode.byName(_prefs.getString(_kThemeMode));

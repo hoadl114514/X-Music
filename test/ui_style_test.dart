@@ -24,7 +24,7 @@ void main() {
     await tester.pumpWidget(NeteaseClientApp(services: f.services));
     await tester.pump();
 
-    BuildContext navContext() => tester.element(find.byType(PillNavBar));
+    BuildContext navContext() => tester.element(find.byType(PillNavBar, skipOffstage: false));
     expect(navContext().miuix, isNotNull);
     expect(Theme.of(navContext()).colorScheme.primary, const Color(0xFF3482FF));
 
@@ -32,14 +32,26 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('设置'));
     await settle(tester);
+    await tester.tap(find.text('主题设置'));
+    await settle(tester);
     expect(find.text('界面风格'), findsOneWidget);
-    // Miuix 用固定配色，不显示动态取色。
-    expect(find.text('动态取色'), findsNothing);
+    // 两种风格各有一组设置，使用中的排在前面。
+    expect(find.text('Miuix（使用中）'), findsOneWidget);
+    expect(find.text('强调色'), findsOneWidget);
 
-    await tester.tap(find.text('Material 3'));
+    // Miuix 的强调色和 MD3 的主题色分开保存。
+    await tester.tap(find.byTooltip('薄荷绿').first);
+    await settle(tester);
+    expect(f.services.settings.miuixAccent, const Color(0xFF2DB46D));
+    expect(Theme.of(navContext()).colorScheme.primary, const Color(0xFF2DB46D));
+    expect(f.services.settings.seedColor, isNot(const Color(0xFF2DB46D)));
+
+    await tester.tap(find.text('Material 3').first);
     await settle(tester);
     expect(f.services.settings.uiStyle, UiStyle.md3);
-    expect(find.text('动态取色'), findsOneWidget);
+    expect(find.text('Material 3（使用中）'), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
     await tester.pageBack();
     await settle(tester);
     expect(navContext().miuix, isNull);

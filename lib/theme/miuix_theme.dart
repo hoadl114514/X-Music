@@ -31,6 +31,7 @@ class MiuixTokens extends ThemeExtension<MiuixTokens> {
     required this.navBar,
     required this.navItem,
     required this.popupShadow,
+    this.blurNav = true,
   });
 
   /// 卡片底色（Miuix surfaceContainer）：浅色白、深色 #242424。
@@ -57,6 +58,9 @@ class MiuixTokens extends ThemeExtension<MiuixTokens> {
   /// 弹出菜单的投影。
   final Color popupShadow;
 
+  /// 底栏是否半透明模糊（主题设置里的「底栏毛玻璃」）。
+  final bool blurNav;
+
   static const light = MiuixTokens(
     card: Colors.white,
     summary: Color(0x99000000),
@@ -80,7 +84,17 @@ class MiuixTokens extends ThemeExtension<MiuixTokens> {
   );
 
   @override
-  MiuixTokens copyWith() => this;
+  MiuixTokens copyWith({bool? blurNav}) => MiuixTokens(
+    card: card,
+    summary: summary,
+    smallTitle: smallTitle,
+    divider: divider,
+    switchOff: switchOff,
+    navBar: navBar,
+    navItem: navItem,
+    popupShadow: popupShadow,
+    blurNav: blurNav ?? this.blurNav,
+  );
 
   @override
   MiuixTokens lerp(MiuixTokens? other, double t) {
@@ -95,6 +109,7 @@ class MiuixTokens extends ThemeExtension<MiuixTokens> {
       navBar: l(navBar, other.navBar),
       navItem: l(navItem, other.navItem),
       popupShadow: l(popupShadow, other.popupShadow),
+      blurNav: t < 0.5 ? blurNav : other.blurNav,
     );
   }
 }
@@ -112,16 +127,74 @@ abstract final class MiuixRadius {
   static const double popup = 18;
 }
 
+/// Miuix 主题里可以自己调的部分，见设置里的「主题设置」。
+@immutable
+class MiuixOptions {
+  const MiuixOptions({
+    this.accent = MiuixTheme.blue,
+    this.blurNav = true,
+    this.slideTransition = true,
+  });
+
+  /// 强调色（主色）。
+  final Color accent;
+
+  /// 底栏半透明模糊。
+  final bool blurNav;
+
+  /// 侧滑翻页。
+  final bool slideTransition;
+}
+
 /// 仿 compose-miuix-ui/miuix 的主题：蓝色主色、浅灰页面底色、白色圆角卡片、大标题、
 /// iOS 式的开关和侧滑转场。
 ///
 /// 页面仍然用 Material 组件，这里把它们的颜色和形状调成 Miuix 的样子；
 /// 底栏、顶栏、设置页分组这几处另外按 [MiuixContext.miuix] 换成 Miuix 的布局。
 abstract final class MiuixTheme {
-  static ThemeData light() => _build(Brightness.light);
-  static ThemeData dark() => _build(Brightness.dark);
+  /// Miuix 蓝，默认强调色。
+  static const blue = Color(0xFF3482FF);
 
-  static ColorScheme scheme(Brightness b) => b == Brightness.light
+  /// 主题设置里可选的强调色。
+  static const accents = <(String, Color)>[
+    ('Miuix 蓝', blue),
+    ('樱花粉', Color(0xFFF06A9B)),
+    ('珊瑚红', Color(0xFFE94634)),
+    ('琥珀橙', Color(0xFFF08C1A)),
+    ('薄荷绿', Color(0xFF2DB46D)),
+    ('湖水青', Color(0xFF1AA3B8)),
+    ('薰衣草', Color(0xFF7B61FF)),
+  ];
+
+  static ThemeData light([MiuixOptions options = const MiuixOptions()]) =>
+      _build(Brightness.light, options);
+  static ThemeData dark([MiuixOptions options = const MiuixOptions()]) =>
+      _build(Brightness.dark, options);
+
+  /// 换成 [accent] 的配色：主色用它，浅色容器是它和卡片底色的混合。默认蓝色时和 Miuix 原版一致。
+  static ColorScheme scheme(Brightness b, [Color accent = blue]) {
+    final base = _scheme(b);
+    if (accent == blue) return base;
+    final light = b == Brightness.light;
+    Color mix(Color bg, double a) => Color.alphaBlend(accent.withValues(alpha: a), bg);
+    final container = light ? mix(Colors.white, 0.1) : mix(const Color(0xFF242424), 0.28);
+    return base.copyWith(
+      primary: accent,
+      secondary: accent,
+      tertiary: accent,
+      primaryContainer: container,
+      tertiaryContainer: container,
+      onPrimaryContainer: light
+          ? Color.lerp(accent, Colors.black, 0.2)
+          : Color.lerp(accent, Colors.white, 0.35),
+      onTertiaryContainer: accent,
+      primaryFixed: mix(Colors.white, 0.3),
+      primaryFixedDim: mix(Colors.white, 0.5),
+      inversePrimary: mix(Colors.white, 0.5),
+    );
+  }
+
+  static ColorScheme _scheme(Brightness b) => b == Brightness.light
       ? const ColorScheme(
           brightness: Brightness.light,
           primary: Color(0xFF3482FF),
@@ -202,9 +275,11 @@ abstract final class MiuixTheme {
           surfaceTint: Colors.transparent,
         );
 
-  static ThemeData _build(Brightness brightness) {
-    final s = scheme(brightness);
-    final m = brightness == Brightness.light ? MiuixTokens.light : MiuixTokens.dark;
+  static ThemeData _build(Brightness brightness, MiuixOptions options) {
+    final s = scheme(brightness, options.accent);
+    final m = (brightness == Brightness.light ? MiuixTokens.light : MiuixTokens.dark).copyWith(
+      blurNav: options.blurNav,
+    );
     final colors = AppColors(
       background: s.surface,
       surface: m.card,
@@ -523,15 +598,23 @@ abstract final class MiuixTheme {
         circularTrackColor: Colors.transparent,
       ),
       // HyperOS 式转场：新页从右侧推入，旧页向左让开，可以从左边缘侧滑返回。
-      pageTransitionsTheme: const PageTransitionsTheme(
-        builders: {
-          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
-        },
-      ),
+      // 主题设置里关掉「侧滑翻页」时用 Material 的淡入转场。
+      pageTransitionsTheme: options.slideTransition
+          ? const PageTransitionsTheme(
+              builders: {
+                TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+              },
+            )
+          : const PageTransitionsTheme(
+              builders: {
+                TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+                TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+              },
+            ),
     );
   }
 }
