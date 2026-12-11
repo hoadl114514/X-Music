@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // 从 compose-miuix-ui/miuix (miuix-icons-symbol) 提取并逐一视觉核验的 HyperOS / Miuix 官方矢量符号数据。
+// ignore_for_file: prefer_single_quotes
 
 /// 单个 Miuix 可变矢量符号的编码数据（TrueType 轮廓 + gvar 字重增量）。
 class MiuixSymbolData {
