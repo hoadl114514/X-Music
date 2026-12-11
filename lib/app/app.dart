@@ -7,6 +7,7 @@ import '../shell/app_shell.dart';
 import '../state/account_controller.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
+import '../theme/miuix_theme.dart';
 import 'app_info.dart';
 import 'services.dart';
 
@@ -59,11 +60,28 @@ class _NeteaseClientAppState extends State<NeteaseClientApp> {
                   final darkSeed = useDynamic
                       ? (darkDynamic ?? lightDynamic).primary
                       : settings.seedColor;
+                  final miuix = settings.uiStyle == UiStyle.miuix;
+                  // Miuix 的强调色：跟随壁纸时取系统主色，否则用自己选的颜色（和 MD3 的主题色分开）。
+                  final miuixDynamic = settings.miuixDynamicColor && lightDynamic != null;
+                  final miuixLight = miuixDynamic ? lightDynamic.primary : settings.miuixAccent;
+                  final miuixDark = miuixDynamic
+                      ? (darkDynamic ?? lightDynamic).primary
+                      : settings.miuixAccent;
+                  MiuixOptions opts(Color accent) => MiuixOptions(
+                    accent: accent,
+                    blurNav: settings.miuixBlurNav,
+                    slideTransition: settings.miuixSlideTransition,
+                  );
                   return MaterialApp(
                     title: AppInfo.name,
                     debugShowCheckedModeBanner: false,
-                    theme: AppTheme.fromSeed(lightSeed, Brightness.light),
-                    darkTheme: AppTheme.fromSeed(darkSeed, Brightness.dark),
+                    // 两种风格的配色各自设置，见设置里的「主题设置」。
+                    theme: miuix
+                        ? MiuixTheme.light(opts(miuixLight))
+                        : AppTheme.fromSeed(lightSeed, Brightness.light),
+                    darkTheme: miuix
+                        ? MiuixTheme.dark(opts(miuixDark))
+                        : AppTheme.fromSeed(darkSeed, Brightness.dark),
                     themeMode: settings.themeMode.mode,
                     scaffoldMessengerKey: AppScope.messengerKey,
                     home: const AppShell(),

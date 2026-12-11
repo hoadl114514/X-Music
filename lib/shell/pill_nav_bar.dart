@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/miuix_theme.dart';
 
 /// 悬浮胶囊的磨砂底：圆角、半透明、背景模糊，和迷你播放条、底部导航共用。
 class GlassCapsule extends StatelessWidget {
@@ -65,6 +66,9 @@ class PillNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.miuix case final m?) {
+      return _MiuixNavBar(tokens: m, items: items, selectedIndex: selectedIndex, onTap: onTap);
+    }
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: 8),
@@ -151,6 +155,134 @@ class _Item extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Miuix 风格的底栏：贴底铺满，顶部一条细分隔线，图标 + 文字，没有选中底色。
+/// 选中项颜色不变，未选中的叠 40% 不透明度；底色半透明并模糊后面的内容。
+class _MiuixNavBar extends StatelessWidget {
+  const _MiuixNavBar({
+    required this.tokens,
+    required this.items,
+    required this.selectedIndex,
+    required this.onTap,
+  });
+
+  final MiuixTokens tokens;
+  final List<PillNavItem> items;
+  final int? selectedIndex;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final blur = tokens.blurNav;
+    final bar = DecoratedBox(
+      decoration: BoxDecoration(
+        color: blur ? tokens.navBar.withValues(alpha: 0.88) : tokens.navBar,
+        border: Border(top: BorderSide(color: tokens.divider, width: 0.5)),
+      ),
+      child: Padding(
+        // 手势条很高时少留一点，和 Miuix 一样把这段高度从按钮里扣掉（最多 8）。
+        padding: EdgeInsets.only(bottom: bottom),
+        child: SizedBox(
+          height: bottom > 0 ? 56 : 64,
+          child: Row(
+            children: [
+              for (var i = 0; i < items.length; i++)
+                Expanded(
+                  child: _MiuixNavItem(
+                    item: items[i],
+                    selected: i == selectedIndex,
+                    color: tokens.navItem,
+                    onTap: () => onTap(i),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!blur) return bar;
+    return ClipRect(
+      child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30), child: bar),
+    );
+  }
+}
+
+class _MiuixNavItem extends StatefulWidget {
+  const _MiuixNavItem({
+    required this.item,
+    required this.selected,
+    required this.color,
+    required this.onTap,
+  });
+
+  final PillNavItem item;
+  final bool selected;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  State<_MiuixNavItem> createState() => _MiuixNavItemState();
+}
+
+class _MiuixNavItemState extends State<_MiuixNavItem> {
+  bool _pressed = false;
+
+  void _press(bool v) {
+    if (_pressed != v) setState(() => _pressed = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final selected = widget.selected;
+    // 选中 100%，未选中 40%；按下时分别降到 50% / 60%（Miuix NavigationBarDefaults）。
+    final alpha = selected ? (_pressed ? 0.5 : 1.0) : (_pressed ? 0.6 : 0.4);
+    final color = widget.color.withValues(alpha: widget.color.a * alpha);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: item.label,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: item.label,
+        excludeFromSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => _press(true),
+          onTapUp: (_) => _press(false),
+          onTapCancel: () => _press(false),
+          onTap: widget.onTap,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              TweenAnimationBuilder<Color?>(
+                tween: ColorTween(end: color),
+                duration: Durations.short4,
+                builder: (context, c, _) => Icon(
+                  selected ? (item.selectedIcon ?? item.icon) : item.icon,
+                  color: c,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                item.label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.2,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                  color: color,
+                ),
+              ),
+            ],
           ),
         ),
       ),

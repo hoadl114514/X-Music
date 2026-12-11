@@ -16,6 +16,7 @@ import 'library/playlist_page.dart';
 import 'music/artist_page.dart';
 import 'music/nav.dart';
 import 'recognize_page.dart';
+import '../widgets/app_dialog.dart';
 
 /// 搜索。输入时显示联想（匹配的搜索历史 + 补全词 + 几条快速结果，像搜索引擎的下拉框），
 /// 输入框为空时显示搜索历史和热搜；
@@ -473,7 +474,7 @@ class _SuggestionsState extends State<_Suggestions> {
   Future<void> _confirmClear(BuildContext context) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         content: const Text('清空全部搜索历史？'),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消')),

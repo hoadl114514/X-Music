@@ -12,6 +12,7 @@ import '../../widgets/cover_art.dart';
 import '../../widgets/playlist_card.dart';
 import '../../widgets/share.dart';
 import 'track_list_view.dart';
+import '../../widgets/app_dialog.dart';
 
 /// 歌单内容：头部信息 + 播放全部 + 歌曲列表。歌单页和「我喜欢」共用。
 /// 别人的歌单在头部多一个「收藏」按钮。
@@ -190,7 +191,7 @@ class _InviteRow extends StatelessWidget {
   Future<bool> _confirm(BuildContext context, String text, String action) async =>
       await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppAlertDialog(
           content: Text(text),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),

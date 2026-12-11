@@ -12,6 +12,7 @@ import '../../widgets/cover_art.dart';
 import '../../widgets/image_viewer.dart';
 import '../../widgets/song_tile.dart';
 import '../../shell/player_bar.dart';
+import '../../widgets/app_dialog.dart';
 
 /// 歌曲列表页的通用骨架：头部 + 下拉刷新 + 加载 / 失败 / 空状态 + 歌曲列表。
 /// 歌单、专辑、每日推荐、最近播放共用。
@@ -166,7 +167,7 @@ class _TrackListViewState extends State<TrackListView> {
     if (remove == null || songs.isEmpty) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
+      builder: (c) => AppAlertDialog(
         backgroundColor: context.colors.surfaceHigh,
         title: const Text('删除歌曲'),
         content: Text(

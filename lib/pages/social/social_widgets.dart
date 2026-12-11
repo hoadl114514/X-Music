@@ -8,6 +8,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/cover_art.dart';
 import '../login_page.dart';
 import '../music/nav.dart';
+import '../../widgets/app_dialog.dart';
 
 /// 圆形用户头像，没有图时按 id 生成渐变底色。
 class SocialAvatar extends StatelessWidget {
@@ -117,7 +118,7 @@ class _FollowButtonState extends State<FollowButton> {
   /// 取消关注不受影响。这里说明一下，免得用户以为是客户端坏了。
   Future<void> _explainRiskControl() => showDialog<void>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => AppAlertDialog(
       title: const Text('暂时无法关注'),
       content: const Text(
         '网易云目前只允许在官方 App 里关注用户，网页版和第三方客户端发起的关注都会被拦下（提示「关注异常」）。\n\n'
@@ -130,7 +131,7 @@ class _FollowButtonState extends State<FollowButton> {
   Future<bool> _confirmUnfollow() async =>
       await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppAlertDialog(
           content: const Text('确定不再关注 TA 吗？'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
