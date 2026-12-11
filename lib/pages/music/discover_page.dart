@@ -4,6 +4,7 @@ import '../../app/app.dart';
 import '../../data/models.dart';
 import '../../shell/player_bar.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/playlist_card.dart';
 import '../library/track_list_view.dart';
 import 'new_songs_page.dart';
@@ -123,7 +124,7 @@ class _PlaylistSquareState extends State<_PlaylistSquare> with AutomaticKeepAliv
   }
 
   Future<void> _pickCategory() async {
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showAppBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

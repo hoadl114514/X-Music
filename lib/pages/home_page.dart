@@ -4,19 +4,20 @@ import '../app/app.dart';
 import '../data/format.dart';
 import '../data/models.dart';
 import '../shell/destinations.dart';
+import '../shell/player_bar.dart';
 import '../state/account_controller.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/motion.dart';
 import '../widgets/playlist_card.dart';
 import 'library/library_page.dart';
-import 'library/song_actions.dart';
 import 'library/playlist_page.dart';
+import 'library/song_actions.dart';
 import 'login_page.dart';
 import 'music/daily_songs_page.dart';
 import 'now_playing/now_playing_page.dart';
-import '../shell/player_bar.dart';
 
 const _dailyPalette = [Color(0xFF3B2A4D), Color(0xFFB0605A), Color(0xFFE8B66B)];
 const _likedPalette = [Color(0xFFE85A9A), Color(0xFF6A4BC4), Color(0xFF1F1A3A)];
@@ -827,7 +828,7 @@ class _PersonalFmCard extends StatelessWidget {
   /// 选模式：存下来；正在放私人 FM 时按新模式重新开始。
   Future<void> _pickMode(BuildContext context) async {
     final settings = AppScope.of(context).settings;
-    final picked = await showModalBottomSheet<FmMode>(
+    final picked = await showAppBottomSheet<FmMode>(
       context: context,
       showDragHandle: true,
       // 默认最高只到屏幕的 9/16，选项多时下面的看不到；放开后按内容撑高，最多到状态栏下面。

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsRole;
 
 import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
+import 'miuix_glass.dart';
 
 /// 对话框：Material 3 风格下就是 [AlertDialog]；Miuix 风格下换成 Miuix 的样子：
 /// 标题居中，底部按钮等宽铺满一行，确认按钮蓝底白字，其余灰底。
@@ -81,60 +83,86 @@ class AppAlertDialog extends StatelessWidget {
       );
       if (scrollable) body = Flexible(child: SingleChildScrollView(child: body));
     }
-    return Dialog(
-      backgroundColor: backgroundColor ?? m.card,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (icon case final i?)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: IconTheme.merge(
-                  data: IconThemeData(color: scheme.primary, size: 28),
-                  child: i,
-                ),
+    final panel = Padding(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (icon case final i?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: IconTheme.merge(
+                data: IconThemeData(color: scheme.primary, size: 28),
+                child: i,
               ),
-            if (title case final t?)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: DefaultTextStyle.merge(
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    color: scheme.onSurface,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  child: t,
+            ),
+          if (title case final t?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: DefaultTextStyle.merge(
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: scheme.onSurface,
+                  fontWeight: FontWeight.w500,
                 ),
+                child: t,
               ),
-            ?body,
-            if (buttons.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              // 两个以内并排，多了竖着排。
-              if (buttons.length <= 2)
-                Row(
-                  children: [
-                    for (var i = 0; i < buttons.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 12),
-                      Expanded(child: buttons[i]),
-                    ],
+            ),
+          ?body,
+          if (buttons.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            // 两个以内并排，多了竖着排。
+            if (buttons.length <= 2)
+              Row(
+                children: [
+                  for (var i = 0; i < buttons.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 12),
+                    Expanded(child: buttons[i]),
                   ],
-                )
-              else
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < buttons.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 10),
-                      buttons[i],
-                    ],
+                ],
+              )
+            else
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < buttons.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 10),
+                    buttons[i],
                   ],
-                ),
-            ],
+                ],
+              ),
           ],
-        ),
+        ],
+      ),
+    );
+    // Miuix 下一律是玻璃对话框，[backgroundColor] 只在 Material 3 下生效。
+    return GlassDialog(child: panel);
+  }
+}
+
+/// Miuix 的玻璃对话框：外壳用 [Dialog] 的位置和尺寸（贴底、左右铺满），
+/// 本身透明，里面是一块 60dp 模糊的玻璃面板。
+class GlassDialog extends StatelessWidget {
+  const GlassDialog({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    const shape = RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.all(Radius.circular(MiuixRadius.dialog)),
+    );
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      shape: shape,
+      child: Glass(
+        shape: shape,
+        material: GlassMaterial.popup(context),
+        stroke: GlassStroke.small(context),
+        child: child,
       ),
     );
   }
@@ -184,16 +212,9 @@ class AppDropdown<T> extends StatelessWidget {
   }
 
   Future<void> _open(BuildContext context) async {
-    final box = context.findRenderObject()! as RenderBox;
-    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final rect = Rect.fromPoints(
-      box.localToGlobal(Offset.zero, ancestor: overlay),
-      box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
-    );
     final accent = context.colors.accent;
-    final picked = await showMenu<(T,)>(
-      context: context,
-      position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
+    final picked = await showAppMenuAt<(T,)>(
+      context,
       constraints: const BoxConstraints(minWidth: 180),
       items: [
         for (final item in items)
@@ -219,4 +240,262 @@ class AppDropdown<T> extends StatelessWidget {
     );
     if (picked != null) onChanged?.call(picked.$1);
   }
+}
+
+/// 底部面板。Material 3 下就是 [showModalBottomSheet]；Miuix 下面板本身是玻璃
+/// （60dp 模糊 + 高光描边），后面只压暗一点，拖动条画在玻璃里面。
+/// [backgroundColor] 只在 Material 3 下生效。
+Future<T?> showAppBottomSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  Color? backgroundColor,
+  bool isScrollControlled = false,
+  bool? showDragHandle,
+  bool useSafeArea = false,
+  BoxConstraints? constraints,
+}) {
+  if (context.miuix == null) {
+    return showModalBottomSheet<T>(
+      context: context,
+      builder: builder,
+      backgroundColor: backgroundColor,
+      isScrollControlled: isScrollControlled,
+      showDragHandle: showDragHandle,
+      useSafeArea: useSafeArea,
+      constraints: constraints,
+    );
+  }
+  final theme = Theme.of(context).bottomSheetTheme;
+  final handle = showDragHandle ?? theme.showDragHandle ?? false;
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: isScrollControlled,
+    useSafeArea: useSafeArea,
+    constraints: constraints,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    showDragHandle: false,
+    builder: (context) => GlassSheet(handle: handle, child: builder(context)),
+  );
+}
+
+/// Miuix 的玻璃底部面板外壳：上方大圆角，[handle] 时顶部画拖动条。
+class GlassSheet extends StatelessWidget {
+  const GlassSheet({super.key, required this.child, this.handle = true});
+
+  final Widget child;
+  final bool handle;
+
+  @override
+  Widget build(BuildContext context) {
+    const shape = RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(MiuixRadius.sheet)),
+    );
+    final theme = Theme.of(context).bottomSheetTheme;
+    final size = theme.dragHandleSize ?? const Size(40, 4);
+    return Glass(
+      shape: shape,
+      material: GlassMaterial.popup(context),
+      stroke: GlassStroke.small(context),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (handle)
+            Center(
+              child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 16),
+                width: size.width,
+                height: size.height,
+                decoration: BoxDecoration(
+                  color: theme.dragHandleColor ?? Theme.of(context).colorScheme.outline,
+                  borderRadius: BorderRadius.circular(size.height / 2),
+                ),
+              ),
+            ),
+          Flexible(child: child),
+        ],
+      ),
+    );
+  }
+}
+
+/// 弹出菜单。Material 3 下就是 [showMenu]；Miuix 下是玻璃菜单：从锚点下方弹出，
+/// 锚点在屏幕右半边时右对齐，后面只压暗一点。[position] 同 [showMenu]，是锚点在 Overlay 里的位置。
+Future<T?> showAppMenu<T>({
+  required BuildContext context,
+  required RelativeRect position,
+  required List<PopupMenuEntry<T>> items,
+  BoxConstraints? constraints,
+}) {
+  if (context.miuix == null) {
+    return showMenu<T>(
+      context: context,
+      position: position,
+      items: items,
+      constraints: constraints,
+    );
+  }
+  final navigator = Navigator.of(context);
+  return navigator.push(
+    _GlassMenuRoute<T>(
+      position: position,
+      items: items,
+      constraints: constraints ?? const BoxConstraints(minWidth: 180, maxWidth: 280),
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+    ),
+  );
+}
+
+/// 锚点在 [context] 这个控件上的 [showAppMenu]。
+Future<T?> showAppMenuAt<T>(
+  BuildContext context, {
+  required List<PopupMenuEntry<T>> items,
+  BoxConstraints? constraints,
+}) {
+  final box = context.findRenderObject()! as RenderBox;
+  final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+  final rect = Rect.fromPoints(
+    box.localToGlobal(Offset.zero, ancestor: overlay),
+    box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
+  );
+  return showAppMenu<T>(
+    context: context,
+    position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
+    items: items,
+    constraints: constraints,
+  );
+}
+
+class _GlassMenuRoute<T> extends PopupRoute<T> {
+  _GlassMenuRoute({
+    required this.position,
+    required this.items,
+    required this.constraints,
+    required this.barrierLabel,
+    required this.themes,
+  });
+
+  final RelativeRect position;
+  final List<PopupMenuEntry<T>> items;
+  final BoxConstraints constraints;
+  final CapturedThemes themes;
+
+  @override
+  final String barrierLabel;
+
+  @override
+  Color? get barrierColor => const Color(0x33000000);
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 280);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 180);
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> _) {
+    final size = MediaQuery.sizeOf(context);
+    final anchor = position.toRect(Offset.zero & size);
+    final alignRight = anchor.center.dx > size.width / 2;
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    const shape = RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.all(Radius.circular(MiuixRadius.popup)),
+    );
+    final menu = Builder(
+      builder: (context) => Glass(
+        shape: shape,
+        material: GlassMaterial.popup(context),
+        stroke: GlassStroke.small(context),
+        shadows: [
+          BoxShadow(
+            color: context.miuix?.popupShadow ?? const Color(0x1F000000),
+            blurRadius: 32,
+            offset: const Offset(0, 8),
+          ),
+        ],
+        child: Material(
+          type: MaterialType.transparency,
+          child: ConstrainedBox(
+            constraints: constraints,
+            child: IntrinsicWidth(
+              child: Semantics(
+                role: SemanticsRole.menu,
+                scopesRoute: true,
+                namesRoute: true,
+                explicitChildNodes: true,
+                label: MaterialLocalizations.of(context).popupMenuLabel,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: ListBody(children: items),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return themes.wrap(
+      MediaQuery.removePadding(
+        context: context,
+        removeTop: true,
+        removeBottom: true,
+        child: CustomSingleChildLayout(
+          delegate: _MenuLayout(anchor, alignRight, MediaQuery.paddingOf(context)),
+          child: FadeTransition(
+            opacity: curved,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.8, end: 1).animate(curved),
+              alignment: alignRight ? Alignment.topRight : Alignment.topLeft,
+              child: menu,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 菜单放在锚点下方 8 像素；放不下就放上方。左右按锚点对齐，离屏幕边缘至少 12。
+class _MenuLayout extends SingleChildLayoutDelegate {
+  _MenuLayout(this.anchor, this.alignRight, this.padding);
+
+  final Rect anchor;
+  final bool alignRight;
+  final EdgeInsets padding;
+
+  static const _margin = 12.0;
+  static const _gap = 8.0;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => BoxConstraints.loose(
+    Size(
+      constraints.maxWidth - _margin * 2,
+      constraints.maxHeight - padding.vertical - _margin * 2,
+    ),
+  );
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    var x = alignRight ? anchor.right - child.width : anchor.left;
+    x = x.clamp(_margin, size.width - _margin - child.width);
+    final top = padding.top + _margin;
+    final bottom = size.height - padding.bottom - _margin;
+    var y = anchor.bottom + _gap;
+    if (y + child.height > bottom) y = anchor.top - _gap - child.height;
+    y = y.clamp(top, (bottom - child.height).clamp(top, double.infinity));
+    return Offset(x, y);
+  }
+
+  @override
+  bool shouldRelayout(_MenuLayout old) =>
+      old.anchor != anchor || old.alignRight != alignRight || old.padding != padding;
 }

@@ -4,21 +4,21 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../listen_together_page.dart';
 import '../../app/app.dart';
 import '../../data/models.dart';
+import '../../state/account_controller.dart';
 import '../../state/player_controller.dart';
 import '../../theme/app_theme.dart';
-import '../../state/account_controller.dart';
+import '../../widgets/app_dialog.dart';
+import '../../widgets/copy_sheet.dart';
 import '../../widgets/cover_art.dart';
 import '../../widgets/playlist_card.dart';
+import '../listen_together_page.dart';
 import '../login_page.dart';
 import '../music/nav.dart';
-import '../../widgets/copy_sheet.dart';
 import 'lyrics_copy.dart';
-import '../../widgets/app_dialog.dart';
 
-Future<void> _sheet(BuildContext context, Widget child) => showModalBottomSheet<void>(
+Future<void> _sheet(BuildContext context, Widget child) => showAppBottomSheet<void>(
   context: context,
   backgroundColor: context.colors.surfaceHigh,
   showDragHandle: true,

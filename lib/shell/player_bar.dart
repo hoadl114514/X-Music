@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
 import '../widgets/backdrop_color.dart';
 import '../widgets/cover_art.dart';
+import '../widgets/miuix_glass.dart';
 import '../widgets/like_button.dart';
 import '../widgets/motion.dart';
 import '../widgets/round_icon_button.dart';
@@ -40,9 +40,8 @@ class PlayerBar extends StatelessWidget {
     final scheme = context.scheme;
     // Miuix 开着毛玻璃时卡片半透明，模糊后面滚动的内容。
     final glass = m != null && m.blurNav;
-    final card = m == null
-        ? cover.primaryContainer
-        : (glass ? m.card.withValues(alpha: 0.72) : m.card);
+    // 玻璃播放条的底由 [Glass] 画，卡片本身透明。
+    final card = m == null ? cover.primaryContainer : (glass ? Colors.transparent : m.card);
     final fg = m == null ? cover.onPrimaryContainer : scheme.onSurface;
     final accent = m == null ? cover.primary : scheme.primary;
     final onAccent = m == null ? cover.onPrimary : scheme.onPrimary;
@@ -52,7 +51,7 @@ class PlayerBar extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
         child: _WithListeners(
-          ring: card,
+          ring: m?.card ?? card,
           background: accent,
           foreground: onAccent,
           child: AnimatedContainer(
@@ -124,7 +123,7 @@ class PlayerBar extends StatelessWidget {
   }
 }
 
-/// [enabled] 时模糊卡片后面的内容。卡片自己负责裁剪成圆角。
+/// [enabled] 时是 miuix 悬浮栏的玻璃材质（模糊 + 混色 + 高光描边）。卡片自己负责裁剪成圆角。
 class _Glass extends StatelessWidget {
   const _Glass({required this.enabled, required this.child});
 
@@ -133,7 +132,14 @@ class _Glass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => enabled
-      ? BackdropFilter(filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24), child: child)
+      ? Glass(
+          shape: const RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.all(Radius.circular(MiuixRadius.card)),
+          ),
+          material: GlassMaterial.bar(context),
+          stroke: GlassStroke.middle(context),
+          child: child,
+        )
       : child;
 }
 

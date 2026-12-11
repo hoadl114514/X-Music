@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../app/app.dart';
 import '../../data/models.dart';
-import '../../widgets/cover_art.dart';
 import '../../shell/player_bar.dart';
+import '../../widgets/app_dialog.dart';
+import '../../widgets/cover_art.dart';
 import '../user/user_page.dart';
 import 'album_page.dart';
 
@@ -51,7 +52,7 @@ Future<ArtistRef?> pickSongArtist(BuildContext context, Song song) async {
   final artists = song.artists;
   if (artists.isEmpty) return null;
   if (artists.length == 1) return artists.first;
-  return showModalBottomSheet<ArtistRef>(
+  return showAppBottomSheet<ArtistRef>(
     context: context,
     showDragHandle: true,
     builder: (context) => SafeArea(

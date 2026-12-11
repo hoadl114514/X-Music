@@ -86,8 +86,6 @@ class _NeteaseClientAppState extends State<NeteaseClientApp> {
                     themeMode: settings.themeMode.mode,
                     // Miuix：滚到头弹性回弹，没有 Android 的拉伸效果。
                     scrollBehavior: miuix ? const MiuixScrollBehavior() : null,
-                    // Miuix 风格下弹窗、面板、菜单弹出时模糊背景（见 PopupBlurTransitionsBuilder）。
-                    navigatorObservers: [PopupBlurObserver.instance],
                     scaffoldMessengerKey: AppScope.messengerKey,
                     home: const AppShell(),
                   );

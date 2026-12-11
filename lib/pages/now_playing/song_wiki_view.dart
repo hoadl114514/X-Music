@@ -4,6 +4,7 @@ import '../../app/app.dart';
 import '../../data/format.dart';
 import '../../data/models.dart';
 import '../../state/player_controller.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/cover_art.dart';
 import '../library/playlist_page.dart';
 import '../music/nav.dart';
@@ -631,7 +632,7 @@ class _AllArtistsRow extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () async {
-          final picked = await showModalBottomSheet<ArtistRef>(
+          final picked = await showAppBottomSheet<ArtistRef>(
             context: context,
             showDragHandle: true,
             builder: (context) => SafeArea(

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
+import '../widgets/miuix_glass.dart';
 
 /// 悬浮胶囊的磨砂底：圆角、半透明、背景模糊，和迷你播放条、底部导航共用。
 class GlassCapsule extends StatelessWidget {
@@ -185,10 +186,6 @@ class _MiuixNavBar extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final blur = tokens.blurNav;
     final base = dark ? const Color(0xFF1C1C1C) : Colors.white;
-    final fill = blur ? base.withValues(alpha: dark ? 0.72 : 0.78) : base;
-    final border = dark
-        ? Colors.white.withValues(alpha: 0.12)
-        : Colors.black.withValues(alpha: 0.06);
     final indicator = dark
         ? Colors.white.withValues(alpha: 0.10)
         : Colors.black.withValues(alpha: 0.06);
@@ -198,82 +195,72 @@ class _MiuixNavBar extends StatelessWidget {
     const shape = StadiumBorder();
     final selected = selectedIndex;
 
-    Widget capsule = DecoratedBox(
-      decoration: ShapeDecoration(
-        color: fill,
-        shape: StadiumBorder(side: BorderSide(color: border, width: 1)),
-      ),
-      child: SizedBox(
-        height: _height,
-        child: LayoutBuilder(
-          builder: (context, c) {
-            final slot = (c.maxWidth - _inset * 2) / items.length;
-            return Stack(
-              children: [
-                if (selected != null)
-                  AnimatedPositioned(
-                    duration: Durations.medium2,
-                    curve: Easing.emphasizedDecelerate,
-                    left: _inset + slot * selected,
-                    top: _inset,
-                    bottom: _inset,
-                    width: slot,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(
-                        shape: StadiumBorder(side: BorderSide(color: indicatorBorder, width: 1)),
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            indicator,
-                            indicator.withValues(alpha: indicator.a * 0.6),
-                          ],
-                        ),
+    final capsule = SizedBox(
+      height: _height,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final slot = (c.maxWidth - _inset * 2) / items.length;
+          return Stack(
+            children: [
+              if (selected != null)
+                AnimatedPositioned(
+                  duration: Durations.medium2,
+                  curve: Easing.emphasizedDecelerate,
+                  left: _inset + slot * selected,
+                  top: _inset,
+                  bottom: _inset,
+                  width: slot,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      shape: StadiumBorder(side: BorderSide(color: indicatorBorder, width: 1)),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          indicator,
+                          indicator.withValues(alpha: indicator.a * 0.6),
+                        ],
                       ),
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: _inset),
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < items.length; i++)
-                        Expanded(
-                          child: _MiuixNavItem(
-                            item: items[i],
-                            selected: i == selected,
-                            color: tokens.navItem,
-                            onTap: () => onTap(i),
-                          ),
-                        ),
-                    ],
-                  ),
                 ),
-              ],
-            );
-          },
-        ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: _inset),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < items.length; i++)
+                      Expanded(
+                        child: _MiuixNavItem(
+                          item: items[i],
+                          selected: i == selected,
+                          color: tokens.navItem,
+                          onTap: () => onTap(i),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
-    if (blur) {
-      capsule = BackdropFilter(filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24), child: capsule);
-    }
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: 8),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: DecoratedBox(
-          // 投影画在裁剪外面，裁剪只管模糊的范围。
-          decoration: ShapeDecoration(
-            shape: shape,
-            shadows: [
-              BoxShadow(color: tokens.popupShadow, blurRadius: 20, offset: const Offset(0, 6)),
-            ],
-          ),
-          child: ClipPath(
-            clipper: const ShapeBorderClipper(shape: shape),
-            child: capsule,
-          ),
+        // miuix 悬浮栏的玻璃材质（PuredThinGlass + 高光描边）；关掉毛玻璃时是不透明底。
+        child: Glass(
+          shape: shape,
+          material: GlassMaterial.bar(context),
+          stroke: GlassStroke.middle(context),
+          enabled: blur,
+          fallback: base,
+          shadows: [
+            BoxShadow(color: tokens.popupShadow, blurRadius: 20, offset: const Offset(0, 6)),
+          ],
+          child: capsule,
         ),
       ),
     );

@@ -1,4 +1,4 @@
-import 'dart:ui' show ImageFilter, lerpDouble;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
@@ -10,6 +10,8 @@ import '../pages/settings_page.dart';
 import '../state/account_controller.dart';
 import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
+import '../widgets/app_dialog.dart';
+import '../widgets/miuix_glass.dart';
 
 /// 顶栏：左边当前页面的大标题，右边「⋮」菜单（听歌识曲、一起听、设置、账户）。搜索放在底栏的「搜索」标签里。
 class TopBar extends StatelessWidget {
@@ -71,22 +73,23 @@ class _MiuixTopBar extends StatelessWidget {
     );
     final bg = theme.scaffoldBackgroundColor;
     final blur = tokens.blurNav;
-    Widget background = DecoratedBox(
+    // miuix 顶栏的玻璃底（ActionBarMask），随收起程度渐渐出现；底下一条细分隔线。
+    final background = DecoratedBox(
+      position: DecorationPosition.foreground,
       decoration: BoxDecoration(
-        color: bg.withValues(alpha: (blur ? 0.72 : 1.0) * t),
         border: Border(
           bottom: BorderSide(color: tokens.divider.withValues(alpha: t), width: 0.5),
         ),
       ),
+      child: Glass(
+        shape: const RoundedRectangleBorder(),
+        material: GlassMaterial.actionBar(context),
+        opacity: t,
+        enabled: blur,
+        fallback: bg,
+        child: const SizedBox.expand(),
+      ),
     );
-    if (blur && t > 0.01) {
-      background = ClipRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24 * t, sigmaY: 24 * t),
-          child: background,
-        ),
-      );
-    }
     final bigOpacity = (1 - t * 1.8).clamp(0.0, 1.0);
     final smallOpacity = ((t - 0.45) / 0.55).clamp(0.0, 1.0);
     return SizedBox(
@@ -170,6 +173,30 @@ class _MoreMenu extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Text(label, style: style),
     );
+    final entries = [
+      item(_MenuItem.recognize, '听歌识曲'),
+      item(_MenuItem.listenTogether, '一起听'),
+      item(_MenuItem.settings, '设置'),
+      item(_MenuItem.account, '账户'),
+    ];
+    if (miuix) {
+      // Miuix：玻璃菜单，从按钮下方弹出、右对齐。
+      return Tooltip(
+        message: '更多',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () async {
+            final v = await showAppMenuAt<_MenuItem>(context, items: entries);
+            if (v != null && context.mounted) _onSelected(context, v);
+          },
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(Icons.more_vert_rounded, color: scheme.onSurface, size: 26),
+          ),
+        ),
+      );
+    }
     return PopupMenuButton<_MenuItem>(
       tooltip: '更多',
       position: PopupMenuPosition.under,
@@ -186,12 +213,7 @@ class _MoreMenu extends StatelessWidget {
               side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
             ),
       onSelected: (v) => _onSelected(context, v),
-      itemBuilder: (_) => [
-        item(_MenuItem.recognize, '听歌识曲'),
-        item(_MenuItem.listenTogether, '一起听'),
-        item(_MenuItem.settings, '设置'),
-        item(_MenuItem.account, '账户'),
-      ],
+      itemBuilder: (_) => entries,
       // Miuix 的操作按钮只有图标，没有圆形底。
       child: Container(
         width: miuix ? 44 : 40,

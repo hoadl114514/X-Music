@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app/app.dart';
 import '../data/models.dart';
 import '../theme/app_theme.dart';
+import 'app_dialog.dart';
 import 'free_copy_page.dart';
 
 /// 复制到剪贴板并提示。
@@ -27,7 +28,7 @@ Future<void> showCopySongSheet(BuildContext context, Song song) {
     if (song.artist.isNotEmpty)
       (icon: Icons.queue_music_rounded, label: '歌名 - 歌手', text: '${song.title} - ${song.artist}'),
   ];
-  return showModalBottomSheet<void>(
+  return showAppBottomSheet<void>(
     context: context,
     backgroundColor: context.colors.surfaceHigh,
     showDragHandle: true,
@@ -66,7 +67,7 @@ Future<void> showCopySongSheet(BuildContext context, Song song) {
 
 /// 长按私信、动态等整段文字时弹出：复制全部，或进入自由复制选一部分。
 Future<void> showTextCopySheet(BuildContext context, String text, {required String label}) {
-  return showModalBottomSheet<void>(
+  return showAppBottomSheet<void>(
     context: context,
     backgroundColor: context.colors.surfaceHigh,
     showDragHandle: true,

@@ -1,8 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import '../widgets/miuix_effects.dart';
-
 import 'app_theme.dart';
 
 /// 界面风格：Miuix（仿 HyperOS，默认）或 Material 3。
@@ -413,9 +411,7 @@ abstract final class MiuixTheme {
         showDragHandle: true,
         dragHandleColor: s.outline,
         dragHandleSize: const Size(40, 4),
-        modalBarrierColor: Colors.black.withValues(
-          alpha: brightness == Brightness.light ? 0.3 : 0.6,
-        ),
+        modalBarrierColor: const Color(0x33000000),
         shape: const RoundedSuperellipseBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(MiuixRadius.sheet)),
         ),
@@ -431,7 +427,8 @@ abstract final class MiuixTheme {
         shape: squircle(MiuixRadius.dialog),
         titleTextStyle: text.titleLarge?.copyWith(color: s.onSurface, fontWeight: FontWeight.w500),
         contentTextStyle: text.bodyLarge?.copyWith(color: s.onSurfaceVariant),
-        barrierColor: Colors.black.withValues(alpha: brightness == Brightness.light ? 0.3 : 0.6),
+        // 玻璃对话框后面只压暗一点（miuix GlassDialogDefaults.ScrimColor），模糊在对话框自己身上。
+        barrierColor: const Color(0x33000000),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: m.card,
@@ -612,31 +609,20 @@ abstract final class MiuixTheme {
       ),
       // HyperOS 式转场：新页从右侧推入，旧页向左让开，可以从左边缘侧滑返回。
       // 主题设置里关掉「侧滑翻页」时用 Material 的淡入转场。
-      // 每种转场外面再包一层弹窗背景模糊（PopupBlurTransitionsBuilder）。
       pageTransitionsTheme: options.slideTransition
           ? const PageTransitionsTheme(
               builders: {
-                TargetPlatform.android: PopupBlurTransitionsBuilder(
-                  CupertinoPageTransitionsBuilder(),
-                ),
-                TargetPlatform.iOS: PopupBlurTransitionsBuilder(CupertinoPageTransitionsBuilder()),
-                TargetPlatform.macOS: PopupBlurTransitionsBuilder(
-                  CupertinoPageTransitionsBuilder(),
-                ),
-                TargetPlatform.linux: PopupBlurTransitionsBuilder(
-                  CupertinoPageTransitionsBuilder(),
-                ),
-                TargetPlatform.windows: PopupBlurTransitionsBuilder(
-                  CupertinoPageTransitionsBuilder(),
-                ),
+                TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
               },
             )
           : const PageTransitionsTheme(
               builders: {
-                TargetPlatform.android: PopupBlurTransitionsBuilder(
-                  FadeForwardsPageTransitionsBuilder(),
-                ),
-                TargetPlatform.iOS: PopupBlurTransitionsBuilder(CupertinoPageTransitionsBuilder()),
+                TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+                TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
               },
             ),
     );
