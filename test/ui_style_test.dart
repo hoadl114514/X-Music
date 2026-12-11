@@ -4,6 +4,7 @@ import 'package:netease_client/app/app.dart';
 import 'package:netease_client/shell/pill_nav_bar.dart';
 import 'package:netease_client/shell/top_bar.dart';
 import 'package:netease_client/theme/miuix_theme.dart';
+import 'package:netease_client/widgets/miuix_widgets.dart';
 
 import 'support/fakes.dart';
 
@@ -110,5 +111,26 @@ void main() {
     await tester.tap(find.byTooltip('更多'));
     await settle(tester);
     expect(find.text('听歌识曲'), findsNothing);
+  });
+
+  testWidgets('Miuix home groups shortcuts into squircle cards with SmallTitle headers', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final f = await fakeServices();
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    await settle(tester);
+
+    expect(find.byType(MiuixGroupedCard), findsWidgets);
+    expect(find.byType(MiuixSmallTitle), findsWidgets);
+    expect(find.byType(MiuixCard), findsWidgets);
+
+    // 切到 Material 3 后不再使用 Miuix 卡片和分组小标题。
+    f.services.settings.uiStyle = UiStyle.md3;
+    await settle(tester);
+    expect(find.byType(MiuixGroupedCard), findsNothing);
+    expect(find.byType(MiuixSmallTitle), findsNothing);
   });
 }

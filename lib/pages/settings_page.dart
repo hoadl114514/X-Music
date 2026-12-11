@@ -715,11 +715,14 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Miuix 的分组小标题：13sp 灰蓝色，左边和卡片内文字对齐。
+    // Miuix 的分组小标题（SmallTitle）：14sp 粗体灰蓝色，左边和卡片内文字对齐。
     if (context.miuix case final m?) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(28, 16, 28, 8),
-        child: Text(title, style: TextStyle(fontSize: 13, color: m.smallTitle)),
+        child: Text(
+          title,
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: m.smallTitle),
+        ),
       );
     }
     return Padding(
