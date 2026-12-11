@@ -7,6 +7,7 @@ import '../audio/audio_cache.dart';
 import '../audio/audio_output.dart';
 import '../data/models.dart';
 import '../theme/app_theme.dart';
+import '../theme/miuix_theme.dart';
 
 /// 本地设置，写入 SharedPreferences。
 ///
@@ -34,6 +35,7 @@ class AppSettings extends ChangeNotifier {
   static const _kAudioCacheLimit = 'audio_cache_limit';
   static const _kDeviceId = 'device_id';
   static const _kThemeMode = 'theme_mode';
+  static const _kUiStyle = 'ui_style';
   static const _kDynamicColor = 'dynamic_color';
   static const _kSeedColor = 'seed_color';
   static const _kMobileQuality = 'mobile_quality';
@@ -202,6 +204,10 @@ class AppSettings extends ChangeNotifier {
   /// 听歌缓存上限（字节），默认 5 GB。0 表示不缓存。
   int get audioCacheLimit => _prefs.getInt(_kAudioCacheLimit) ?? AudioCache.defaultLimit;
   set audioCacheLimit(int v) => _set(() => _prefs.setInt(_kAudioCacheLimit, v < 0 ? 0 : v));
+
+  /// 界面风格，默认 Miuix；设置里可以换回 Material 3。
+  UiStyle get uiStyle => UiStyle.byName(_prefs.getString(_kUiStyle));
+  set uiStyle(UiStyle v) => _set(() => _prefs.setString(_kUiStyle, v.name));
 
   /// 浅色 / 深色 / 跟随系统，默认跟随系统。
   AppThemeMode get themeMode => AppThemeMode.byName(_prefs.getString(_kThemeMode));

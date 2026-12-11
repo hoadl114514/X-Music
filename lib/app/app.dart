@@ -7,6 +7,7 @@ import '../shell/app_shell.dart';
 import '../state/account_controller.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
+import '../theme/miuix_theme.dart';
 import 'app_info.dart';
 import 'services.dart';
 
@@ -59,11 +60,17 @@ class _NeteaseClientAppState extends State<NeteaseClientApp> {
                   final darkSeed = useDynamic
                       ? (darkDynamic ?? lightDynamic).primary
                       : settings.seedColor;
+                  final miuix = settings.uiStyle == UiStyle.miuix;
                   return MaterialApp(
                     title: AppInfo.name,
                     debugShowCheckedModeBanner: false,
-                    theme: AppTheme.fromSeed(lightSeed, Brightness.light),
-                    darkTheme: AppTheme.fromSeed(darkSeed, Brightness.dark),
+                    // Miuix 风格用自己的固定配色，动态取色和主题色只对 Material 3 生效。
+                    theme: miuix
+                        ? MiuixTheme.light()
+                        : AppTheme.fromSeed(lightSeed, Brightness.light),
+                    darkTheme: miuix
+                        ? MiuixTheme.dark()
+                        : AppTheme.fromSeed(darkSeed, Brightness.dark),
                     themeMode: settings.themeMode.mode,
                     scaffoldMessengerKey: AppScope.messengerKey,
                     home: const AppShell(),

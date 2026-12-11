@@ -82,6 +82,9 @@ void main() {
     await tester.scrollUntilVisible(find.text('歌词来源'), -200);
     expect(find.text('按顺序获取：网易云 → AMLL → QQ 音乐'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('登录账号'), -200);
+    // 滚到能看见时可能还压在顶栏下面，再整行滚进来。
+    await tester.ensureVisible(find.text('登录账号'));
+    await settle(tester);
     await tester.tap(find.text('登录账号'));
     await settle(tester);
     // 默认是扫码；假接口没给 key，显示错误而不是一直转圈。

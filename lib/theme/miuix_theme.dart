@@ -1,0 +1,537 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+import 'app_theme.dart';
+
+/// 界面风格：Miuix（仿 HyperOS，默认）或 Material 3。
+enum UiStyle {
+  miuix('Miuix'),
+  md3('Material 3');
+
+  const UiStyle(this.label);
+
+  final String label;
+
+  static UiStyle byName(String? name) =>
+      values.firstWhere((s) => s.name == name, orElse: () => miuix);
+}
+
+/// Miuix 风格额外的颜色，M3 配色方案里没有对应的角色。
+///
+/// 只有 Miuix 主题里有这个扩展，页面用 `context.miuix != null` 判断当前是不是 Miuix 风格。
+/// 颜色取自 compose-miuix-ui/miuix 的 `lightColorScheme` / `darkColorScheme`。
+@immutable
+class MiuixTokens extends ThemeExtension<MiuixTokens> {
+  const MiuixTokens({
+    required this.card,
+    required this.summary,
+    required this.smallTitle,
+    required this.divider,
+    required this.switchOff,
+    required this.navBar,
+    required this.navItem,
+    required this.popupShadow,
+  });
+
+  /// 卡片底色（Miuix surfaceContainer）：浅色白、深色 #242424。
+  final Color card;
+
+  /// 说明文字（onSurfaceVariantSummary）。
+  final Color summary;
+
+  /// 分组小标题（onBackgroundVariant）。
+  final Color smallTitle;
+
+  /// 分隔线（dividerLine）。
+  final Color divider;
+
+  /// 开关关闭时的轨道（secondary）。
+  final Color switchOff;
+
+  /// 底部导航的底色（surface）。
+  final Color navBar;
+
+  /// 底部导航的图标和文字（onSurfaceContainer），未选中时叠 40% 不透明度。
+  final Color navItem;
+
+  /// 弹出菜单的投影。
+  final Color popupShadow;
+
+  static const light = MiuixTokens(
+    card: Colors.white,
+    summary: Color(0x99000000),
+    smallTitle: Color(0xFF8C93B0),
+    divider: Color(0xFFE0E0E0),
+    switchOff: Color(0xFFE6E6E6),
+    navBar: Color(0xFFF7F7F7),
+    navItem: Colors.black,
+    popupShadow: Color(0x1F000000),
+  );
+
+  static const dark = MiuixTokens(
+    card: Color(0xFF242424),
+    summary: Color(0x80FFFFFF),
+    smallTitle: Color(0xFF787E96),
+    divider: Color(0xFF393939),
+    switchOff: Color(0xFF505050),
+    navBar: Colors.black,
+    navItem: Color(0xE6FFFFFF),
+    popupShadow: Color(0x66000000),
+  );
+
+  @override
+  MiuixTokens copyWith() => this;
+
+  @override
+  MiuixTokens lerp(MiuixTokens? other, double t) {
+    if (other == null) return this;
+    Color l(Color a, Color b) => Color.lerp(a, b, t)!;
+    return MiuixTokens(
+      card: l(card, other.card),
+      summary: l(summary, other.summary),
+      smallTitle: l(smallTitle, other.smallTitle),
+      divider: l(divider, other.divider),
+      switchOff: l(switchOff, other.switchOff),
+      navBar: l(navBar, other.navBar),
+      navItem: l(navItem, other.navItem),
+      popupShadow: l(popupShadow, other.popupShadow),
+    );
+  }
+}
+
+extension MiuixContext on BuildContext {
+  /// Miuix 风格的颜色；当前不是 Miuix 风格（Material 3 或播放页的沉浸式主题）时为 null。
+  MiuixTokens? get miuix => Theme.of(this).extension<MiuixTokens>();
+}
+
+/// Miuix 的圆角：卡片 16、底部面板 28、对话框 32，都用平滑过渡的超椭圆圆角。
+abstract final class MiuixRadius {
+  static const double card = 16;
+  static const double sheet = 28;
+  static const double dialog = 32;
+  static const double popup = 18;
+}
+
+/// 仿 compose-miuix-ui/miuix 的主题：蓝色主色、浅灰页面底色、白色圆角卡片、大标题、
+/// iOS 式的开关和侧滑转场。
+///
+/// 页面仍然用 Material 组件，这里把它们的颜色和形状调成 Miuix 的样子；
+/// 底栏、顶栏、设置页分组这几处另外按 [MiuixContext.miuix] 换成 Miuix 的布局。
+abstract final class MiuixTheme {
+  static ThemeData light() => _build(Brightness.light);
+  static ThemeData dark() => _build(Brightness.dark);
+
+  static ColorScheme scheme(Brightness b) => b == Brightness.light
+      ? const ColorScheme(
+          brightness: Brightness.light,
+          primary: Color(0xFF3482FF),
+          onPrimary: Colors.white,
+          primaryContainer: Color(0xFFEAF2FF),
+          onPrimaryContainer: Color(0xFF1C64D9),
+          primaryFixed: Color(0xFFD6E6FF),
+          primaryFixedDim: Color(0xFFAECDFF),
+          secondary: Color(0xFF3482FF),
+          onSecondary: Colors.white,
+          // 入口卡片等用 secondaryContainer 的块：Miuix 里是白色卡片。
+          secondaryContainer: Colors.white,
+          onSecondaryContainer: Colors.black,
+          tertiary: Color(0xFF5D9BFF),
+          onTertiary: Colors.white,
+          tertiaryContainer: Color(0xFFEAF2FF),
+          onTertiaryContainer: Color(0xFF3482FF),
+          error: Color(0xFFE94634),
+          onError: Colors.white,
+          errorContainer: Color(0xFFFDF6F4),
+          onErrorContainer: Color(0xFF410002),
+          surface: Color(0xFFF7F7F7),
+          onSurface: Colors.black,
+          onSurfaceVariant: Color(0xFF666666),
+          surfaceDim: Color(0xFFEDEDED),
+          surfaceBright: Colors.white,
+          surfaceContainerLowest: Colors.white,
+          surfaceContainerLow: Colors.white,
+          surfaceContainer: Colors.white,
+          surfaceContainerHigh: Color(0xFFF0F0F0),
+          surfaceContainerHighest: Colors.white,
+          outline: Color(0xFFD9D9D9),
+          outlineVariant: Color(0xFFE0E0E0),
+          shadow: Colors.black,
+          scrim: Colors.black,
+          inverseSurface: Color(0xFF303030),
+          onInverseSurface: Color(0xFFF2F2F2),
+          inversePrimary: Color(0xFF99C7F1),
+          surfaceTint: Colors.transparent,
+        )
+      : const ColorScheme(
+          brightness: Brightness.dark,
+          primary: Color(0xFF277AF7),
+          onPrimary: Colors.white,
+          primaryContainer: Color(0xFF2B3B54),
+          onPrimaryContainer: Color(0xFF8AB4FF),
+          primaryFixed: Color(0xFF99C7F1),
+          primaryFixedDim: Color(0xFF6EA8F0),
+          secondary: Color(0xFF277AF7),
+          onSecondary: Colors.white,
+          secondaryContainer: Color(0xFF242424),
+          onSecondaryContainer: Color(0xE6FFFFFF),
+          tertiary: Color(0xFF338FE4),
+          onTertiary: Colors.white,
+          tertiaryContainer: Color(0xFF2B3B54),
+          onTertiaryContainer: Color(0xFF4788FF),
+          error: Color(0xFFF12522),
+          onError: Colors.white,
+          errorContainer: Color(0xFF2E0603),
+          onErrorContainer: Color(0xFFFFDAD6),
+          surface: Colors.black,
+          onSurface: Color(0xFFF2F2F2),
+          onSurfaceVariant: Color(0xFF8F8F8F),
+          surfaceDim: Colors.black,
+          surfaceBright: Color(0xFF2D2D2D),
+          surfaceContainerLowest: Colors.black,
+          surfaceContainerLow: Color(0xFF242424),
+          surfaceContainer: Color(0xFF242424),
+          surfaceContainerHigh: Color(0xFF2D2D2D),
+          surfaceContainerHighest: Color(0xFF242424),
+          outline: Color(0xFF404040),
+          outlineVariant: Color(0xFF393939),
+          shadow: Colors.black,
+          scrim: Colors.black,
+          inverseSurface: Color(0xFFE9E9E9),
+          onInverseSurface: Color(0xFF242424),
+          inversePrimary: Color(0xFF0073DD),
+          surfaceTint: Colors.transparent,
+        );
+
+  static ThemeData _build(Brightness brightness) {
+    final s = scheme(brightness);
+    final m = brightness == Brightness.light ? MiuixTokens.light : MiuixTokens.dark;
+    final colors = AppColors(
+      background: s.surface,
+      surface: m.card,
+      surfaceHigh: m.card,
+      card: m.card,
+      cardHover: s.surfaceContainerHigh,
+      border: m.divider,
+      borderStrong: s.outline,
+      outline: s.outline,
+      textPrimary: s.onSurface,
+      textSecondary: s.onSurfaceVariant,
+      textMuted: brightness == Brightness.light ? const Color(0xFF959595) : const Color(0xFF737373),
+      accent: s.primary,
+      accentSoft: s.primaryFixedDim,
+      onAccent: s.onPrimary,
+      negative: s.error,
+    );
+    final base = ThemeData(
+      useMaterial3: true,
+      colorScheme: s,
+      visualDensity: VisualDensity.standard,
+      // Miuix 按下时整块变暗，没有水波纹。
+      splashFactory: NoSplash.splashFactory,
+    );
+    // Miuix 字号：标题 17 / 正文 16 / 说明 14 / 脚注 13 / 11。
+    final t = base.textTheme;
+    final text = t.copyWith(
+      headlineMedium: t.headlineMedium?.copyWith(fontSize: 32, fontWeight: FontWeight.w500),
+      headlineSmall: t.headlineSmall?.copyWith(fontSize: 24, fontWeight: FontWeight.w600),
+      titleLarge: t.titleLarge?.copyWith(fontSize: 20, fontWeight: FontWeight.w600),
+      titleMedium: t.titleMedium?.copyWith(fontSize: 17, fontWeight: FontWeight.w500),
+      titleSmall: t.titleSmall?.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+      bodyLarge: t.bodyLarge?.copyWith(fontSize: 16),
+      bodyMedium: t.bodyMedium?.copyWith(fontSize: 14),
+      bodySmall: t.bodySmall?.copyWith(fontSize: 13),
+      labelLarge: t.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w500),
+      labelSmall: t.labelSmall?.copyWith(fontSize: 11),
+    );
+    RoundedSuperellipseBorder squircle(double r) =>
+        RoundedSuperellipseBorder(borderRadius: BorderRadius.all(Radius.circular(r)));
+    final cardShape = squircle(MiuixRadius.card);
+    final buttonShape = squircle(MiuixRadius.card);
+    const buttonPadding = EdgeInsets.symmetric(horizontal: 20, vertical: 12);
+
+    return base.copyWith(
+      textTheme: text,
+      extensions: [colors, m],
+      scaffoldBackgroundColor: s.surface,
+      canvasColor: s.surface,
+      highlightColor: s.onSurface.withValues(alpha: 0.06),
+      hoverColor: s.onSurface.withValues(alpha: 0.04),
+      appBarTheme: AppBarTheme(
+        backgroundColor: s.surface,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        elevation: 0,
+        centerTitle: true,
+        titleTextStyle: text.titleLarge?.copyWith(color: s.onSurface, fontWeight: FontWeight.w500),
+        iconTheme: IconThemeData(color: s.onSurface),
+        actionsIconTheme: IconThemeData(color: s.onSurface),
+      ),
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (_) => const Icon(Icons.arrow_back_ios_new_rounded, size: 22),
+      ),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        color: m.card,
+        shape: cardShape,
+        clipBehavior: Clip.antiAlias,
+      ),
+      listTileTheme: ListTileThemeData(
+        iconColor: s.onSurfaceVariant,
+        titleTextStyle: text.bodyLarge?.copyWith(color: s.onSurface, fontWeight: FontWeight.w500),
+        subtitleTextStyle: text.bodyMedium?.copyWith(color: m.summary),
+        leadingAndTrailingTextStyle: text.bodyMedium?.copyWith(color: m.summary),
+        contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 16),
+        minVerticalPadding: 12,
+        selectedColor: s.primary,
+      ),
+      dividerTheme: DividerThemeData(color: m.divider, thickness: 0.5, space: 1),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: m.navBar,
+        indicatorColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        height: 64,
+      ),
+      drawerTheme: DrawerThemeData(
+        backgroundColor: s.surface,
+        surfaceTintColor: Colors.transparent,
+        scrimColor: Colors.black.withValues(alpha: brightness == Brightness.light ? 0.3 : 0.6),
+      ),
+      navigationDrawerTheme: NavigationDrawerThemeData(
+        backgroundColor: s.surface,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: s.primaryContainer,
+        indicatorShape: cardShape,
+      ),
+      searchBarTheme: SearchBarThemeData(
+        elevation: const WidgetStatePropertyAll(0),
+        backgroundColor: WidgetStatePropertyAll(s.surfaceContainerHigh),
+        hintStyle: WidgetStatePropertyAll(text.bodyLarge?.copyWith(color: m.summary)),
+        shape: WidgetStatePropertyAll(squircle(MiuixRadius.card)),
+        constraints: const BoxConstraints(minHeight: 48),
+      ),
+      inputDecorationTheme: InputDecorationThemeData(
+        filled: true,
+        fillColor: s.surfaceContainerHigh,
+        hintStyle: TextStyle(color: m.summary),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(MiuixRadius.card),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(MiuixRadius.card),
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(MiuixRadius.card),
+          borderSide: BorderSide(color: s.primary, width: 1.5),
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: m.card,
+        modalBackgroundColor: m.card,
+        surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
+        dragHandleColor: s.outline,
+        dragHandleSize: const Size(40, 4),
+        modalBarrierColor: Colors.black.withValues(
+          alpha: brightness == Brightness.light ? 0.3 : 0.6,
+        ),
+        shape: const RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(MiuixRadius.sheet)),
+        ),
+      ),
+      // Miuix 的对话框贴着屏幕底部，大圆角。
+      dialogTheme: DialogThemeData(
+        backgroundColor: m.card,
+        surfaceTintColor: Colors.transparent,
+        alignment: Alignment.bottomCenter,
+        insetPadding: const EdgeInsets.fromLTRB(12, 24, 12, 16),
+        shape: squircle(MiuixRadius.dialog),
+        titleTextStyle: text.titleLarge?.copyWith(color: s.onSurface, fontWeight: FontWeight.w500),
+        contentTextStyle: text.bodyLarge?.copyWith(color: s.onSurfaceVariant),
+        barrierColor: Colors.black.withValues(alpha: brightness == Brightness.light ? 0.3 : 0.6),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: m.card,
+        surfaceTintColor: Colors.transparent,
+        elevation: 12,
+        shadowColor: m.popupShadow,
+        shape: squircle(MiuixRadius.popup),
+        textStyle: text.bodyLarge?.copyWith(color: s.onSurface, fontWeight: FontWeight.w500),
+        menuPadding: const EdgeInsets.symmetric(vertical: 8),
+      ),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(m.card),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(12),
+          shadowColor: WidgetStatePropertyAll(m.popupShadow),
+          shape: WidgetStatePropertyAll(squircle(MiuixRadius.popup)),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: s.inverseSurface,
+        contentTextStyle: text.bodyMedium?.copyWith(color: s.onInverseSurface),
+        actionTextColor: s.inversePrimary,
+        shape: squircle(MiuixRadius.card),
+      ),
+      chipTheme: ChipThemeData(
+        shape: squircle(12),
+        side: BorderSide.none,
+        backgroundColor: s.surfaceContainerHigh,
+        selectedColor: s.primaryContainer,
+        labelStyle: text.bodyMedium?.copyWith(color: s.onSurface),
+        secondaryLabelStyle: text.bodyMedium?.copyWith(color: s.primary),
+        checkmarkColor: s.primary,
+        showCheckmark: false,
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          side: const WidgetStatePropertyAll(BorderSide.none),
+          shape: WidgetStatePropertyAll(squircle(12)),
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? s.primary : s.surfaceContainerHigh,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? s.onPrimary : s.onSurface,
+          ),
+        ),
+      ),
+      // 主按钮：蓝底白字；次按钮（TextButton 以外的灰底按钮）用 secondaryContainer。
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(64, 44),
+          padding: buttonPadding,
+          shape: buttonShape,
+          textStyle: text.labelLarge,
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          elevation: 0,
+          backgroundColor: s.surfaceContainerHigh,
+          foregroundColor: s.onSurface,
+          minimumSize: const Size(64, 44),
+          padding: buttonPadding,
+          shape: buttonShape,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: s.surfaceContainerHigh,
+          foregroundColor: s.onSurface,
+          side: BorderSide.none,
+          minimumSize: const Size(64, 44),
+          padding: buttonPadding,
+          shape: buttonShape,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: s.primary,
+          shape: buttonShape,
+          textStyle: text.labelLarge,
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(foregroundColor: s.onSurface),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: s.primary,
+        foregroundColor: s.onPrimary,
+        elevation: 4,
+        shape: const CircleBorder(),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: ShapeDecoration(color: s.inverseSurface, shape: squircle(10)),
+        textStyle: text.bodySmall?.copyWith(color: s.onInverseSurface),
+        waitDuration: const Duration(milliseconds: 500),
+      ),
+      // Miuix 开关：轨道主色 / 浅灰，白色圆点，没有描边，开关两态圆点一样大。
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? (brightness == Brightness.light ? const Color(0xFFFCFCFC) : const Color(0xFF797979))
+              : Colors.white,
+        ),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          final on = states.contains(WidgetState.selected);
+          if (states.contains(WidgetState.disabled)) {
+            return on
+                ? (brightness == Brightness.light
+                      ? const Color(0xFFC2D9FF)
+                      : const Color(0xFF253E64))
+                : (brightness == Brightness.light
+                      ? const Color(0xFFF0F0F0)
+                      : const Color(0xFF3F3F3F));
+          }
+          return on ? s.primary : m.switchOff;
+        }),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        trackOutlineWidth: const WidgetStatePropertyAll(0),
+        // 给圆点一个空图标，未选中时圆点也是选中时的大小。
+        thumbIcon: const WidgetStatePropertyAll(Icon(null)),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        shape: const CircleBorder(),
+        side: BorderSide(color: s.outline, width: 1.5),
+        fillColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? s.primary : Colors.transparent,
+        ),
+        checkColor: const WidgetStatePropertyAll(Colors.white),
+      ),
+      radioTheme: RadioThemeData(
+        fillColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? s.primary : s.outline,
+        ),
+      ),
+      // Miuix 滑块：粗轨道，白色圆点。
+      sliderTheme: SliderThemeData(
+        trackHeight: 6,
+        activeTrackColor: s.primary,
+        inactiveTrackColor: brightness == Brightness.light
+            ? const Color(0x14000000)
+            : const Color(0x26FFFFFF),
+        thumbColor: Colors.white,
+        overlayColor: Colors.transparent,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10, elevation: 2),
+        trackShape: const RoundedRectSliderTrackShape(),
+        // ignore: deprecated_member_use
+        year2023: true,
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: s.onSurface,
+        unselectedLabelColor: m.summary,
+        indicatorColor: s.primary,
+        dividerColor: Colors.transparent,
+        labelStyle: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+        unselectedLabelStyle: text.titleMedium,
+      ),
+      scrollbarTheme: ScrollbarThemeData(
+        thickness: const WidgetStatePropertyAll(4),
+        radius: const Radius.circular(AppRadius.pill),
+        thumbColor: WidgetStatePropertyAll(s.onSurface.withValues(alpha: 0.2)),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: s.primary,
+        linearTrackColor: s.surfaceContainerHigh,
+        circularTrackColor: Colors.transparent,
+      ),
+      // HyperOS 式转场：新页从右侧推入，旧页向左让开，可以从左边缘侧滑返回。
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+        },
+      ),
+    );
+  }
+}
