@@ -2,67 +2,35 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
-/// 仿 miuix-glass 的毛玻璃材质：先把后面的内容按半径模糊，再按顺序叠三层带混合模式的颜色，
+/// 仿 miuix-glass 的毛玻璃材质：先把后面的内容按半径模糊，再叠一层半透明色，
 /// 最后沿轮廓画一圈左上亮、右下次亮的高光描边。参数取自 miuix 的 `GlassMaterials`、
 /// `GlassEdgeStrokes`（Compose 的模糊半径按 Android 的换算 sigma ≈ 0.577 × 半径 + 0.5）。
 class GlassMaterial {
-  const GlassMaterial({required this.blurRadius, required this.layers});
+  const GlassMaterial({required this.blurRadius, required this.tint});
 
   /// 模糊半径（dp），同 miuix。
   final double blurRadius;
 
-  /// 依次叠在模糊结果上的颜色层。
-  final List<(Color, BlendMode)> layers;
+  /// 叠在模糊结果上的颜色。
+  ///
+  /// miuix 叠的是三层带混合模式的颜色（SoftLight、HardLight、Luminosity……）。这些「高级混合」
+  /// 在 Impeller 上每画一层都要把背后的画面多拷一份，几块玻璃同时动画时会掉帧，
+  /// 所以这里换成效果接近的一层普通半透明色（按 miuix 三层叠在中灰 / 黑 / 白背景上的结果取的近似值）。
+  final Color tint;
 
   double get sigma => blurRadius * 0.57735 + 0.5;
 
-  // miuix 的 PlusDarker 在 Flutter 里没有，用 multiply 近似（这几层本来就只有 2%–10% 的黑）。
-
   /// 悬浮的栏（底栏、播放条）：PuredThinGlass。
-  static const barLight = GlassMaterial(
-    blurRadius: 20,
-    layers: [
-      (Color(0x05000000), BlendMode.multiply),
-      (Color(0x99FFFFFF), BlendMode.softLight),
-      (Color(0x66FFFFFF), BlendMode.hardLight),
-    ],
-  );
-  static const barDark = GlassMaterial(
-    blurRadius: 20,
-    layers: [
-      (Color(0x1A000000), BlendMode.multiply),
-      (Color(0x66565656), BlendMode.luminosity),
-      (Color(0x993F3F3F), BlendMode.overlay),
-    ],
-  );
+  static const barLight = GlassMaterial(blurRadius: 20, tint: Color(0x8CFAFAFA));
+  static const barDark = GlassMaterial(blurRadius: 20, tint: Color(0xA6262626));
 
   /// 弹出菜单、对话框、底部面板：PopupViewGlass / DialogGlass（两者参数相同）。
-  static const popupLight = GlassMaterial(
-    blurRadius: 60,
-    layers: [
-      (Color(0x05000000), BlendMode.multiply),
-      (Color(0x99FFFFFF), BlendMode.softLight),
-      (Color(0x99FFFFFF), BlendMode.hardLight),
-    ],
-  );
-  static const popupDark = GlassMaterial(
-    blurRadius: 60,
-    layers: [
-      (Color(0x1A000000), BlendMode.multiply),
-      (Color(0x996C6C6C), BlendMode.luminosity),
-      (Color(0x99060606), BlendMode.softLight),
-    ],
-  );
+  static const popupLight = GlassMaterial(blurRadius: 60, tint: Color(0xB8FAFAFA));
+  static const popupDark = GlassMaterial(blurRadius: 60, tint: Color(0xC72A2A2A));
 
   /// 顶栏的底：ActionBarMask。
-  static const actionBarLight = GlassMaterial(
-    blurRadius: 40,
-    layers: [(Color(0x33F9F9F9), BlendMode.overlay), (Color(0xB3FFFFFF), BlendMode.hardLight)],
-  );
-  static const actionBarDark = GlassMaterial(
-    blurRadius: 60,
-    layers: [(Color(0x75000000), BlendMode.colorBurn), (Color(0x52000000), BlendMode.srcOver)],
-  );
+  static const actionBarLight = GlassMaterial(blurRadius: 40, tint: Color(0xBDF9F9F9));
+  static const actionBarDark = GlassMaterial(blurRadius: 60, tint: Color(0xB3000000));
 
   static GlassMaterial bar(BuildContext context) => _dark(context) ? barDark : barLight;
   static GlassMaterial popup(BuildContext context) => _dark(context) ? popupDark : popupLight;
@@ -195,15 +163,8 @@ class _GlassPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (opacity <= 0) return;
-    final rect = Offset.zero & size;
-    for (final (color, mode) in material.layers) {
-      canvas.drawRect(
-        rect,
-        Paint()
-          ..color = color.withValues(alpha: color.a * opacity)
-          ..blendMode = mode,
-      );
-    }
+    final tint = material.tint;
+    canvas.drawRect(Offset.zero & size, Paint()..color = tint.withValues(alpha: tint.a * opacity));
   }
 
   @override

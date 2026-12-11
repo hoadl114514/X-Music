@@ -480,18 +480,22 @@ class _GlassMenuRoute<T> extends PopupRoute<T> {
     const shape = RoundedSuperellipseBorder(
       borderRadius: BorderRadius.all(Radius.circular(MiuixRadius.popup)),
     );
-    final menu = Builder(
-      builder: (context) => Glass(
-        shape: shape,
-        material: GlassMaterial.popup(context),
-        stroke: GlassStroke.small(context),
-        shadows: [
-          BoxShadow(
-            color: context.miuix?.popupShadow ?? const Color(0x1F000000),
-            blurRadius: 32,
-            offset: const Offset(0, 8),
-          ),
-        ],
+    // 透明度直接交给 Glass（同时缩放模糊和底色）和里面的文字，不在玻璃外面套 Opacity：
+    // Opacity 包住 BackdropFilter 每帧都要多开一层离屏缓冲，动画会卡。
+    Widget menu(BuildContext context, double o) => Glass(
+      shape: shape,
+      material: GlassMaterial.popup(context),
+      stroke: GlassStroke.small(context),
+      opacity: o,
+      shadows: [
+        BoxShadow(
+          color: context.miuix?.popupShadow ?? const Color(0x1F000000),
+          blurRadius: 32,
+          offset: const Offset(0, 8),
+        ),
+      ],
+      child: Opacity(
+        opacity: o,
         child: Material(
           type: MaterialType.transparency,
           child: ConstrainedBox(
@@ -520,23 +524,30 @@ class _GlassMenuRoute<T> extends PopupRoute<T> {
         removeBottom: true,
         child: CustomSingleChildLayout(
           delegate: _MenuLayout(anchor, alignRight, MediaQuery.paddingOf(context)),
-          child: AnimatedBuilder(
-            animation: animation,
-            child: _HideWhenClosing(
-              closing: _closing,
-              child: TapRegion(onTapOutside: _dismissOutside, child: menu),
-            ),
-            builder: (context, child) {
-              final f = fraction.value;
-              return Opacity(
-                opacity: alpha.value.clamp(0.0, 1.0),
-                child: Transform.scale(
-                  scale: 0.15 + 0.85 * f,
-                  alignment: alignRight ? Alignment.topRight : Alignment.topLeft,
-                  child: ClipRect(clipper: _RevealClipper(f.clamp(0.0, 1.0)), child: child),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _closing,
+            builder: (context, hidden, _) => IgnorePointer(
+              ignoring: hidden,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: hidden ? 0 : 1),
+                duration: const Duration(milliseconds: 150),
+                builder: (context, shown, _) => AnimatedBuilder(
+                  animation: animation,
+                  builder: (context, _) {
+                    final f = fraction.value;
+                    final o = alpha.value.clamp(0.0, 1.0) * shown;
+                    return Transform.scale(
+                      scale: 0.15 + 0.85 * f,
+                      alignment: alignRight ? Alignment.topRight : Alignment.topLeft,
+                      child: ClipRect(
+                        clipper: _RevealClipper(f.clamp(0.0, 1.0)),
+                        child: TapRegion(onTapOutside: _dismissOutside, child: menu(context, o)),
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
+              ),
+            ),
           ),
         ),
       ),
