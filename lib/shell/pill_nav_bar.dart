@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
 import '../widgets/miuix_glass.dart';
+import '../widgets/miuix_symbols.dart';
 
 /// 悬浮胶囊的磨砂底：圆角、半透明、背景模糊，和迷你播放条、底部导航共用。
 class GlassCapsule extends StatelessWidget {
@@ -137,7 +138,7 @@ class _Item extends StatelessWidget {
                   scale: selected ? 1.08 : 1,
                   duration: Durations.medium2,
                   curve: Easing.emphasizedDecelerate,
-                  child: Icon(
+                  child: AppIcon(
                     selected ? (item.selectedIcon ?? item.icon) : item.icon,
                     color: color,
                     size: 24,
@@ -318,7 +319,7 @@ class _MiuixNavItemState extends State<_MiuixNavItem> {
               TweenAnimationBuilder<Color?>(
                 tween: ColorTween(end: color),
                 duration: Durations.short4,
-                builder: (context, c, _) => Icon(
+                builder: (context, c, _) => AppIcon(
                   selected ? (item.selectedIcon ?? item.icon) : item.icon,
                   color: c,
                   size: 24,

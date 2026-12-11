@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/miuix_theme.dart';
 import 'motion.dart';
+import 'miuix_symbols.dart';
 
 /// Miuix 超椭圆形状（对应 miuix-squircle），常用于卡片、封面、标签和按钮。
 RoundedSuperellipseBorder miuixSquircle(double radius, {BorderSide side = BorderSide.none}) =>
@@ -191,7 +192,7 @@ class MiuixIconBadge extends StatelessWidget {
           shape: miuixSquircle(radius),
         ),
         child: Center(
-          child: Icon(icon, size: iconSize, color: color ?? scheme.primary),
+          child: AppIcon(icon, size: iconSize, color: color ?? scheme.primary),
         ),
       ),
     );

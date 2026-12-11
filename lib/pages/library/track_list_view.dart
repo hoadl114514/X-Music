@@ -13,6 +13,7 @@ import '../../widgets/image_viewer.dart';
 import '../../widgets/song_tile.dart';
 import '../../shell/player_bar.dart';
 import '../../widgets/app_dialog.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 歌曲列表页的通用骨架：头部 + 下拉刷新 + 加载 / 失败 / 空状态 + 歌曲列表。
 /// 歌单、专辑、每日推荐、最近播放共用。
@@ -363,7 +364,7 @@ class _SelectBar extends StatelessWidget {
               alignment: Alignment.centerRight,
               child: TextButton.icon(
                 onPressed: onStart,
-                icon: const Icon(Icons.checklist_rounded, size: 20),
+                icon: const AppIcon(Icons.checklist_rounded, size: 20),
                 label: const Text('批量删除'),
                 style: TextButton.styleFrom(foregroundColor: context.colors.textSecondary),
               ),
@@ -420,7 +421,7 @@ class ListSearchField extends StatelessWidget {
           filled: true,
           fillColor: context.colors.surfaceHigh,
           hintText: hint,
-          prefixIcon: const Icon(Icons.search_rounded, size: 20),
+          prefixIcon: const AppIcon(Icons.search_rounded, size: 20),
           suffixIcon: m == null
               ? null
               : Row(
@@ -429,7 +430,7 @@ class ListSearchField extends StatelessWidget {
                     Text('$m 个结果', style: TextStyle(fontSize: 12, color: context.colors.textMuted)),
                     IconButton(
                       tooltip: '清空',
-                      icon: const Icon(Icons.close_rounded, size: 18),
+                      icon: const AppIcon(Icons.close_rounded, size: 18),
                       onPressed: () {
                         controller.clear();
                         onChanged('');
@@ -544,7 +545,7 @@ class CollectionHeader extends StatelessWidget {
                             style: TextStyle(fontSize: 13, color: context.colors.textPrimary),
                           ),
                         ),
-                        Icon(
+                        AppIcon(
                           Icons.chevron_right_rounded,
                           size: 16,
                           color: context.colors.textSecondary,
@@ -571,7 +572,7 @@ class CollectionHeader extends StatelessWidget {
                   children: [
                     FilledButton.icon(
                       onPressed: onPlayAll,
-                      icon: const Icon(Icons.play_arrow_rounded),
+                      icon: const AppIcon(Icons.play_arrow_rounded),
                       label: const Text('播放全部'),
                       style: FilledButton.styleFrom(
                         backgroundColor: context.colors.accent,

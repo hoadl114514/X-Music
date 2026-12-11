@@ -11,6 +11,7 @@ import '../../widgets/miuix_widgets.dart';
 import '../library/playlist_page.dart';
 import '../music/nav.dart';
 import '../social/social_widgets.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 播放页的「百科」：曲风、标签、语种、BPM、获奖等基本信息，相似歌曲，关于艺人，相关歌单。
 ///
@@ -289,7 +290,7 @@ class _SimilarCardState extends State<_SimilarCard> {
                       dimension: 16,
                       child: CircularProgressIndicator(strokeWidth: 2, color: sub),
                     )
-                  : const Icon(Icons.playlist_add_rounded, size: 20),
+                  : const AppIcon(Icons.playlist_add_rounded, size: 20),
               label: const Text('插播全部'),
               style: TextButton.styleFrom(
                 foregroundColor: m != null ? scheme.primary : Colors.white,
@@ -341,7 +342,7 @@ class _SimilarCardState extends State<_SimilarCard> {
                       : IconButton(
                           tooltip: '插播',
                           onPressed: _busy != null ? null : () => _run(s.id, [s], play: false),
-                          icon: Icon(Icons.playlist_add_rounded, color: sub),
+                          icon: AppIcon(Icons.playlist_add_rounded, color: sub),
                         ),
                 ],
               ),
@@ -352,7 +353,7 @@ class _SimilarCardState extends State<_SimilarCard> {
             child: TextButton.icon(
               onPressed: () => setState(() => _expanded = !_expanded),
               iconAlignment: IconAlignment.end,
-              icon: Icon(
+              icon: AppIcon(
                 _expanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
               ),
               label: Text(_expanded ? '收起' : '全部 ${all.length}'),
@@ -735,7 +736,7 @@ class _AllArtistsRow extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text('共${artists.length}名', style: TextStyle(fontSize: 13, color: sub)),
-        Icon(Icons.chevron_right_rounded, color: sub),
+        AppIcon(Icons.chevron_right_rounded, color: sub),
       ],
     );
     if (m != null) {

@@ -11,6 +11,7 @@ import 'hover_builder.dart';
 import 'motion.dart';
 import 'round_icon_button.dart';
 import 'image_viewer.dart';
+import 'miuix_symbols.dart';
 
 final _firstCovers = <String, Future<String?>>{};
 
@@ -109,7 +110,7 @@ class PlaylistCard extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.play_arrow_rounded, size: 13, color: Colors.white),
+                              const AppIcon(Icons.play_arrow_rounded, size: 13, color: Colors.white),
                               const SizedBox(width: 1),
                               Text(
                                 formatPlayCount(playlist.playCount),
@@ -144,7 +145,7 @@ class PlaylistCard extends StatelessWidget {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            const Icon(Icons.play_arrow_rounded, size: 14, color: Colors.white),
+                            const AppIcon(Icons.play_arrow_rounded, size: 14, color: Colors.white),
                             Text(
                               formatPlayCount(playlist.playCount),
                               style: const TextStyle(

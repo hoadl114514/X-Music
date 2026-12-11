@@ -11,6 +11,7 @@ import '../../widgets/playlist_card.dart';
 import '../../widgets/scroll_hiding_header.dart';
 import '../library/track_list_view.dart';
 import 'new_songs_page.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 发现：三个标签，歌单广场、排行榜、最新音乐。
 class DiscoverPage extends StatelessWidget {
@@ -190,7 +191,7 @@ class _PlaylistSquareState extends State<_PlaylistSquare> with AutomaticKeepAliv
                         children: [
                           Text(_cat == _all ? '全部歌单' : _cat),
                           const SizedBox(width: 4),
-                          const Icon(Icons.chevron_right_rounded, size: 20),
+                          const AppIcon(Icons.chevron_right_rounded, size: 20),
                         ],
                       ),
                     ),

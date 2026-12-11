@@ -19,6 +19,7 @@ import '../music/recent_page.dart';
 import 'followed_artists_page.dart';
 import 'playlist_editor.dart';
 import 'playlist_page.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 底部「我的」标签：我喜欢的音乐、最近播放、听歌排行和艺人入口、创建的歌单、收藏的歌单，以及歌单管理。
 class LibraryPage extends StatefulWidget {
@@ -154,7 +155,7 @@ class _LibraryPageState extends State<LibraryPage> {
                               value: false,
                               child: Row(
                                 children: [
-                                  Icon(Icons.queue_music_rounded, size: 20),
+                                  AppIcon(Icons.queue_music_rounded, size: 20),
                                   SizedBox(width: 12),
                                   Text('歌单'),
                                 ],
@@ -164,7 +165,7 @@ class _LibraryPageState extends State<LibraryPage> {
                               value: true,
                               child: Row(
                                 children: [
-                                  Icon(Icons.group_add_rounded, size: 20),
+                                  AppIcon(Icons.group_add_rounded, size: 20),
                                   SizedBox(width: 12),
                                   Text('共建歌单'),
                                 ],
@@ -176,7 +177,7 @@ class _LibraryPageState extends State<LibraryPage> {
                           await showCreatePlaylistDialog(btnContext, shared: shared);
                         }
                       },
-                      icon: const Icon(Icons.add_rounded, size: 20),
+                      icon: const AppIcon(Icons.add_rounded, size: 20),
                       label: const Text('新建'),
                     ),
                   )
@@ -184,19 +185,19 @@ class _LibraryPageState extends State<LibraryPage> {
                     alignmentOffset: const Offset(-48, 0),
                     menuChildren: [
                       MenuItemButton(
-                        leadingIcon: const Icon(Icons.queue_music_rounded),
+                        leadingIcon: const AppIcon(Icons.queue_music_rounded),
                         onPressed: () => showCreatePlaylistDialog(context),
                         child: const Text('歌单'),
                       ),
                       MenuItemButton(
-                        leadingIcon: const Icon(Icons.group_add_rounded),
+                        leadingIcon: const AppIcon(Icons.group_add_rounded),
                         onPressed: () => showCreatePlaylistDialog(context, shared: true),
                         child: const Text('共建歌单'),
                       ),
                     ],
                     builder: (context, menu, _) => TextButton.icon(
                       onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-                      icon: const Icon(Icons.add_rounded, size: 20),
+                      icon: const AppIcon(Icons.add_rounded, size: 20),
                       label: const Text('新建'),
                     ),
                   ),
@@ -210,7 +211,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 subtitle: '${p.trackCount} 首',
                 trailing: IconButton(
                   tooltip: '管理歌单',
-                  icon: Icon(Icons.more_vert_rounded, color: context.colors.textSecondary),
+                  icon: AppIcon(Icons.more_vert_rounded, color: context.colors.textSecondary),
                   onPressed: () => showPlaylistManageSheet(context, p),
                 ),
               ),
@@ -222,7 +223,7 @@ class _LibraryPageState extends State<LibraryPage> {
             padding: hPad,
             action: TextButton.icon(
               onPressed: () => showCreatePlaylistDialog(context, shared: true),
-              icon: const Icon(Icons.group_add_rounded, size: 20),
+              icon: const AppIcon(Icons.group_add_rounded, size: 20),
               label: const Text('新建'),
             ),
           ),
@@ -237,7 +238,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 trailing: account.isOwn(p)
                     ? IconButton(
                         tooltip: '管理歌单',
-                        icon: Icon(Icons.more_vert_rounded, color: context.colors.textSecondary),
+                        icon: AppIcon(Icons.more_vert_rounded, color: context.colors.textSecondary),
                         onPressed: () => showPlaylistManageSheet(context, p),
                       )
                     : null,
@@ -253,7 +254,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 onReturned: _reload,
                 trailing: IconButton(
                   tooltip: '管理歌单',
-                  icon: Icon(Icons.more_vert_rounded, color: context.colors.textSecondary),
+                  icon: AppIcon(Icons.more_vert_rounded, color: context.colors.textSecondary),
                   onPressed: () => _showCollectedSheet(context, p),
                 ),
               ),
@@ -282,7 +283,7 @@ Future<void> _showCollectedSheet(BuildContext context, Playlist playlist) {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(Icons.bookmark_remove_outlined, color: context.colors.negative),
+              leading: AppIcon(Icons.bookmark_remove_outlined, color: context.colors.negative),
               title: Text('取消收藏', style: TextStyle(color: context.colors.negative)),
               onTap: () => then((c) => _unsubscribe(c, playlist)),
             ),
@@ -353,7 +354,7 @@ class _LikedCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(Icons.favorite_rounded, size: miuix ? 18 : 20, color: context.colors.accent),
+                  AppIcon(Icons.favorite_rounded, size: miuix ? 18 : 20, color: context.colors.accent),
                   const SizedBox(width: 8),
                   Text(
                     '我喜欢的音乐',
@@ -375,7 +376,7 @@ class _LikedCard extends StatelessWidget {
             ],
           ),
         ),
-        Icon(
+        AppIcon(
           Icons.chevron_right_rounded,
           size: miuix ? 20 : null,
           color: m != null ? m.summary.withValues(alpha: 0.7) : context.colors.textMuted,

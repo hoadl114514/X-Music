@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
+import '../widgets/miuix_symbols.dart';
 
 /// 界面风格：Miuix（仿 HyperOS，默认）或 Material 3。
 enum UiStyle {
@@ -342,7 +343,7 @@ abstract final class MiuixTheme {
         actionsIconTheme: IconThemeData(color: s.onSurface),
       ),
       actionIconTheme: ActionIconThemeData(
-        backButtonIconBuilder: (_) => const Icon(Icons.arrow_back_ios_new_rounded, size: 22),
+        backButtonIconBuilder: (_) => const AppIcon(Icons.arrow_back_ios_new_rounded, size: 22),
       ),
       cardTheme: CardThemeData(
         elevation: 0,
@@ -550,7 +551,7 @@ abstract final class MiuixTheme {
         trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
         trackOutlineWidth: const WidgetStatePropertyAll(0),
         // 给圆点一个空图标，未选中时圆点也是选中时的大小。
-        thumbIcon: const WidgetStatePropertyAll(Icon(null)),
+        thumbIcon: const WidgetStatePropertyAll(AppIcon(null)),
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
       ),
       checkboxTheme: CheckboxThemeData(

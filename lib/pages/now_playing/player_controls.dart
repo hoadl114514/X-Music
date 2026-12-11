@@ -5,6 +5,7 @@ import '../../state/player_controller.dart';
 import '../../theme/miuix_theme.dart';
 import '../../widgets/miuix_widgets.dart';
 import '../../widgets/motion.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 进度条，时间显示在下方两端。拖动时不跟随播放进度，松手再跳转。
 /// Miuix 风格下为粗胶囊轨道（拖动时加粗）、强调色前景、自适应深浅色时间文字。
@@ -146,7 +147,7 @@ class PlayPauseButton extends StatelessWidget {
                   child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 200),
                     transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-                    child: Icon(
+                    child: AppIcon(
                       playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                       key: ValueKey(playing),
                       size: compact ? size * 0.56 : 38,
@@ -173,7 +174,7 @@ class PlayPauseButton extends StatelessWidget {
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-              child: Icon(
+              child: AppIcon(
                 playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                 key: ValueKey(playing),
                 size: size * 0.7,

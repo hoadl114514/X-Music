@@ -6,6 +6,7 @@ import '../api/netease_api.dart';
 import '../theme/miuix_theme.dart';
 import 'miuix_widgets.dart';
 import 'retry_image.dart';
+import 'miuix_symbols.dart';
 
 /// 封面。有 [imageUrl] 时加载网络图片，加载中或失败时显示用 [palette] 画的占位图；
 /// 同一个 [seed] 总是画出同一张占位图。
@@ -107,7 +108,7 @@ class _CoverArtState extends State<CoverArt> {
           ? null
           : LayoutBuilder(
               builder: (context, c) => Center(
-                child: Icon(
+                child: AppIcon(
                   widget.icon,
                   size: c.maxWidth * 0.36,
                   color: Colors.white.withValues(alpha: 0.85),

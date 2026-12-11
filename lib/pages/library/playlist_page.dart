@@ -5,6 +5,7 @@ import '../../shell/player_bar.dart';
 import '../../state/account_controller.dart';
 import 'playlist_editor.dart';
 import 'playlist_view.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 歌单页。自己创建的歌单右上角可以编辑、删除；登录后都可以分享到动态。
 class PlaylistPage extends StatelessWidget {
@@ -25,7 +26,7 @@ class PlaylistPage extends StatelessWidget {
           if (own)
             IconButton(
               tooltip: '管理歌单',
-              icon: const Icon(Icons.more_vert_rounded),
+              icon: const AppIcon(Icons.more_vert_rounded),
               onPressed: () => showPlaylistManageSheet(
                 context,
                 p,

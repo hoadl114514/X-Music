@@ -20,6 +20,7 @@ import 'library/song_actions.dart';
 import 'login_page.dart';
 import 'music/daily_songs_page.dart';
 import 'now_playing/now_playing_page.dart';
+import '../widgets/miuix_symbols.dart';
 
 const _dailyPalette = [Color(0xFF3B2A4D), Color(0xFFB0605A), Color(0xFFE8B66B)];
 const _likedPalette = [Color(0xFFE85A9A), Color(0xFF6A4BC4), Color(0xFF1F1A3A)];
@@ -347,7 +348,7 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
                         iconSize: miuix ? 20 : null,
                         color: actionColor,
                         onPressed: _refresh,
-                        icon: const Icon(Icons.refresh_rounded),
+                        icon: const AppIcon(Icons.refresh_rounded),
                       ),
                       if (!narrow && columns > visible) ...[
                         IconButton(
@@ -356,7 +357,7 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
                           iconSize: miuix ? 20 : null,
                           color: actionColor,
                           onPressed: () => _turn(-1, visible, columns),
-                          icon: const Icon(Icons.chevron_left_rounded),
+                          icon: const AppIcon(Icons.chevron_left_rounded),
                         ),
                         IconButton(
                           tooltip: '下一页',
@@ -364,7 +365,7 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
                           iconSize: miuix ? 20 : null,
                           color: actionColor,
                           onPressed: () => _turn(1, visible, columns),
-                          icon: const Icon(Icons.chevron_right_rounded),
+                          icon: const AppIcon(Icons.chevron_right_rounded),
                         ),
                       ],
                     ],
@@ -470,7 +471,7 @@ class _RadarCard extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.headphones_rounded, size: 12, color: Colors.white),
+                            const AppIcon(Icons.headphones_rounded, size: 12, color: Colors.white),
                             const SizedBox(width: 3),
                             Text(
                               formatPlayCount(p.playCount),
@@ -498,7 +499,7 @@ class _RadarCard extends StatelessWidget {
                         padding: EdgeInsets.zero,
                       ),
                       onPressed: () => _play(context),
-                      icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                      icon: const AppIcon(Icons.play_arrow_rounded, size: 22),
                     ),
                   ),
                 ] else ...[
@@ -526,7 +527,7 @@ class _RadarCard extends StatelessWidget {
                     top: 6,
                     child: Row(
                       children: [
-                        const Icon(Icons.headphones_rounded, size: 14, color: Colors.white),
+                        const AppIcon(Icons.headphones_rounded, size: 14, color: Colors.white),
                         const SizedBox(width: 3),
                         Text(
                           formatPlayCount(p.playCount),
@@ -545,7 +546,7 @@ class _RadarCard extends StatelessWidget {
                     child: IconButton(
                       tooltip: '播放',
                       onPressed: () => _play(context),
-                      icon: const Icon(Icons.play_arrow_rounded, size: 30, color: Colors.white),
+                      icon: const AppIcon(Icons.play_arrow_rounded, size: 30, color: Colors.white),
                     ),
                   ),
                 ],
@@ -630,7 +631,7 @@ class _SongRcmdRow extends StatelessWidget {
               Row(
                 children: [
                   if (liked) ...[
-                    Icon(Icons.favorite_rounded, size: 14, color: context.colors.negative),
+                    AppIcon(Icons.favorite_rounded, size: 14, color: context.colors.negative),
                     const SizedBox(width: 4),
                   ],
                   if (badge != null) ...[
@@ -663,14 +664,14 @@ class _SongRcmdRow extends StatelessWidget {
               padding: EdgeInsets.zero,
             ),
             onPressed: playing ? () => PlayerScope.read(context).toggle() : play,
-            icon: Icon(sounding ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 20),
+            icon: AppIcon(sounding ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 20),
           )
         else
           IconButton(
             tooltip: sounding ? '暂停' : (playing ? '继续播放' : '播放'),
             visualDensity: VisualDensity.compact,
             onPressed: playing ? () => PlayerScope.read(context).toggle() : play,
-            icon: Icon(
+            icon: AppIcon(
               sounding ? Icons.pause_rounded : Icons.play_arrow_rounded,
               color: playing ? context.colors.accent : context.colors.textSecondary,
             ),
@@ -915,7 +916,7 @@ class _ShortcutCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Icon(icon, size: 17, color: scheme.primary),
+                        AppIcon(icon, size: 17, color: scheme.primary),
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
@@ -941,7 +942,7 @@ class _ShortcutCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right_rounded, size: 20, color: m.summary.withValues(alpha: 0.7)),
+              AppIcon(Icons.chevron_right_rounded, size: 20, color: m.summary.withValues(alpha: 0.7)),
             ],
           ),
         ),
@@ -968,7 +969,7 @@ class _ShortcutCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Icon(icon, size: 18, color: scheme.primary),
+                    AppIcon(icon, size: 18, color: scheme.primary),
                     const SizedBox(width: 8),
                     Text(title, style: text.titleMedium?.copyWith(color: scheme.onSurface)),
                   ],
@@ -983,7 +984,7 @@ class _ShortcutCard extends StatelessWidget {
               ],
             ),
           ),
-          Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+          AppIcon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
         ],
       ),
     );
@@ -1089,11 +1090,11 @@ class _PersonalFmCard extends StatelessWidget {
               ),
               for (final m in FmMode.values)
                 ListTile(
-                  leading: Icon(_fmIcons[m]),
+                  leading: AppIcon(_fmIcons[m]),
                   title: Text(m.label),
                   subtitle: Text(m.description),
                   trailing: m == settings.fmMode
-                      ? Icon(Icons.check_rounded, color: context.colors.accent)
+                      ? AppIcon(Icons.check_rounded, color: context.colors.accent)
                       : null,
                   onTap: () => Navigator.of(context).pop(m),
                 ),
@@ -1157,7 +1158,7 @@ class _PersonalFmCard extends StatelessWidget {
                     final pillContent = Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(_fmIcons[mode], size: 15, color: scheme.onPrimaryContainer),
+                        AppIcon(_fmIcons[mode], size: 15, color: scheme.onPrimaryContainer),
                         const SizedBox(width: 4),
                         Text(
                           '${mode.label}模式',
@@ -1166,7 +1167,7 @@ class _PersonalFmCard extends StatelessWidget {
                                   : text.labelLarge)
                               ?.copyWith(color: scheme.onPrimaryContainer),
                         ),
-                        Icon(
+                        AppIcon(
                           Icons.arrow_drop_down_rounded,
                           size: 18,
                           color: scheme.onPrimaryContainer,
@@ -1220,13 +1221,13 @@ class _PersonalFmCard extends StatelessWidget {
                 minimumSize: const Size(44, 44),
               ),
               onPressed: open,
-              icon: Icon(playing != null ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded),
+              icon: AppIcon(playing != null ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded),
             )
           else
             IconButton.filled(
               tooltip: playing != null ? '打开播放页' : '开始播放',
               onPressed: open,
-              icon: Icon(playing != null ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded),
+              icon: AppIcon(playing != null ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded),
             ),
         ],
       ),

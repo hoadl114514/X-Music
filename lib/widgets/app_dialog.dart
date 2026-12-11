@@ -8,6 +8,7 @@ import 'package:flutter/semantics.dart' show SemanticsRole;
 import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
 import 'miuix_glass.dart';
+import 'miuix_symbols.dart';
 
 /// 对话框：Material 3 风格下就是 [AlertDialog]；Miuix 风格下换成 Miuix 的样子：
 /// 标题居中，底部按钮等宽铺满一行，确认按钮蓝底白字，其余灰底。
@@ -203,7 +204,7 @@ class AppDropdown<T> extends StatelessWidget {
               child: selected?.child ?? const SizedBox.shrink(),
             ),
             const SizedBox(width: 4),
-            Icon(Icons.unfold_more_rounded, size: 18, color: color),
+            AppIcon(Icons.unfold_more_rounded, size: 18, color: color),
           ],
         ),
       ),
@@ -231,7 +232,7 @@ class AppDropdown<T> extends StatelessWidget {
                     child: item.child,
                   ),
                 ),
-                if (item.value == value) Icon(Icons.check_rounded, size: 20, color: accent),
+                if (item.value == value) AppIcon(Icons.check_rounded, size: 20, color: accent),
               ],
             ),
           ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import 'copy_sheet.dart';
+import 'miuix_symbols.dart';
 
 /// 自由复制：整段文字放进可选择的文本框，用户拖动选择任意一段复制。
 /// 选中了文字时底部按钮复制选中部分，没选时复制全部。
@@ -135,7 +136,7 @@ class _FreeCopyPageState extends State<FreeCopyPage> {
                   ),
                   FilledButton.icon(
                     onPressed: _copy,
-                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    icon: const AppIcon(Icons.copy_rounded, size: 18),
                     label: Text(_hasSelection ? '复制所选' : '复制全部'),
                     style: FilledButton.styleFrom(
                       backgroundColor: context.colors.accent,

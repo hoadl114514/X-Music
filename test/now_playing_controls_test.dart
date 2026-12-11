@@ -9,6 +9,7 @@ import 'package:netease_client/app/app.dart';
 import 'package:netease_client/pages/listen_together_page.dart';
 import 'package:netease_client/pages/now_playing/now_playing_page.dart';
 import 'package:netease_client/theme/miuix_theme.dart';
+import 'package:netease_client/widgets/miuix_symbols.dart';
 
 import 'support/fakes.dart';
 
@@ -171,9 +172,12 @@ void main() {
     await tester.tap(find.text('歌曲1').last);
     await settle();
 
-    // 播放页去掉了独立的喜欢按钮，收藏图标为圆圈加号。
+    // 播放页去掉了独立的喜欢按钮，收藏图标为圆圈加号（Miuix 主题下渲染 Miuix 矢量符号）。
     expect(find.byTooltip('喜欢'), findsNothing);
-    expect(find.byIcon(Icons.add_circle_outline_rounded), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is AppIcon && w.icon == Icons.add_circle_outline_rounded),
+      findsOneWidget,
+    );
 
     // 切换播放模式不弹出 SnackBar 提示。
     await tester.tap(find.byTooltip('列表循环'));
@@ -186,5 +190,38 @@ void main() {
     await settle();
     expect(find.text('我喜欢的音乐'), findsOneWidget);
     expect(find.text('自建歌单'), findsOneWidget);
+  });
+
+  testWidgets('横屏播放页采用左右分栏且右侧可在歌词与百科间切换', (tester) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final f = await fakeServices();
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    await f.services.player.playQueue([song('1')], title: '测试歌单');
+    await f.services.player.pause();
+    await tester.pump();
+
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await tester.tap(find.text('歌曲1').last);
+    await settle();
+
+    // 左栏控制和右栏歌词同屏显示，且 Miuix 主题下渲染 Miuix 矢量符号。
+    expect(find.byType(MiuixSymbolIcon), findsWidgets);
+    expect(find.byTooltip('收藏到歌单'), findsOneWidget);
+    expect(find.text('暂无歌词，请欣赏音乐 ~'), findsOneWidget);
+    expect(find.text('歌词'), findsOneWidget);
+    expect(find.text('百科'), findsOneWidget);
+
+    // 点击右侧「百科」切换到歌曲百科，左栏控制保持可见。
+    await tester.tap(find.text('百科'));
+    await settle();
+    expect(find.text('这首歌暂时没有百科'), findsOneWidget);
+    expect(find.byTooltip('收藏到歌单'), findsOneWidget);
   });
 }

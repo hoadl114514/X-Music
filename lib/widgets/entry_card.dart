@@ -4,6 +4,7 @@ import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
 import 'miuix_widgets.dart';
 import 'motion.dart';
+import 'miuix_symbols.dart';
 
 /// 入口卡片：上面图标、下面名字，点了打开一个页面。音乐库顶部的快捷入口用它。
 class EntryCard extends StatelessWidget {
@@ -52,7 +53,7 @@ class EntryCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, color: scheme.onSecondaryContainer),
+                AppIcon(icon, color: scheme.onSecondaryContainer),
                 const SizedBox(height: 10),
                 Text(
                   label,

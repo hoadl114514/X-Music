@@ -9,6 +9,7 @@ import '../shell/player_bar.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/song_tile.dart';
+import '../widgets/miuix_symbols.dart';
 
 /// 听歌识曲：用麦克风听周围的歌，或者录手机内部正在播放的声音（Android 10+）。
 class RecognizePage extends StatefulWidget {
@@ -131,7 +132,7 @@ class _RecognizePageState extends State<RecognizePage> {
                     ButtonSegment(
                       value: s,
                       label: Text(s.label),
-                      icon: Icon(
+                      icon: AppIcon(
                         s == RecognitionSource.mic
                             ? Icons.mic_none_rounded
                             : Icons.speaker_phone_rounded,
@@ -171,7 +172,7 @@ class _RecognizePageState extends State<RecognizePage> {
         Center(
           child: TextButton.icon(
             onPressed: r.backend.openNotificationSettings,
-            icon: const Icon(Icons.notifications_active_outlined, size: 18),
+            icon: const AppIcon(Icons.notifications_active_outlined, size: 18),
             label: const Text('结果通知没有横幅？去设置开启'),
           ),
         ),
@@ -280,7 +281,7 @@ class _ListenButtonState extends State<_ListenButton> with SingleTickerProviderS
               child: SizedBox(
                 width: size,
                 height: size,
-                child: Icon(
+                child: AppIcon(
                   widget.listening ? Icons.stop_rounded : widget.icon,
                   size: 56,
                   color: widget.listening ? scheme.onPrimary : scheme.onPrimaryContainer,

@@ -20,6 +20,7 @@ import 'music/artist_page.dart';
 import 'music/nav.dart';
 import 'recognize_page.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/miuix_symbols.dart';
 
 /// 搜索。输入时显示联想（匹配的搜索历史 + 补全词 + 几条快速结果，像搜索引擎的下拉框），
 /// 输入框为空时显示搜索历史和热搜；
@@ -154,7 +155,7 @@ class SearchPageState extends State<SearchPage> {
               prefixIcon: IconButton(
                 onPressed: () => _search(_input.text),
                 tooltip: '搜索',
-                icon: Icon(
+                icon: AppIcon(
                   Icons.search_rounded,
                   size: 21,
                   color: miuix ? m.summary : null,
@@ -166,7 +167,7 @@ class SearchPageState extends State<SearchPage> {
                     ? const SizedBox.shrink()
                     : IconButton(
                         tooltip: '清空',
-                        icon: const Icon(Icons.close_rounded, size: 20),
+                        icon: const AppIcon(Icons.close_rounded, size: 20),
                         onPressed: () {
                           _input.clear();
                           _focus.requestFocus();
@@ -181,7 +182,7 @@ class SearchPageState extends State<SearchPage> {
           IconButton(
             onPressed: () => RecognizePage.open(context),
             tooltip: '听歌识曲',
-            icon: const Icon(Icons.graphic_eq_rounded),
+            icon: const AppIcon(Icons.graphic_eq_rounded),
           ),
         ],
       ),
@@ -376,18 +377,18 @@ class _SuggestionsState extends State<_Suggestions> {
       for (final h in history)
         ListTile(
           dense: true,
-          leading: Icon(Icons.history_rounded, size: 20, color: context.colors.textMuted),
+          leading: AppIcon(Icons.history_rounded, size: 20, color: context.colors.textMuted),
           title: Text(h, maxLines: 1, overflow: TextOverflow.ellipsis),
           onTap: () => widget.onSearch(h),
         ),
       for (final w in words.take(8))
         ListTile(
           dense: true,
-          leading: Icon(Icons.search_rounded, size: 20, color: context.colors.textMuted),
+          leading: AppIcon(Icons.search_rounded, size: 20, color: context.colors.textMuted),
           title: Text(w, maxLines: 1, overflow: TextOverflow.ellipsis),
           trailing: IconButton(
             tooltip: '填入',
-            icon: Icon(Icons.north_west_rounded, size: 18, color: context.colors.textMuted),
+            icon: AppIcon(Icons.north_west_rounded, size: 18, color: context.colors.textMuted),
             onPressed: () {
               widget.input.value = TextEditingValue(
                 text: w,
@@ -514,7 +515,7 @@ class _SuggestionsState extends State<_Suggestions> {
                 onPressed: () => widget.onSearch(w),
                 onDeleted: () => settings.removeSearchHistory(w),
                 deleteButtonTooltipMessage: '删除',
-                deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                deleteIcon: const AppIcon(Icons.close_rounded, size: 16),
               ),
           ],
         );
@@ -555,7 +556,7 @@ class _SuggestionsState extends State<_Suggestions> {
                     tooltip: '清空搜索历史',
                     visualDensity: VisualDensity.compact,
                     iconSize: 18,
-                    icon: Icon(Icons.delete_outline_rounded, color: context.colors.textMuted),
+                    icon: AppIcon(Icons.delete_outline_rounded, color: context.colors.textMuted),
                     onPressed: () => _confirmClear(context),
                   ),
                 )
@@ -566,7 +567,7 @@ class _SuggestionsState extends State<_Suggestions> {
                     const Spacer(),
                     IconButton(
                       tooltip: '清空搜索历史',
-                      icon: Icon(Icons.delete_outline_rounded, color: context.colors.textMuted),
+                      icon: AppIcon(Icons.delete_outline_rounded, color: context.colors.textMuted),
                       onPressed: () => _confirmClear(context),
                     ),
                   ],
