@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 
@@ -21,7 +23,11 @@ class _NeteaseClientAppState extends State<NeteaseClientApp> {
   @override
   void initState() {
     super.initState();
-    widget.services.account.restore();
+    unawaited(
+      widget.services.account.restore().then((expired) {
+        if (expired) AppScope.toast('登录已失效，请重新登录');
+      }),
+    );
   }
 
   @override

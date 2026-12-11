@@ -142,6 +142,44 @@ void main() {
     expect(l.background!.text, 'ah');
   });
 
+  for (final (name, accountBody, playlistBody) in [
+    ('取不到账号', {'code': 200, 'profile': null}, {'code': 200, 'playlist': []}),
+    (
+      '歌单返回 301',
+      {
+        'code': 200,
+        'profile': {'userId': 7, 'nickname': '我'},
+      },
+      {'code': 301, 'msg': '需要登录'},
+    ),
+  ]) {
+    test('Cookie 已失效（$name）时回到未登录，不停在半登录状态', () async {
+      final settings = await testSettings({'cookie': 'MUSIC_U=x'});
+      final data = DataCache();
+      await data.write('account', {
+        'v': 1,
+        'profile': const UserProfile(userId: 7, nickname: '我').toJson(),
+        'playlists': [],
+        'liked': [],
+      });
+      final api = NeteaseApi(
+        client: MockClient((r) async {
+          final body = r.url.path == '/api/nuser/account/get' ? accountBody : playlistBody;
+          return http.Response(
+            jsonEncode(body),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }),
+      );
+      final account = AccountController(api: api, settings: settings, data: data);
+      expect(await account.restore(), isTrue);
+      expect(account.isLoggedIn, isFalse);
+      expect(settings.cookie, isEmpty);
+      expect(api.hasLoginCookie, isFalse);
+    });
+  }
+
   test('启动时先显示缓存的账号和歌单，联网失败也不掉登录', () async {
     final settings = await testSettings({'cookie': 'MUSIC_U=x'});
     final data = DataCache();

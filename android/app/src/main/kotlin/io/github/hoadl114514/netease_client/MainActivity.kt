@@ -96,9 +96,72 @@ class MainActivity : AudioServiceActivity() {
                     call.argument<String>("mime") ?: "image/jpeg",
                     result,
                 )
+                "saveText" -> saveText(
+                    call.argument<String>("text")!!,
+                    call.argument<String>("name")!!,
+                    result,
+                )
                 else -> result.notImplemented()
             }
         }
+    }
+
+    // 保存文本文件到 Download/X-Music，返回给用户看的位置。重名时 Android 10+ 由系统自动加序号，
+    // 更早的系统自己加。权限处理和 saveImage 一样：没授权就申请并返回 null，授权后再点一次。
+    private fun saveText(text: String, name: String, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1003)
+            result.success(null)
+            return
+        }
+        val main = Handler(Looper.getMainLooper())
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        Thread {
+            try {
+                val location: String
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val dir = "${Environment.DIRECTORY_DOWNLOADS}/X-Music"
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                        put(MediaStore.Downloads.RELATIVE_PATH, dir)
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("无法创建文件")
+                    try {
+                        contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+                        values.clear()
+                        values.put(MediaStore.Downloads.IS_PENDING, 0)
+                        contentResolver.update(uri, values, null, null)
+                    } catch (e: Exception) {
+                        contentResolver.delete(uri, null, null)
+                        throw e
+                    }
+                    location = "$dir/$name"
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        "X-Music",
+                    )
+                    dir.mkdirs()
+                    var file = File(dir, name)
+                    var n = 1
+                    while (file.exists()) {
+                        file = File(dir, "${name.substringBeforeLast('.')} ($n).${name.substringAfterLast('.')}")
+                        n++
+                    }
+                    file.writeBytes(bytes)
+                    location = "${Environment.DIRECTORY_DOWNLOADS}/X-Music/${file.name}"
+                }
+                main.post { result.success(location) }
+            } catch (e: Exception) {
+                main.post { result.error("save_failed", e.message, null) }
+            }
+        }.start()
     }
 
     // 保存图片到相册 Pictures/NeteaseClient。Android 10+ 走 MediaStore，不需要权限；

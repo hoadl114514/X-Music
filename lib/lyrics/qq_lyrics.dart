@@ -1,4 +1,4 @@
-// QQ 音乐歌词：搜索 → 保守匹配同一录音 → 下载并解密 QRC。
+// QQ 音乐歌词：联想搜索 → 按顺序试前三个结果（标题、版本、时长对得上，歌手放宽）→ 下载并解密 QRC。
 //
 // 搜索、下载接口和 QRC 时间语义参考 Lyricify Lyrics Helper（Apache-2.0，Copyright 2023 XY Wang, WXRIW）；
 // 版本识别与置信度判定移植自作者此前的 Python 插件。详见 THIRD_PARTY_NOTICES.md。
@@ -67,19 +67,25 @@ class QqLyrics {
 
   void close() => _client.close();
 
-  /// 找到可信匹配并且有可用歌词时返回，否则返回 [Lyrics.empty]。优先逐字歌词。
+  /// 联想搜索每个关键词最多看这么多个结果。
+  static const maxResults = 3;
+
+  /// 按联想搜索的顺序依次试前 [maxResults] 个结果：标题、版本、时长对得上（歌手放宽，见 [scoreMatch]）
+  /// 就下载歌词，第一个有歌词的就用。这个关键词没有就换下一个关键词。都没有返回 [Lyrics.empty]。
   Future<Lyrics> fetch(Song song) async {
     final primaryArtist = _stripBrackets(song.artist.split(_artistSeparator).first).trim();
     // 去掉 feat.、影视注释等括注再搜一次：这些字常让 QQ 搜不到原曲。
     final plainTitle = searchTitle(song.title);
+    // 括注全去掉的标题：括注里是译名、「翻自 xxx」这类时，带着它联想搜索常常什么都搜不到。
+    final bareTitle = _stripBrackets(song.title);
     final queries = {
       '${song.title} $primaryArtist'.trim(),
       if (plainTitle.isNotEmpty) '$plainTitle $primaryArtist'.trim(),
       song.title,
+      if (bareTitle.isNotEmpty) bareTitle,
     }.toList();
-    final candidates = <int, QqSong>{};
     final tried = <int>{};
-    Lyrics fallback = Lyrics.empty;
+    var anyFound = false;
     Object? searchError;
     for (final q in queries) {
       final List<QqSong> found;
@@ -90,14 +96,12 @@ class QqLyrics {
         searchError = e;
         continue;
       }
+      anyFound |= found.isNotEmpty;
       for (final c in found) {
-        candidates[c.id] = c;
-      }
-      for (final m in selectMatches(song, candidates.values.toList(), exclude: tried)) {
-        tried.add(m.song.id);
+        if (!tried.add(c.id) || scoreMatch(song, c) == null) continue;
         final QqLyricTexts texts;
         try {
-          texts = await download(m.song.id);
+          texts = await download(c.id);
         } catch (_) {
           continue;
         }
@@ -109,14 +113,12 @@ class QqLyrics {
           source: LyricSource.qq,
           duration: song.duration,
         );
-        if (lyrics.isEmpty) continue;
-        if (lyrics.wordSynced) return lyrics;
-        if (fallback.isEmpty) fallback = lyrics;
+        if (!lyrics.isEmpty) return lyrics;
       }
     }
     // 一个候选都没搜到又出过错：报错，而不是说 QQ 没有这首歌。
-    if (fallback.isEmpty && candidates.isEmpty && searchError != null) throw searchError;
-    return fallback;
+    if (!anyFound && searchError != null) throw searchError;
+    return Lyrics.empty;
   }
 
   /// 搜索候选：联想搜索（smartbox）拿 id，再一次请求批量查歌曲信息补上时长和专辑。
@@ -127,8 +129,11 @@ class QqLyrics {
     if (_searchCache.remove(keyword) case final cached?) {
       return _searchCache[keyword] = cached; // 挪到最新。
     }
-    final ids = await smartboxIds(keyword);
-    final found = ids.isEmpty ? const <QqSong>[] : await trackInfo(ids);
+    final ids = (await smartboxIds(keyword)).take(maxResults).toList();
+    // 批量接口返回的顺序不一定和请求一致，按联想搜索的顺序排回来。
+    final info = ids.isEmpty ? const <QqSong>[] : await trackInfo(ids);
+    final byId = {for (final s in info) s.id: s};
+    final found = [for (final id in ids) ?byId[id]];
     _searchCache[keyword] = found;
     while (_searchCache.length > _searchCacheSize) {
       _searchCache.remove(_searchCache.keys.first);
@@ -399,6 +404,19 @@ List<Set<String>> artistAliases(List<String> names) {
 
 bool _sameArtist(Set<String> a, Set<String> b) => a.any(b.contains);
 
+/// 同一位歌手的宽松判断：别名对上，或者一方的名字包含另一方（至少 2 个字），
+/// 比如「异环10AM」和「异环」、「周杰伦」和「周杰伦 Jay Chou」。
+bool _similarArtist(Set<String> a, Set<String> b) {
+  if (_sameArtist(a, b)) return true;
+  for (final x in a) {
+    for (final y in b) {
+      final (short, long) = x.length <= y.length ? (x, y) : (y, x);
+      if (short.runes.length >= 2 && long.contains(short)) return true;
+    }
+  }
+  return false;
+}
+
 /// 2 × 最长公共子序列 / 总长，和 difflib 的 ratio 同量纲。
 double similarity(String a, String b) {
   if (a.isEmpty && b.isEmpty) return 1;
@@ -416,16 +434,26 @@ double similarity(String a, String b) {
 
 bool _setEq(Set<String> a, Set<String> b) => a.length == b.length && a.containsAll(b);
 
+/// 标题主干的几种写法：完整的，和去掉所有括注的。
+/// QQ 常在日文、英文歌名后面括注中文译名，比如「今、歩き出す君へ。 (献给此刻迈步前行的你。)」，
+/// 网易云多半没有（或者括注的是别的语言），带着括注比就对不上。版本标记不受影响，另外比较。
+Set<String> _titleBases(String name, [String subtitle = '']) =>
+    {titleKey(name, subtitle).base, titleKey(_stripBrackets(name)).base}..remove('');
+
 double? _titleScore(String source, QqSong c) {
   final t1 = titleKey(source);
   final t2 = titleKey(c.name, c.subtitle);
-  if (t1.base.isEmpty || t2.base.isEmpty || !_setEq(t1.versions, t2.versions)) return null;
-  final score = similarity(t1.base, t2.base);
-  // 短标题必须完全一致：差一个字就可能是另一首歌。
-  if (score < 0.88 || (min(t1.base.length, t2.base.length) <= 4 && t1.base != t2.base)) {
-    return null;
+  if (!_setEq(t1.versions, t2.versions)) return null;
+  double? best;
+  for (final a in _titleBases(source)) {
+    for (final b in _titleBases(c.name, c.subtitle)) {
+      final score = similarity(a, b);
+      // 短标题必须完全一致：差一个字就可能是另一首歌。
+      if (score < 0.88 || (min(a.length, b.length) <= 4 && a != b)) continue;
+      if (best == null || score > best) best = score;
+    }
   }
-  return score;
+  return best;
 }
 
 /// 给候选打分；明显不是同一录音时返回 null。满分 100。
@@ -436,20 +464,33 @@ QqMatch? scoreMatch(Song source, QqSong c) {
       if (t.isNotEmpty) ?_titleScore(t, c),
   ].fold<double?>(null, (a, b) => a == null || b > a ? b : a);
   if (titleScore == null) return null;
-  final a1 = artistAliases([source.artist]), a2 = artistAliases(c.artists);
-  if (a1.isEmpty || a2.isEmpty) return null;
-  // 只靠合作歌手对上不够：QQ 的主唱必须在网易云的歌手里。
-  // 反过来不要求，因为 QQ 常把网易云的主唱写成 feat.，或者漏掉合作歌手。
-  bool inA2(Set<String> a) => a2.any((b) => _sameArtist(a, b));
-  if (!a1.any((a) => _sameArtist(a, a2.first))) return null;
-  final common = a1.where(inA2).length;
-  final overlap = common / (a1.length + a2.length - common);
-  // 主唱对上就是大头，合作歌手列得多或少只扣一点：两边平台常常漏写 feat.。
-  final artistScore = 0.7 + 0.3 * overlap;
+  final a1 = artistAliases(
+    source.artists.isNotEmpty ? [for (final a in source.artists) a.name] : [source.artist],
+  );
+  final a2 = artistAliases(c.artists);
   final srcMs = source.duration.inMilliseconds;
   if (srcMs <= 0 || c.durationMs <= 0) return null;
   final diff = (srcMs - c.durationMs).abs();
   if (diff > 10000) return null;
+  // 歌手放宽：两边任意一位歌手对得上（含译名、括注别名、一方名字包含另一方）就算。
+  // 两边平台常常漏写合作歌手，或者把主唱和 feat. 写反。
+  bool inA2(Set<String> a) => a2.any((b) => _similarArtist(a, b));
+  final common = a1.where(inA2).length;
+  final double artistScore;
+  if (common > 0) {
+    final overlap = common / (a1.length + a2.length - common);
+    artistScore = 0.7 + 0.3 * overlap;
+  } else {
+    // 一位都对不上（比如两边一个写中文名一个写英文名）：标题完全一样、时长差 3 秒内才算，
+    // 免得匹配到别人的同名歌。
+    final candidateBases = _titleBases(c.name, c.subtitle);
+    final exactTitle = [
+      for (final t in [source.title, ?source.subtitle])
+        if (t.isNotEmpty) ..._titleBases(t),
+    ].any(candidateBases.contains);
+    if (!exactTitle || diff > 3000) return null;
+    artistScore = 0;
+  }
   final durationScore = diff <= 2000
       ? 1.0
       : diff <= 5000
@@ -458,39 +499,4 @@ QqMatch? scoreMatch(Song source, QqSong c) {
   final album = normalizeTitle(source.album);
   final albumScore = album.isNotEmpty && album == normalizeTitle(c.album) ? 1.0 : 0.0;
   return QqMatch(c, 45 * titleScore + 35 * artistScore + 15 * durationScore + 5 * albumScore, diff);
-}
-
-/// 同名、同版本、同主唱的就是同一首歌，只是发在不同专辑里（单曲、专辑、精选集）。
-/// 时长差几秒不算另一首：这种情况按时长更近的优先，而不是因为“有歧义”整个放弃。
-bool _sameRecording(QqSong a, QqSong b) {
-  final ta = titleKey(a.name, a.subtitle), tb = titleKey(b.name, b.subtitle);
-  final aa = artistAliases(a.artists), ab = artistAliases(b.artists);
-  return ta.base == tb.base &&
-      _setEq(ta.versions, tb.versions) &&
-      aa.isNotEmpty &&
-      ab.isNotEmpty &&
-      _sameArtist(aa.first, ab.first) &&
-      (a.durationMs - b.durationMs).abs() <= 10000;
-}
-
-/// 选出可信的候选（最多 3 个，都是同一录音）。最高分低于 85、或和另一录音分差小于 8 时放弃。
-List<QqMatch> selectMatches(Song source, List<QqSong> candidates, {Set<int> exclude = const {}}) {
-  final matches = [for (final c in candidates) ?scoreMatch(source, c)]
-    ..sort((a, b) {
-      final s = b.score.compareTo(a.score);
-      return s != 0 ? s : a.durationDiffMs - b.durationDiffMs;
-    });
-  if (matches.isEmpty || matches.first.score < 85) return const [];
-  final best = matches.first;
-  for (final m in matches.skip(1)) {
-    if (_sameRecording(best.song, m.song)) continue;
-    if (best.score - m.score < 8) return const [];
-    break;
-  }
-  return matches
-      .where(
-        (m) => m.score >= 85 && _sameRecording(best.song, m.song) && !exclude.contains(m.song.id),
-      )
-      .take(3)
-      .toList();
 }

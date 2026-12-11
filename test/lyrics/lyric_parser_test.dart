@@ -106,6 +106,28 @@ void main() {
       expect(lyrics.hasTranslation, isFalse);
     });
 
+    test('credit lines right before the first line do not steal its translation', () {
+      // 网易云「リリィ (Another ver.)」的开头：两行作词作曲，第一句在 0.754 秒。
+      final lyrics = LyricParser.build(
+        main:
+            '{"t":0,"c":[{"tx":"作词: "},{"tx":"某某"}]}\n'
+            '{"t":377,"c":[{"tx":"作曲: "},{"tx":"某某"}]}\n'
+            '[00:00.754]拝啓\n'
+            '[00:01.941]送るよリリィ\n'
+            '[00:10.909]私の日々',
+        translation: '[00:00.754]敬启\n[00:01.941]且寄上一朵百合吧\n[00:10.909]我的每日',
+        romaji: '[00:00.754]ha i ke i\n[00:01.941]o ku ru yo ri ri i\n[00:10.909]wa ta shi',
+        source: LyricSource.netease,
+      );
+      final byText = {for (final l in lyrics.lines) l.text: l};
+      expect(byText['作词: 某某']!.translation, isNull);
+      expect(byText['作曲: 某某']!.translation, isNull);
+      expect(byText['拝啓']!.translation, '敬启');
+      expect(byText['拝啓']!.romaji, 'ha i ke i');
+      expect(byText['送るよリリィ']!.translation, '且寄上一朵百合吧');
+      expect(byText['私の日々']!.translation, '我的每日');
+    });
+
     test('romaji from QRC is attached by line', () {
       final lyrics = LyricParser.build(
         main: '[1000,1000]あ(1000,1000)',

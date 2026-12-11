@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/data/models.dart';
+import 'package:netease_client/data/track_cache.dart';
 import 'package:netease_client/lyrics/amll_lyrics.dart';
 import 'package:netease_client/lyrics/lyric_service.dart';
 import 'package:netease_client/lyrics/qq_lyrics.dart';
@@ -100,7 +101,7 @@ void main() {
     expect(l.source, LyricSource.netease);
   });
 
-  test('前面的来源卡住时，后面的来源已经同时在取，不用排队等', () async {
+  test('按顺序一个一个试：前面的来源没回来之前，不请求后面的', () async {
     final netease = _Netease({'lrc': '[00:01.00]网易云'});
     final hang = Completer<http.Response>();
     final service = LyricService(
@@ -113,12 +114,12 @@ void main() {
       LyricSource.amll,
       order: [LyricSource.amll, LyricSource.netease],
     );
-    // 网易云已经同时发出请求，不用等 AMLL 回来。
     await pumpEventQueue();
-    expect(netease.calls, 1);
+    expect(netease.calls, 0);
     hang.complete(http.Response('lyric not found', 404));
     final l = await result;
     expect(l.source, LyricSource.netease);
+    expect(netease.calls, 1);
   });
 
   test('AMLL 取罗马音和网易云换源共用同一个请求', () async {
@@ -168,29 +169,6 @@ void main() {
     expect(qqCalls, greaterThan(0));
   });
 
-  test('前面的来源卡住超过等待时间，QQ 也开始搜', () async {
-    var qqCalls = 0;
-    final hang = Completer<http.Response>();
-    final service = LyricService(
-      netease: _Netease({}),
-      qq: QqLyrics(
-        client: MockClient((_) async {
-          qqCalls++;
-          return http.Response('', 500);
-        }),
-      ),
-      amll: AmllLyrics(client: MockClient((_) => hang.future)),
-      searchDelay: const Duration(milliseconds: 50),
-    );
-    final result = service.fetch(_song, LyricSource.amll);
-    await pumpEventQueue();
-    expect(qqCalls, 0);
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    expect(qqCalls, greaterThan(0));
-    hang.complete(http.Response('lyric not found', 404));
-    await result;
-  });
-
   test('首选 QQ 时立刻请求', () async {
     var qqCalls = 0;
     final service = LyricService(
@@ -206,6 +184,79 @@ void main() {
     service.fetch(_song, LyricSource.qq).ignore();
     await pumpEventQueue();
     expect(qqCalls, greaterThan(0));
+  });
+
+  group('本地只存一份歌词', () {
+    const ttml =
+        '<tt><body><div><p begin="1" end="2"><span begin="1" end="2">星</span>'
+        '<span ttm:role="x-roman">hoshi</span></p></div></body></tt>';
+    late _Netease netease;
+    late int amllCalls;
+    late DataCache data;
+    LyricService service() => LyricService(
+      netease: netease,
+      qq: QqLyrics(client: MockClient((_) async => http.Response('', 500))),
+      amll: AmllLyrics(
+        client: MockClient((_) async {
+          amllCalls++;
+          return http.Response.bytes(utf8.encode(ttml), 200);
+        }),
+      ),
+      store: data,
+    );
+    setUp(() {
+      netease = _Netease({'lrc': '[00:01.00]网易云'});
+      amllCalls = 0;
+      data = DataCache();
+    });
+
+    test('取到后下次直接用缓存，一个请求都不发', () async {
+      await service().fetch(_song, LyricSource.netease);
+      final l = await service().fetch(_song, LyricSource.netease);
+      expect(l.source, LyricSource.netease);
+      expect((netease.calls, amllCalls), (1, 0));
+    });
+
+    test('手动换来源后替换缓存，之后自动取也用换成的那个', () async {
+      await service().fetch(_song, LyricSource.netease);
+      final picked = await service().fetch(_song, LyricSource.amll, fallback: false);
+      expect(picked.source, LyricSource.amll);
+      final l = await service().fetch(_song, LyricSource.netease);
+      expect(l.source, LyricSource.amll);
+      expect((netease.calls, amllCalls), (1, 1));
+    });
+
+    test('手动换的来源没有歌词时不动原来的缓存', () async {
+      await service().fetch(_song, LyricSource.netease);
+      final none = await LyricService(
+        netease: netease,
+        qq: QqLyrics(client: MockClient((_) async => http.Response('', 500))),
+        amll: AmllLyrics(client: MockClient((_) async => http.Response('lyric not found', 404))),
+        store: data,
+      ).fetch(_song, LyricSource.amll, fallback: false);
+      expect(none.isEmpty, isTrue);
+      final l = await service().fetch(_song, LyricSource.netease);
+      expect(l.source, LyricSource.netease);
+    });
+
+    test('把排在后面的来源调到前面后，按新顺序重新取', () async {
+      await service().fetch(_song, LyricSource.netease);
+      final l = await service().fetch(
+        _song,
+        LyricSource.amll,
+        order: [LyricSource.amll, LyricSource.netease],
+      );
+      expect(l.source, LyricSource.amll);
+      expect(amllCalls, 1);
+    });
+
+    test('前面的来源确实没有时记下来，下次不再重试', () async {
+      netease = _Netease({});
+      await service().fetch(_song, LyricSource.netease);
+      final l = await service().fetch(_song, LyricSource.netease);
+      expect(l.source, LyricSource.amll);
+      expect((netease.calls, amllCalls), (1, 1));
+    });
   });
 
   test('自动换源顺序：网易云 → AMLL → QQ', () {

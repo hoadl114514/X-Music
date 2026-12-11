@@ -195,32 +195,43 @@ abstract final class LyricParser {
     LyricLine Function(LyricLine line, String text) apply,
   ) => _attach(lines, [for (final (at, t) in extra) RawLine(at.inMilliseconds, null, t)], apply);
 
-  /// 每条附加行最多用一次，挂到时间最近的原文行上。
+  /// 每条附加行最多用一次，每行原文最多挂一条，时间差超过 [matchTolerance] 的不挂。
+  ///
+  /// 按时间差从小到大全局配对，而不是从第一行开始各取最近的：开头的「作词」「作曲」行
+  /// 离第一句很近，逐行贪心时会抢走第一句的翻译，后面的翻译跟着错位。
   static List<LyricLine> _attach(
     List<LyricLine> lines,
     List<RawLine> extra,
     LyricLine Function(LyricLine line, String text) apply,
   ) {
     if (extra.isEmpty) return lines;
-    final used = List.filled(extra.length, false);
-    return [
-      for (final line in lines)
-        () {
-          final at = line.start.inMilliseconds;
-          var best = -1;
-          for (var j = 0; j < extra.length; j++) {
-            if (used[j]) continue;
-            if (best < 0 || (extra[j].start - at).abs() < (extra[best].start - at).abs()) best = j;
-          }
-          if (best < 0 || (extra[best].start - at).abs() > matchTolerance.inMilliseconds) {
-            return line;
-          }
-          used[best] = true;
-          final t = extra[best].text.trim();
-          // 网易云用 "//" 表示这一行没有翻译。
-          return t.isEmpty || t == '//' ? line : apply(line, t);
-        }(),
-    ];
+    final tolerance = matchTolerance.inMilliseconds;
+    final pairs = <(int, int, int)>[]; // (时间差, 原文行, 附加行)
+    for (var i = 0; i < lines.length; i++) {
+      final at = lines[i].start.inMilliseconds;
+      for (var j = 0; j < extra.length; j++) {
+        final diff = (extra[j].start - at).abs();
+        if (diff <= tolerance) pairs.add((diff, i, j));
+      }
+    }
+    // 时间差一样时先给靠前的行、靠前的附加行，保持原来的先后。
+    pairs.sort((a, b) {
+      final d = a.$1.compareTo(b.$1);
+      if (d != 0) return d;
+      final l = a.$2.compareTo(b.$2);
+      return l != 0 ? l : a.$3.compareTo(b.$3);
+    });
+    final lineTaken = List.filled(lines.length, false);
+    final extraTaken = List.filled(extra.length, false);
+    final out = [...lines];
+    for (final (_, i, j) in pairs) {
+      if (lineTaken[i] || extraTaken[j]) continue;
+      lineTaken[i] = extraTaken[j] = true;
+      final t = extra[j].text.trim();
+      // 网易云用 "//" 表示这一行没有翻译。
+      if (t.isNotEmpty && t != '//') out[i] = apply(lines[i], t);
+    }
+    return out;
   }
 
   static Duration _ms(int v) => Duration(milliseconds: v);

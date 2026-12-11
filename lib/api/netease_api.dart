@@ -333,6 +333,10 @@ class NeteaseApi {
     };
   }
 
+  /// 退出登录接口。只发请求，不清本地 Cookie；实测服务端不一定让 `MUSIC_U` 失效。
+  Future<void> logout() =>
+      _withFallback(() => _eapi('/api/logout', const {}), () => _weapi('/api/logout', const {}));
+
   // ---------------------------------------------------------------- 歌单 / 喜欢
 
   Future<List<Playlist>> userPlaylists(int userId) async {
@@ -1840,11 +1844,18 @@ class NeteaseApi {
   Future<ListenTogetherSnapshot> listenTogetherSnapshot(String roomId) async {
     final data = await _eapi('/api/listen/together/sync/playlist/get', {'roomId': roomId});
     final d = _obj(data['data']);
-    final list = _obj(_obj(d['playlist'])['displayList']);
+    final playlist = _obj(d['playlist']);
+    final list = _obj(playlist['displayList']);
     final c = _obj(d['playCommand']);
+    // version 见过两种写法：[{userId, version}, …] 或直接一个数。
+    final rawVersion = playlist['version'];
+    final version = rawVersion is List
+        ? rawVersion.fold<int>(0, (m, v) => max(m, v is Map ? _int(v['version']) : _int(v)))
+        : _int(rawVersion);
     final song = '${c['targetSongId'] ?? c['songId'] ?? ''}';
     final status = '${c['playStatus'] ?? ''}'.toUpperCase();
     return ListenTogetherSnapshot(
+      version: version,
       songIds: [for (final id in _list(list['result'])) '$id'],
       command: song.isEmpty || song == '0' || (status != 'PLAY' && status != 'PAUSE')
           ? null
