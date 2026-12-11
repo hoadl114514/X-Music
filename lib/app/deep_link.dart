@@ -83,8 +83,9 @@ bool isShortShareLink(String raw) {
 Future<String?> resolveShortLink(String raw, {http.Client? client}) async {
   final initial = extractAppUrl(raw);
   if (initial == null) return null;
-  var current = Uri.tryParse(initial);
-  if (current == null) return null;
+  final parsed = Uri.tryParse(initial);
+  if (parsed == null) return null;
+  var current = parsed;
   final ownClient = client == null;
   final httpClient = client ?? http.Client();
   try {
