@@ -16,6 +16,7 @@ import '../music/recent_page.dart';
 import 'followed_artists_page.dart';
 import 'playlist_editor.dart';
 import 'playlist_page.dart';
+import '../../widgets/app_dialog.dart';
 
 /// 底部「我的」标签：我喜欢的音乐、最近播放、听歌排行和艺人入口、创建的歌单、收藏的歌单，以及歌单管理。
 class LibraryPage extends StatefulWidget {
@@ -233,7 +234,7 @@ Future<void> _showCollectedSheet(BuildContext context, Playlist playlist) {
 Future<void> _unsubscribe(BuildContext context, Playlist playlist) async {
   final ok = await showDialog<bool>(
     context: context,
-    builder: (c) => AlertDialog(
+    builder: (c) => AppAlertDialog(
       backgroundColor: context.colors.surfaceHigh,
       title: const Text('取消收藏'),
       content: Text('确定不再收藏「${playlist.name}」？'),

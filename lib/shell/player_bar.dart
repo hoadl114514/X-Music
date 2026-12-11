@@ -9,6 +9,7 @@ import '../pages/now_playing/now_playing_page.dart';
 import '../state/player_controller.dart';
 import '../data/models.dart';
 import '../theme/app_theme.dart';
+import '../theme/miuix_theme.dart';
 import '../widgets/backdrop_color.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/like_button.dart';
@@ -32,23 +33,36 @@ class PlayerBar extends StatelessWidget {
     if (song == null) return const SizedBox.shrink();
 
     // 用封面主色做种子生成一套 M3 配色，卡片取它的 primaryContainer，浅色 / 深色都协调。
+    final m = context.miuix;
     final cover = coverScheme(backdropColorFor(player.palette), Theme.of(context).brightness);
-    final fg = cover.onPrimaryContainer;
+    // Miuix：白色卡片（深色 #242424）带一层浅投影，按钮和进度用主题色，不取封面色。
+    final scheme = context.scheme;
+    final card = m?.card ?? cover.primaryContainer;
+    final fg = m == null ? cover.onPrimaryContainer : scheme.onSurface;
+    final accent = m == null ? cover.primary : scheme.primary;
+    final onAccent = m == null ? cover.onPrimary : scheme.onPrimary;
     // 开始放歌时播放条从下方滑入。
     return Entrance(
       index: 0,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
         child: _WithListeners(
-          ring: cover.primaryContainer,
-          background: cover.primary,
-          foreground: cover.onPrimary,
+          ring: card,
+          background: accent,
+          foreground: onAccent,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 400),
             height: height,
-            decoration: BoxDecoration(
-              color: cover.primaryContainer,
-              borderRadius: BorderRadius.circular(AppRadius.panel),
+            decoration: ShapeDecoration(
+              color: card,
+              shape: m == null
+                  ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.panel))
+                  : const RoundedSuperellipseBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(MiuixRadius.card)),
+                    ),
+              shadows: m == null
+                  ? null
+                  : [BoxShadow(color: m.popupShadow, blurRadius: 16, offset: const Offset(0, 4))],
             ),
             clipBehavior: Clip.antiAlias,
             child: Stack(
@@ -86,18 +100,13 @@ class PlayerBar extends StatelessWidget {
                         size: 44,
                         iconSize: 28,
                         filled: true,
-                        background: cover.primary,
-                        color: cover.onPrimary,
+                        background: accent,
+                        color: onAccent,
                       ),
                     ],
                   ),
                 ),
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 0,
-                  child: _ProgressLine(color: cover.primary),
-                ),
+                Positioned(left: 16, right: 16, bottom: 0, child: _ProgressLine(color: accent)),
               ],
             ),
           ),

@@ -11,6 +11,7 @@ import '../../widgets/image_pick.dart';
 import '../../widgets/playlist_card.dart';
 import '../login_page.dart';
 import 'playlist_page.dart';
+import '../../widgets/app_dialog.dart';
 
 /// 歌单名最长 40 个字，简介最长 1000 个字（和官方客户端一致）。
 const _maxName = 40;
@@ -75,7 +76,7 @@ class _CreateDialogState extends State<_CreateDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return AppAlertDialog(
       backgroundColor: context.colors.surfaceHigh,
       title: Text(widget.shared ? '新建共建歌单' : '新建歌单'),
       content: Column(
@@ -168,7 +169,7 @@ Future<void> showPlaylistManageSheet(
 Future<bool> deletePlaylistWithConfirm(BuildContext context, Playlist playlist) async {
   final ok = await showDialog<bool>(
     context: context,
-    builder: (c) => AlertDialog(
+    builder: (c) => AppAlertDialog(
       backgroundColor: context.colors.surfaceHigh,
       title: const Text('删除歌单'),
       content: Text('确定删除「${playlist.name}」？删除后无法恢复。'),

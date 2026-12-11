@@ -9,6 +9,7 @@ import '../data/song_export.dart';
 import '../state/account_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/share.dart';
+import '../widgets/app_dialog.dart';
 
 /// 一项可导出的歌曲列表：歌单或听歌记录。
 class _Source {
@@ -124,7 +125,7 @@ class _ExportPageState extends State<ExportPage> {
     setState(() => _progress = null);
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         icon: Icon(saved.isEmpty ? Icons.error_outline_rounded : Icons.task_alt_rounded),
         title: Text(saved.isEmpty ? '导出失败' : '已导出 ${saved.length} 个文件'),
         content: SingleChildScrollView(
@@ -235,7 +236,7 @@ Future<void> exportCookie(BuildContext context) async {
   final cookie = encodeCookie(AppScope.of(context).api.cookies);
   final ok = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => AppAlertDialog(
       icon: const Icon(Icons.warning_amber_rounded),
       title: const Text('导出 Cookie'),
       content: const Text(

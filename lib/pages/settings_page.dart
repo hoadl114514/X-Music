@@ -19,6 +19,7 @@ import 'export_page.dart';
 import 'login_page.dart';
 import 'lyric_sources_page.dart';
 import 'music/nav.dart';
+import '../widgets/app_dialog.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -86,9 +87,8 @@ class SettingsPage extends StatelessWidget {
                 leading: const Icon(Icons.high_quality_rounded),
                 title: const Text('默认音质'),
                 subtitle: const Text('歌曲没有这一档时，自动选它有的最高档'),
-                trailing: DropdownButton<AudioQuality>(
+                trailing: AppDropdown<AudioQuality>(
                   value: settings.preferredQuality,
-                  underline: const SizedBox.shrink(),
                   onChanged: (q) {
                     if (q != null) settings.preferredQuality = q;
                   },
@@ -102,9 +102,8 @@ class SettingsPage extends StatelessWidget {
                 leading: const Icon(Icons.signal_cellular_alt_rounded),
                 title: const Text('移动网络播放音质'),
                 subtitle: const Text('用流量时请求这一档，省流量'),
-                trailing: DropdownButton<AudioQuality?>(
+                trailing: AppDropdown<AudioQuality?>(
                   value: settings.mobileQuality,
-                  underline: const SizedBox.shrink(),
                   onChanged: (q) => settings.mobileQuality = q,
                   items: [
                     const DropdownMenuItem(child: Text('同默认音质')),
@@ -143,9 +142,8 @@ class SettingsPage extends StatelessWidget {
                 leading: const Icon(Icons.visibility_off_outlined),
                 title: const Text('屏蔽不雅用语'),
                 subtitle: const Text('只对标了不雅用语的歌词生效（AMLL 歌词）'),
-                trailing: DropdownButton<ObsceneMask>(
+                trailing: AppDropdown<ObsceneMask>(
                   value: settings.obsceneMask,
-                  underline: const SizedBox.shrink(),
                   items: [
                     for (final m in ObsceneMask.values)
                       DropdownMenuItem(value: m, child: Text(m.label)),
@@ -572,7 +570,7 @@ class _AudioCacheTilesState extends State<_AudioCacheTiles> {
     final picked = await showDialog<int>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('听歌缓存上限'),
+        title: Text('听歌缓存上限', textAlign: context.miuix != null ? TextAlign.center : null),
         children: [
           for (final v in [0, ..._presets])
             _LimitOption(
@@ -615,7 +613,7 @@ class _AudioCacheTilesState extends State<_AudioCacheTiles> {
     return showDialog<int>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
+        builder: (context, setState) => AppAlertDialog(
           title: const Text('自定义上限'),
           content: TextField(
             controller: controller,
@@ -646,7 +644,7 @@ class _AudioCacheTilesState extends State<_AudioCacheTiles> {
   Future<void> _confirmClear(BuildContext context, int used) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: const Text('清空听歌缓存？'),
         content: Text('将删除 ${formatBytes(used)} 已缓存的歌曲、图片、歌词和列表，之后需要重新下载。'),
         actions: [
@@ -670,6 +668,29 @@ class _LimitOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Miuix：选中项文字变蓝，右边一个对勾；Material 3：左边单选圆点。
+    if (context.miuix != null) {
+      final accent = context.colors.accent;
+      return SimpleDialogOption(
+        onPressed: onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 16,
+                  color: selected ? accent : null,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ),
+            if (selected) Icon(Icons.check_rounded, size: 20, color: accent),
+          ],
+        ),
+      );
+    }
     return SimpleDialogOption(
       onPressed: onTap,
       child: Row(
@@ -833,9 +854,8 @@ class _OutputTiles extends StatelessWidget {
             OutputBitDepth.pcm24 => '无损和高解析音源按 24 位输出（Android 12+）',
             OutputBitDepth.float32 => '只对 24 位以上的音源生效',
           }),
-          trailing: DropdownButton<OutputBitDepth>(
+          trailing: AppDropdown<OutputBitDepth>(
             value: settings.outputBitDepth,
-            underline: const SizedBox.shrink(),
             onChanged: (v) {
               if (v == null) return;
               settings.outputBitDepth = v;
@@ -852,9 +872,8 @@ class _OutputTiles extends StatelessWidget {
           title: const Text('输出采样率'),
           subtitle: Text(fixedRate ? '${depth.label}输出时跟随音源' : '不跟随音源时由播放器重采样'),
           enabled: !fixedRate,
-          trailing: DropdownButton<int>(
+          trailing: AppDropdown<int>(
             value: fixedRate ? 0 : settings.outputSampleRate,
-            underline: const SizedBox.shrink(),
             onChanged: fixedRate
                 ? null
                 : (v) {

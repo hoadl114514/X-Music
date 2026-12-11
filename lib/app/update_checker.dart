@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../state/settings.dart';
 import '../widgets/share.dart';
 import 'app_info.dart';
+import '../widgets/app_dialog.dart';
 
 /// GitHub 上的一个正式版 Release。
 class ReleaseInfo {
@@ -85,7 +86,7 @@ class UpdateChecker {
   Future<void> showUpdateDialog(BuildContext context, ReleaseInfo r, {required bool allowSkip}) {
     return showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppAlertDialog(
         title: Text('发现新版本 ${r.tag}'),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 320),

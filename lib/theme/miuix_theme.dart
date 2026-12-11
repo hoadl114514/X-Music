@@ -424,6 +424,8 @@ abstract final class MiuixTheme {
         surfaceTintColor: Colors.transparent,
         alignment: Alignment.bottomCenter,
         insetPadding: const EdgeInsets.fromLTRB(12, 24, 12, 16),
+        // 和 Miuix 一样左右铺满（只留边距），单选列表对话框也一样宽。
+        constraints: const BoxConstraints(minWidth: double.infinity),
         shape: squircle(MiuixRadius.dialog),
         titleTextStyle: text.titleLarge?.copyWith(color: s.onSurface, fontWeight: FontWeight.w500),
         contentTextStyle: text.bodyLarge?.copyWith(color: s.onSurfaceVariant),
@@ -579,13 +581,22 @@ abstract final class MiuixTheme {
         // ignore: deprecated_member_use
         year2023: true,
       ),
+      // Miuix 的 TabRow：没有下划线，选中的标签是一块圆角底色。
       tabBarTheme: TabBarThemeData(
         labelColor: s.onSurface,
         unselectedLabelColor: m.summary,
-        indicatorColor: s.primary,
+        indicator: ShapeDecoration(
+          color: brightness == Brightness.light ? Colors.white : const Color(0xFF2D2D2D),
+          shape: squircle(12),
+        ),
+        indicatorSize: TabBarIndicatorSize.tab,
         dividerColor: Colors.transparent,
-        labelStyle: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-        unselectedLabelStyle: text.titleMedium,
+        dividerHeight: 0,
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        splashFactory: NoSplash.splashFactory,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 16),
+        labelStyle: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+        unselectedLabelStyle: text.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
       ),
       scrollbarTheme: ScrollbarThemeData(
         thickness: const WidgetStatePropertyAll(4),

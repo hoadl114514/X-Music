@@ -16,6 +16,7 @@ import '../login_page.dart';
 import '../music/nav.dart';
 import '../../widgets/copy_sheet.dart';
 import 'lyrics_copy.dart';
+import '../../widgets/app_dialog.dart';
 
 Future<void> _sheet(BuildContext context, Widget child) => showModalBottomSheet<void>(
   context: context,
@@ -166,7 +167,7 @@ class _SleepSheet extends StatelessWidget {
     var picked = const Duration(minutes: 30);
     return showDialog<Duration>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: const Text('自定义定时关闭'),
         content: SizedBox(
           height: 216,
