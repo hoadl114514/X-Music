@@ -691,11 +691,11 @@ class _LyricsPane extends StatelessWidget {
         SizedBox(height: miuix ? 10 : 8),
         Expanded(
           child: miuix
-              ? Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
+              ? const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
                   child: MiuixCard(
                     radius: 24,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    padding: EdgeInsets.symmetric(horizontal: 18),
                     child: lyrics,
                   ),
                 )
