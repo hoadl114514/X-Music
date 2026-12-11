@@ -130,7 +130,8 @@ void main() {
     await tester.tap(find.text('歌曲1').last);
     await settle(tester);
     expect(find.byType(NowPlayingPage), findsOneWidget);
-    expect(find.text('测试歌单'), findsOneWidget);
+    // 顶部换成了分段切换，不再显示来源歌单名。
+    expect(find.text('歌曲'), findsOneWidget);
 
     await tester.tap(find.text('极高')); // 默认 exhigh。
     await settle(tester);

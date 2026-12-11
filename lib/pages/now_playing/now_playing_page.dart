@@ -117,7 +117,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
               children: [
                 Padding(
                   padding: _hPad,
-                  child: _TopBar(onWiki: () => _goTo(_wikiPage)),
+                  child: _TopBar(pages: _pages, onPage: _goTo),
                 ),
                 Expanded(
                   child: PageView(
@@ -129,7 +129,11 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                       ),
                       Padding(
                         padding: _hPad,
-                        child: _CoverPane(song: song, onTapCover: () => _goTo(_lyricsPage)),
+                        child: _CoverPane(
+                          song: song,
+                          onTapCover: () => _goTo(_lyricsPage),
+                          onTapLyric: () => _goTo(_lyricsPage),
+                        ),
                       ),
                       Padding(
                         padding: _hPad,
@@ -138,39 +142,38 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                _PageDots(controller: _pages, count: 3),
-                const SizedBox(height: 8),
-                ClipRect(
-                  child: AnimatedAlign(
-                    duration: const Duration(milliseconds: 250),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.topCenter,
-                    heightFactor: _controlsHidden ? 0 : 1,
-                    child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 200),
-                      opacity: _controlsHidden ? 0 : 1,
-                      child: IgnorePointer(
-                        ignoring: _controlsHidden,
-                        child: const Padding(
-                          padding: _hPad,
-                          child: Column(
-                            children: [
-                              SeekBar(),
-                              SizedBox(height: 4),
-                              _QualityPill(),
-                              SizedBox(height: 12),
-                              _Controls(),
-                            ],
+                const SizedBox(height: 12),
+                // 封面页：完整的进度条和播放控制；歌词页、百科页：收成底部一条毛玻璃浮条。
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.bottomCenter,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    child: _controlsHidden
+                        ? const Padding(
+                            key: ValueKey('dock'),
+                            padding: EdgeInsets.symmetric(horizontal: 16),
+                            child: _ControlDock(),
+                          )
+                        : const Padding(
+                            key: ValueKey('full'),
+                            padding: _hPad,
+                            child: Column(
+                              children: [
+                                SeekBar(center: _QualityPill()),
+                                SizedBox(height: 14),
+                                _Controls(),
+                              ],
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
                   ),
                 ),
                 // 在一起听房间里时显示一起听条。不在房间时，封面页留一段空白方便拇指按；
                 // 百科页和歌词页没有播放控制，不留空白，内容一直铺到底。
-                ListenTogetherBar(idleGap: _controlsHidden ? 0 : ListenTogetherBar.defaultIdleGap),
+                ListenTogetherBar(idleGap: _controlsHidden ? 12 : ListenTogetherBar.defaultIdleGap),
               ],
             ),
           ),
@@ -180,110 +183,140 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
   }
 }
 
-/// 封面 / 歌词两页的位置指示。
-class _PageDots extends StatelessWidget {
-  const _PageDots({required this.controller, required this.count});
+/// 顶部的「百科 / 歌曲 / 歌词」分段切换（Miuix 胶囊）：白色滑块跟着左右滑动的进度走，点哪段翻到哪页。
+/// 段的顺序和页面左右顺序一致。
+class _SegmentTabs extends StatelessWidget {
+  const _SegmentTabs({required this.controller, required this.onTap});
+
+  static const _labels = ['百科', '歌曲', '歌词'];
+  static const _w = 54.0;
 
   final PageController controller;
-  final int count;
+  final ValueChanged<int> onTap;
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        final page = controller.hasClients && controller.position.haveDimensions
-            ? controller.page ?? controller.initialPage.toDouble()
-            : controller.initialPage.toDouble();
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (var i = 0; i < count; i++)
-              Container(
-                width: 6 + 8 * (1 - (page - i).abs()).clamp(0.0, 1.0),
-                height: 6,
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                decoration: BoxDecoration(
-                  color: Color.lerp(
-                    Colors.white24,
-                    Colors.white70,
-                    (1 - (page - i).abs()).clamp(0.0, 1.0),
+    return PlayerGlass(
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: AnimatedBuilder(
+          animation: controller,
+          builder: (context, _) {
+            final page = controller.hasClients && controller.position.haveDimensions
+                ? controller.page ?? controller.initialPage.toDouble()
+                : controller.initialPage.toDouble();
+            return SizedBox(
+              width: _w * _labels.length,
+              height: 30,
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: page.clamp(0.0, _labels.length - 1.0) * _w,
+                    top: 0,
+                    bottom: 0,
+                    width: _w,
+                    child: const DecoratedBox(
+                      decoration: ShapeDecoration(color: Color(0xEBFFFFFF), shape: StadiumBorder()),
+                    ),
                   ),
-                  borderRadius: BorderRadius.circular(3),
-                ),
+                  Row(
+                    children: [
+                      for (final (i, label) in _labels.indexed)
+                        Semantics(
+                          button: true,
+                          selected: page.round() == i,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => onTap(i),
+                            child: SizedBox(
+                              width: _w,
+                              child: Center(
+                                child: Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color.lerp(
+                                      Colors.white70,
+                                      const Color(0xFF1A1A1A),
+                                      (1 - (page - i).abs()).clamp(0.0, 1.0),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ),
-          ],
-        );
-      },
+            );
+          },
+        ),
+      ),
     );
   }
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.onWiki});
+  const _TopBar({required this.pages, required this.onPage});
 
-  /// 「更多」里点「歌曲百科」：翻到百科页。
-  final VoidCallback onWiki;
+  final PageController pages;
+
+  /// 翻到第几页（分段切换、「更多」里的「歌曲百科」）。
+  final ValueChanged<int> onPage;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        const SizedBox(height: 6),
-        // 下拉提示条。
-        Container(
-          width: 36,
-          height: 5,
-          decoration: BoxDecoration(color: Colors.white38, borderRadius: BorderRadius.circular(3)),
-        ),
-        Row(
-          children: [
-            RoundIconButton(
-              icon: Icons.keyboard_arrow_down_rounded,
-              onPressed: Navigator.of(context).maybePop,
-              tooltip: '收起',
-              color: Colors.white70,
-              iconSize: 28,
+    return SizedBox(
+      height: 52,
+      child: Row(
+        children: [
+          RoundIconButton(
+            icon: Icons.keyboard_arrow_down_rounded,
+            onPressed: Navigator.of(context).maybePop,
+            tooltip: '收起',
+            color: Colors.white,
+            iconSize: 30,
+          ),
+          // 和右边两个按钮等宽，让分段切换居中。
+          const SizedBox(width: 40),
+          Expanded(
+            child: Center(
+              child: _SegmentTabs(controller: pages, onTap: onPage),
             ),
-            Expanded(
-              child: Text(
-                PlayerScope.of(context).queueTitle,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, color: Colors.white70),
-              ),
-            ),
-            RoundIconButton(
-              icon: Icons.share_outlined,
-              onPressed: () {
-                final song = PlayerScope.read(context).current;
-                if (song != null) shareSong(song);
-              },
-              tooltip: '分享',
-              color: Colors.white70,
-              iconSize: 22,
-            ),
-            RoundIconButton(
-              icon: Icons.more_horiz_rounded,
-              onPressed: () => showSongMenu(context, onWiki: onWiki),
-              tooltip: '更多',
-              color: Colors.white70,
-              iconSize: 24,
-            ),
-          ],
-        ),
-      ],
+          ),
+          RoundIconButton(
+            icon: Icons.share_outlined,
+            onPressed: () {
+              final song = PlayerScope.read(context).current;
+              if (song != null) shareSong(song);
+            },
+            tooltip: '分享',
+            color: Colors.white,
+            iconSize: 22,
+          ),
+          RoundIconButton(
+            icon: Icons.more_horiz_rounded,
+            onPressed: () => showSongMenu(context, onWiki: () => onPage(_NowPlayingPageState._wikiPage)),
+            tooltip: '更多',
+            color: Colors.white,
+            iconSize: 24,
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// 封面页：大封面 + 歌名歌手。点封面或向左滑切到歌词。
+/// 封面页：大封面、歌名歌手、当前歌词条。点封面或歌词条、向左滑切到歌词。
 class _CoverPane extends StatelessWidget {
-  const _CoverPane({required this.song, required this.onTapCover});
+  const _CoverPane({required this.song, required this.onTapCover, required this.onTapLyric});
 
   final Song song;
   final VoidCallback onTapCover;
+  final VoidCallback onTapLyric;
 
   @override
   Widget build(BuildContext context) {
@@ -306,21 +339,25 @@ class _CoverPane extends StatelessWidget {
                   curve: playing ? Curves.easeOutBack : Curves.easeOutCubic,
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 500),
+                    // 投影用普通圆角矩形画：和超椭圆的轮廓差别被模糊掉，看不出来。
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(_coverRadius),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: playing ? 0.45 : 0.25),
-                          offset: Offset(0, playing ? 18 : 8),
-                          blurRadius: playing ? 40 : 20,
+                          color: Colors.black.withValues(alpha: playing ? 0.4 : 0.22),
+                          offset: Offset(0, playing ? 20 : 8),
+                          blurRadius: playing ? 44 : 20,
                         ),
                       ],
                     ),
-                    child: CoverArt(
-                      palette: song.palette,
-                      seed: song.id,
-                      imageUrl: song.coverUrl,
-                      radius: 14,
+                    child: ClipRSuperellipse(
+                      borderRadius: const BorderRadius.all(Radius.circular(_coverRadius)),
+                      child: CoverArt(
+                        palette: song.palette,
+                        seed: song.id,
+                        imageUrl: song.coverUrl,
+                        radius: 0,
+                      ),
                     ),
                   ),
                 ),
@@ -328,14 +365,127 @@ class _CoverPane extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 20),
         _TitleRow(song: song, large: true),
+        const SizedBox(height: 14),
+        _LyricStrip(onTap: onTapLyric),
       ],
     );
   }
 }
 
-/// 歌词页（封面左边一页）：顶部小封面和歌名，下面是歌词。点顶部或向左滑回到封面。
+const double _coverRadius = 26;
+
+/// 封面页歌名下面的「当前歌词」条：显示正在唱的一行（和翻译），点它进歌词页。
+class _LyricStrip extends StatelessWidget {
+  const _LyricStrip({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final player = PlayerScope.ticking(context);
+    final lines = player.lyrics.lines;
+    String text;
+    String? sub;
+    if (lines.isEmpty) {
+      text = player.lyricsLoading ? '歌词加载中…' : '暂无歌词';
+    } else {
+      final i = player.activeLyricIndex;
+      final line = lines[i < 0 ? 0 : i];
+      text = i < 0 ? '♪' : line.text.trim();
+      if (text.isEmpty) text = '♪';
+      final t = line.translation?.trim();
+      if (i >= 0 && t != null && t.isNotEmpty) sub = t;
+    }
+    return PlayerGlass(
+      radius: 16,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: 54,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              children: [
+                const Icon(Icons.lyrics_outlined, size: 18, color: Colors.white54),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    layoutBuilder: (current, previous) =>
+                        Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                    child: Column(
+                      key: ValueKey('$text|$sub'),
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                        ),
+                        if (sub != null)
+                          Text(
+                            sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: Colors.white60),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, size: 20, color: Colors.white38),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 歌词页、百科页顶部：小封面和歌名，右边喜欢。点它回到封面页。
+class _SmallHeader extends StatelessWidget {
+  const _SmallHeader({required this.song, required this.onTap});
+
+  final Song song;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 54,
+            child: ViewableImage(
+              url: song.coverUrl,
+              title: song.title,
+              child: ClipRSuperellipse(
+                borderRadius: const BorderRadius.all(Radius.circular(14)),
+                child: CoverArt(
+                  palette: song.palette,
+                  seed: song.id,
+                  imageUrl: song.coverUrl,
+                  radius: 0,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: _TitleRow(song: song, large: false)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 歌词页（封面右边一页）：顶部小封面和歌名，下面是歌词。点顶部或向右滑回到封面。
 class _LyricsPane extends StatelessWidget {
   const _LyricsPane({required this.song, required this.onTapHeader});
 
@@ -346,31 +496,8 @@ class _LyricsPane extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const SizedBox(height: 4),
-        GestureDetector(
-          onTap: onTapHeader,
-          behavior: HitTestBehavior.opaque,
-          child: Row(
-            children: [
-              SizedBox.square(
-                dimension: 52,
-                child: ViewableImage(
-                  url: song.coverUrl,
-                  title: song.title,
-                  child: CoverArt(
-                    palette: song.palette,
-                    seed: song.id,
-                    imageUrl: song.coverUrl,
-                    radius: 6,
-                    shadow: AppShadows.medium,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: _TitleRow(song: song, large: false)),
-            ],
-          ),
-        ),
+        const SizedBox(height: 8),
+        _SmallHeader(song: song, onTap: onTapHeader),
         const SizedBox(height: 8),
         const Expanded(
           child: ShaderMask(
@@ -385,7 +512,7 @@ class _LyricsPane extends StatelessWidget {
   }
 }
 
-/// 百科页（封面右边一页）：顶部小封面和歌名，下面是歌曲百科。点顶部或向右滑回到封面。
+/// 百科页（封面左边一页）：顶部小封面和歌名，下面是歌曲百科。点顶部或向左滑回到封面。
 class _WikiPane extends StatelessWidget {
   const _WikiPane({required this.song, required this.onTapHeader});
 
@@ -396,27 +523,8 @@ class _WikiPane extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const SizedBox(height: 4),
-        GestureDetector(
-          onTap: onTapHeader,
-          behavior: HitTestBehavior.opaque,
-          child: Row(
-            children: [
-              SizedBox.square(
-                dimension: 52,
-                child: CoverArt(
-                  palette: song.palette,
-                  seed: song.id,
-                  imageUrl: song.coverUrl,
-                  radius: 6,
-                  shadow: AppShadows.medium,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: _TitleRow(song: song, large: false)),
-            ],
-          ),
-        ),
+        const SizedBox(height: 8),
+        _SmallHeader(song: song, onTap: onTapHeader),
         Expanded(
           child: ShaderMask(
             shaderCallback: _fadeEdges,
@@ -468,7 +576,7 @@ class _TitleRow extends StatelessWidget {
                   song.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: large ? 22 : 17, fontWeight: FontWeight.w700),
+                  style: TextStyle(fontSize: large ? 24 : 17, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 2),
                 GestureDetector(
@@ -477,46 +585,54 @@ class _TitleRow extends StatelessWidget {
                     song.artist,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: large ? 16 : 14, color: Colors.white60),
+                    style: TextStyle(fontSize: large ? 15 : 13, color: Colors.white60),
                   ),
                 ),
               ],
             ),
           ),
         ),
-        // 封面页：喜欢、收藏到歌单。百科页和歌词页没有下面的播放控制，换成上一首、播放、下一首。
+        // 封面页：喜欢、收藏到歌单；歌词页、百科页只留喜欢（播放控制在底部浮条里）。
+        _GlassCircle(
+          size: large ? 44 : 40,
+          child: LikeButton(
+            songId: song.id,
+            size: large ? 44 : 40,
+            iconSize: large ? 24 : 22,
+            color: Colors.white,
+          ),
+        ),
         if (large) ...[
-          LikeButton(songId: song.id, size: 44, iconSize: 26, color: Colors.white),
-          RoundIconButton(
-            icon: Icons.playlist_add_rounded,
-            tooltip: '收藏到歌单',
-            color: Colors.white,
+          const SizedBox(width: 10),
+          _GlassCircle(
             size: 44,
-            iconSize: 24,
-            onPressed: () => showAddToPlaylistSheet(context, song),
-          ),
-        ] else ...[
-          RoundIconButton(
-            icon: Icons.skip_previous_rounded,
-            tooltip: '上一首',
-            color: Colors.white,
-            size: 40,
-            iconSize: 28,
-            onPressed: PlayerScope.read(context).previous,
-          ),
-          const PlayPauseButton(size: 44),
-          RoundIconButton(
-            icon: Icons.skip_next_rounded,
-            tooltip: '下一首',
-            color: Colors.white,
-            size: 40,
-            iconSize: 28,
-            onPressed: PlayerScope.read(context).next,
+            child: RoundIconButton(
+              icon: Icons.playlist_add_rounded,
+              tooltip: '收藏到歌单',
+              color: Colors.white,
+              size: 44,
+              iconSize: 24,
+              onPressed: () => showAddToPlaylistSheet(context, song),
+            ),
           ),
         ],
       ],
     );
   }
+}
+
+/// 圆形毛玻璃底，里面放一个图标按钮。
+class _GlassCircle extends StatelessWidget {
+  const _GlassCircle({required this.size, required this.child});
+
+  final double size;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: PlayerGlass(child: child),
+  );
 }
 
 /// 进度条下方居中的音质标签，点开选择。只列出这首歌提供的档位。
@@ -531,10 +647,7 @@ class _QualityPill extends StatelessWidget {
       if (q != null) q.label else if (player.isLoading) '加载中' else '音质',
       if (player.trial != null) '试听',
     ].join(' · ');
-    return Material(
-      color: Colors.white.withValues(alpha: 0.12),
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
+    return PlayerGlass(
       child: InkWell(
         onTap: player.qualities.isEmpty ? null : () => showQualitySheet(context),
         child: Padding(
@@ -591,7 +704,7 @@ class _Controls extends StatelessWidget {
           size: 60,
           iconSize: 40,
         ),
-        const PlayPauseButton(size: 76),
+        const PlayPauseButton(size: 78),
         RoundIconButton(
           icon: Icons.skip_next_rounded,
           onPressed: player.next,
@@ -609,6 +722,53 @@ class _Controls extends StatelessWidget {
           iconSize: 24,
         ),
       ],
+    );
+  }
+}
+
+/// 歌词页、百科页底部的毛玻璃浮条：细进度条，下面时间、上一首、播放、下一首。
+class _ControlDock extends StatelessWidget {
+  const _ControlDock();
+
+  @override
+  Widget build(BuildContext context) {
+    final player = PlayerScope.of(context);
+    return PlayerGlass(
+      radius: 26,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SeekBar(compact: true),
+            Row(
+              children: [
+                const Expanded(child: PositionText()),
+                RoundIconButton(
+                  icon: Icons.skip_previous_rounded,
+                  onPressed: player.previous,
+                  tooltip: '上一首',
+                  color: Colors.white,
+                  size: 46,
+                  iconSize: 32,
+                ),
+                const SizedBox(width: 12),
+                const PlayPauseButton(size: 52),
+                const SizedBox(width: 12),
+                RoundIconButton(
+                  icon: Icons.skip_next_rounded,
+                  onPressed: player.next,
+                  tooltip: '下一首',
+                  color: Colors.white,
+                  size: 46,
+                  iconSize: 32,
+                ),
+                const Expanded(child: PositionText(remaining: true)),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
