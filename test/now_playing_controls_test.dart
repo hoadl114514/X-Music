@@ -198,7 +198,7 @@ void main() {
     addTearDown(tester.view.reset);
     final f = await fakeServices();
     await tester.pumpWidget(NeteaseClientApp(services: f.services));
-    await f.services.player.playQueue([song('1')], title: '测试歌单');
+    await f.services.player.playQueue([song('99')], title: '测试歌单');
     await f.services.player.pause();
     await tester.pump();
 
@@ -208,7 +208,7 @@ void main() {
       }
     }
 
-    await tester.tap(find.text('歌曲1').last);
+    await tester.tap(find.text('歌曲99').last);
     await settle();
 
     // 左栏控制和右栏歌词同屏显示，且 Miuix 主题下渲染 Miuix 矢量符号。
