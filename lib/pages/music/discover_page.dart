@@ -6,6 +6,7 @@ import '../../shell/player_bar.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_dialog.dart';
 import '../../widgets/playlist_card.dart';
+import '../../widgets/scroll_hiding_header.dart';
 import '../library/track_list_view.dart';
 import 'new_songs_page.dart';
 
@@ -22,15 +23,18 @@ class DiscoverPage extends StatelessWidget {
       child: Column(
         children: [
           SizedBox(height: topBarsInset(context)),
-          TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            labelStyle: Theme.of(context).textTheme.titleMedium,
-            tabs: [for (final t in tabs) Tab(text: t)],
-          ),
-          const Expanded(
-            child: TabBarView(children: [_PlaylistSquare(), _Toplists(), NewSongsPage()]),
+          // 往下翻时分类标签栏收起，往上滑再出现。
+          Expanded(
+            child: ScrollHidingHeader(
+              header: TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                labelStyle: Theme.of(context).textTheme.titleMedium,
+                tabs: [for (final t in tabs) Tab(text: t)],
+              ),
+              child: const TabBarView(children: [_PlaylistSquare(), _Toplists(), NewSongsPage()]),
+            ),
           ),
         ],
       ),

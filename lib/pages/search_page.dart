@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/image_viewer.dart';
 import '../widgets/playlist_card.dart';
+import '../widgets/scroll_hiding_header.dart';
 import '../widgets/song_tile.dart';
 import 'library/playlist_page.dart';
 import 'music/artist_page.dart';
@@ -155,56 +156,52 @@ class _Results extends StatelessWidget {
     final k = keyword;
     return DefaultTabController(
       length: 4,
-      child: Column(
-        children: [
-          const TabBar(
-            tabs: [
-              Tab(text: '单曲'),
-              Tab(text: '歌单'),
-              Tab(text: '歌手'),
-              Tab(text: '专辑'),
-            ],
-          ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                _PagedResults<Song>(
-                  key: ValueKey('song:$k'),
-                  noun: '歌曲',
-                  fetch: (offset) async {
-                    final r = await api.searchSongs(k, limit: _pageSize, offset: offset);
-                    return (items: r.songs, total: r.total);
-                  },
-                  itemBuilder: (context, items, i) => SongTile(
-                    song: items[i],
-                    showOrigin: true,
-                    onTap: () =>
-                        PlayerScope.read(context)
-                            .playQueue(List.of(items), start: i, title: '搜索：$k'),
-                  ),
-                ),
-                _PagedResults<Playlist>(
-                  key: ValueKey('playlist:$k'),
-                  noun: '歌单',
-                  fetch: (offset) => api.searchPlaylists(k, limit: _pageSize, offset: offset),
-                  itemBuilder: (context, items, i) => PlaylistTile(playlist: items[i]),
-                ),
-                _PagedResults<Artist>(
-                  key: ValueKey('artist:$k'),
-                  noun: '歌手',
-                  fetch: (offset) => api.searchArtists(k, limit: _pageSize, offset: offset),
-                  itemBuilder: (context, items, i) => ArtistTile(artist: items[i]),
-                ),
-                _PagedResults<Album>(
-                  key: ValueKey('album:$k'),
-                  noun: '专辑',
-                  fetch: (offset) => api.searchAlbums(k, limit: _pageSize, offset: offset),
-                  itemBuilder: (context, items, i) => AlbumTile(album: items[i]),
-                ),
-              ],
+      // 往下翻结果时标签栏收起，往上滑再出现。
+      child: ScrollHidingHeader(
+        header: const TabBar(
+          tabs: [
+            Tab(text: '单曲'),
+            Tab(text: '歌单'),
+            Tab(text: '歌手'),
+            Tab(text: '专辑'),
+          ],
+        ),
+        child: TabBarView(
+          children: [
+            _PagedResults<Song>(
+              key: ValueKey('song:$k'),
+              noun: '歌曲',
+              fetch: (offset) async {
+                final r = await api.searchSongs(k, limit: _pageSize, offset: offset);
+                return (items: r.songs, total: r.total);
+              },
+              itemBuilder: (context, items, i) => SongTile(
+                song: items[i],
+                showOrigin: true,
+                onTap: () =>
+                    PlayerScope.read(context).playQueue(List.of(items), start: i, title: '搜索：$k'),
+              ),
             ),
-          ),
-        ],
+            _PagedResults<Playlist>(
+              key: ValueKey('playlist:$k'),
+              noun: '歌单',
+              fetch: (offset) => api.searchPlaylists(k, limit: _pageSize, offset: offset),
+              itemBuilder: (context, items, i) => PlaylistTile(playlist: items[i]),
+            ),
+            _PagedResults<Artist>(
+              key: ValueKey('artist:$k'),
+              noun: '歌手',
+              fetch: (offset) => api.searchArtists(k, limit: _pageSize, offset: offset),
+              itemBuilder: (context, items, i) => ArtistTile(artist: items[i]),
+            ),
+            _PagedResults<Album>(
+              key: ValueKey('album:$k'),
+              noun: '专辑',
+              fetch: (offset) => api.searchAlbums(k, limit: _pageSize, offset: offset),
+              itemBuilder: (context, items, i) => AlbumTile(album: items[i]),
+            ),
+          ],
+        ),
       ),
     );
   }

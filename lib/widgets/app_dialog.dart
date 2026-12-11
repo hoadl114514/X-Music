@@ -162,11 +162,7 @@ class GlassDialog extends StatelessWidget {
       elevation: 0,
       shadowColor: Colors.transparent,
       shape: shape,
-      child: Glass(
-        shape: shape,
-        material: GlassMaterial.popup(context),
-        child: child,
-      ),
+      child: Glass(shape: shape, material: GlassMaterial.popup(context), child: child),
     );
   }
 }
