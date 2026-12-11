@@ -37,9 +37,34 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- 由应用内 MethodChannel 统一解析外部链接，避免 Flutter 默认路由直接把 URL 当路由名推入。 -->
+            <meta-data
+              android:name="flutter_deeplinking_enabled"
+              android:value="false"
+              />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- 支持在应用中打开网易云音乐网页链接、短链及一起听链接。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="http"/>
+                <data android:scheme="https"/>
+                <data android:host="music.163.com"/>
+                <data android:host="y.music.163.com"/>
+                <data android:host="st.music.163.com"/>
+                <data android:host="163cn.tv"/>
+                <data android:host="163cn.link"/>
+            </intent-filter>
+            <!-- 网易云客户端自定义协议（orpheus://song/... 等）。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="orpheus"/>
             </intent-filter>
         </activity>
         <service android:name="com.ryanheise.audioservice.AudioService"

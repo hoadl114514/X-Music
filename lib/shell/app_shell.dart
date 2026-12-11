@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app.dart';
+import '../app/deep_link.dart';
 import '../pages/home_page.dart';
 import '../pages/library/library_page.dart';
 import '../pages/music/discover_page.dart';
@@ -66,9 +67,13 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    // 启动后查一次新版本，有就弹窗。
+    // 启动后查一次新版本，有就弹窗；同时接入系统传入的外部链接（冷启动与热启动）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) AppScope.of(context).updates?.checkOnLaunch(context);
+      if (!mounted) return;
+      AppScope.of(context).updates?.checkOnLaunch(context);
+      AppLinksBridge.attach((link) {
+        if (mounted) unawaited(openAppLink(context, link));
+      });
     });
   }
 
@@ -81,6 +86,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    AppLinksBridge.detach();
     _notices?.cancel();
     _collapse.dispose();
     super.dispose();
