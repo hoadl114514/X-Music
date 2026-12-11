@@ -165,7 +165,6 @@ class GlassDialog extends StatelessWidget {
       child: Glass(
         shape: shape,
         material: GlassMaterial.popup(context),
-        stroke: GlassStroke.small(context),
         child: child,
       ),
     );
@@ -300,7 +299,6 @@ class GlassSheet extends StatelessWidget {
     return Glass(
       shape: shape,
       material: GlassMaterial.popup(context),
-      stroke: GlassStroke.small(context),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -485,7 +483,6 @@ class _GlassMenuRoute<T> extends PopupRoute<T> {
     Widget menu(BuildContext context, double o) => Glass(
       shape: shape,
       material: GlassMaterial.popup(context),
-      stroke: GlassStroke.small(context),
       opacity: o,
       shadows: [
         BoxShadow(
