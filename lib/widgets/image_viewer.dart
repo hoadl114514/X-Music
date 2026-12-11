@@ -9,6 +9,7 @@ import '../api/netease_api.dart';
 import '../app/app.dart';
 import 'app_dialog.dart';
 import 'retry_image.dart';
+import 'miuix_symbols.dart';
 
 const _channel = MethodChannel('netease_client/share');
 
@@ -104,12 +105,12 @@ class _ImageViewerPageState extends State<ImageViewerPage> with SingleTickerProv
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.download_rounded),
+              leading: const AppIcon(Icons.download_rounded),
               title: const Text('保存图片'),
               onTap: () => Navigator.of(context).pop('save'),
             ),
             ListTile(
-              leading: const Icon(Icons.link_rounded),
+              leading: const AppIcon(Icons.link_rounded),
               title: const Text('复制图片链接'),
               onTap: () => Navigator.of(context).pop('copy'),
             ),
@@ -155,14 +156,14 @@ class _ImageViewerPageState extends State<ImageViewerPage> with SingleTickerProv
                   IconButton(
                     tooltip: '关闭',
                     color: Colors.white,
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const AppIcon(Icons.close_rounded),
                     onPressed: () => Navigator.of(context).maybePop(),
                   ),
                   const Spacer(),
                   IconButton(
                     tooltip: '保存图片',
                     color: Colors.white,
-                    icon: const Icon(Icons.download_rounded),
+                    icon: const AppIcon(Icons.download_rounded),
                     onPressed: () => saveImage(_original, title: widget.title),
                   ),
                 ],
@@ -181,7 +182,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> with SingleTickerProv
       fit: BoxFit.contain,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) =>
-          const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 48),
+          const AppIcon(Icons.broken_image_outlined, color: Colors.white54, size: 48),
     );
     return Image(
       image: retryImage(_original),
@@ -206,7 +207,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> with SingleTickerProv
         );
       },
       errorBuilder: (_, _, _) => widget.url == _original
-          ? const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 48)
+          ? const AppIcon(Icons.broken_image_outlined, color: Colors.white54, size: 48)
           : preview,
     );
   }

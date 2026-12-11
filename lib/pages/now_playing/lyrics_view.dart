@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import '../../app/app.dart';
 import '../../data/models.dart';
 import '../../state/player_controller.dart';
+import '../../theme/miuix_theme.dart';
 import 'karaoke_text.dart';
 import 'lyrics_copy.dart';
 
@@ -150,11 +151,15 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
     final focus = lyricFocusIndex(lyrics, active, player.lyricPosition);
     _follow(focus);
 
+    final m = context.miuix;
+    final scheme = Theme.of(context).colorScheme;
+    final dotColor = m != null ? scheme.primary : Colors.white;
+
     if (lines.isEmpty) {
       return Center(
         child: Text(
           player.lyricsLoading ? '歌词加载中…' : '暂无歌词，请欣赏音乐 ~',
-          style: TextStyle(fontSize: widget.fontSize * 0.7, color: Colors.white70),
+          style: TextStyle(fontSize: widget.fontSize * 0.7, color: m?.summary ?? Colors.white70),
         ),
       );
     }
@@ -168,6 +173,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
       clock: _clock,
       size: widget.fontSize,
       right: x.after + 1 < lines.length && lines[x.after + 1].duet,
+      color: dotColor,
     );
     final browsing = DateTime.now().difference(_userScrolledAt) < _followPause;
     final depth = widget.depth && !browsing && active >= 0;
@@ -312,18 +318,24 @@ class _LyricLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = context.miuix;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final sung = m != null ? scheme.primary : _sung;
+    final dim = m != null ? scheme.onSurface.withValues(alpha: dark ? 0.36 : 0.34) : _dim;
+    final subActive = m != null ? scheme.onSurface.withValues(alpha: 0.78) : _sung.withValues(alpha: 0.8);
     // 距离淡出直接乘进文字颜色，不建离屏层；用补间让切行时平滑过渡。
     return TweenAnimationBuilder<double>(
       tween: Tween(end: fade),
       duration: const Duration(milliseconds: 450),
-      builder: (context, f, _) => _build(f),
+      builder: (context, f, _) => _build(f, sung: sung, dim: dim, subActive: subActive),
     );
   }
 
-  Widget _build(double f) {
-    final dimmed = _dim.withValues(alpha: _dim.a * f);
+  Widget _build(double f, {required Color sung, required Color dim, required Color subActive}) {
+    final dimmed = dim.withValues(alpha: dim.a * f);
     final active = state == _LineState.active;
-    final sub = active ? _sung.withValues(alpha: 0.8) : dimmed;
+    final sub = active ? subActive : dimmed;
     final align = line.duet ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     final textAlign = line.duet ? TextAlign.right : TextAlign.left;
 
@@ -360,7 +372,7 @@ class _LyricLine extends StatelessWidget {
           Column(
             crossAxisAlignment: align,
             children: [
-              _text(line, fontSize, dimmed),
+              _text(line, fontSize, dimmed, sung: sung, dim: dim),
               ...extras(line, 1),
               // 背景人声：字号小一些，唱到时同样逐字填色。唱到时展开浮现，其余时候收起。
               if (bg != null)
@@ -376,7 +388,7 @@ class _LyricLine extends StatelessWidget {
                     crossAxisAlignment: align,
                     children: [
                       SizedBox(height: fontSize * 0.25),
-                      _text(bg, fontSize * 0.62, dimmed),
+                      _text(bg, fontSize * 0.62, dimmed, sung: sung, dim: dim),
                       ...extras(bg, 0.8),
                     ],
                   ),
@@ -392,17 +404,17 @@ class _LyricLine extends StatelessWidget {
   bool _showBackground(LyricLine bg) => state == _LineState.active && position >= bg.start;
 
   /// 一行歌词正文。所有状态用同一次排版，当前行逐字填色。
-  Widget _text(LyricLine l, double size, Color dimmed) {
+  Widget _text(LyricLine l, double size, Color dimmed, {required Color sung, required Color dim}) {
     final active = state == _LineState.active;
     return KaraokeText(
       words: _masked(l.words, mask),
       style: TextStyle(fontSize: size, fontWeight: FontWeight.w800, height: 1.25),
-      color: active ? _sung : dimmed,
+      color: active ? sung : dimmed,
       karaoke: active && wordSynced,
       position: position,
       clock: clock,
-      dimColor: _dim,
-      litColor: _sung,
+      dimColor: dim,
+      litColor: sung,
       textAlign: line.duet ? TextAlign.right : TextAlign.left,
     );
   }
@@ -484,6 +496,7 @@ class _InterludeDots extends StatelessWidget {
     required this.clock,
     required this.size,
     required this.right,
+    this.color = Colors.white,
   });
 
   final LyricInterlude interlude;
@@ -493,6 +506,7 @@ class _InterludeDots extends StatelessWidget {
 
   /// 下一句是对唱（靠右）时，点也靠右。
   final bool right;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -513,6 +527,7 @@ class _InterludeDots extends StatelessWidget {
             end: interlude.end,
             radius: size * 0.2,
             right: right,
+            color: color,
           ),
         ),
       ),
@@ -529,6 +544,7 @@ class InterludeDotsPainter extends CustomPainter {
     required this.end,
     required this.radius,
     required this.right,
+    this.color = Colors.white,
   }) : super(repaint: clock);
 
   final ValueListenable<Duration> clock;
@@ -536,6 +552,7 @@ class InterludeDotsPainter extends CustomPainter {
   final Duration end;
   final double radius;
   final bool right;
+  final Color color;
 
   static const count = 3;
 
@@ -571,12 +588,16 @@ class InterludeDotsPainter extends CustomPainter {
       canvas.drawCircle(
         Offset(x0 + gap * k, cy + dy),
         r,
-        Paint()..color = Colors.white.withValues(alpha: 0.85 * a),
+        Paint()..color = color.withValues(alpha: 0.85 * a),
       );
     }
   }
 
   @override
   bool shouldRepaint(InterludeDotsPainter old) =>
-      old.start != start || old.end != end || old.radius != radius || old.right != right;
+      old.start != start ||
+      old.end != end ||
+      old.radius != radius ||
+      old.right != right ||
+      old.color != color;
 }

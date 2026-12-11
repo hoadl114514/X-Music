@@ -3,7 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/netease_api.dart';
+import '../theme/miuix_theme.dart';
+import 'miuix_widgets.dart';
 import 'retry_image.dart';
+import 'miuix_symbols.dart';
 
 /// 封面。有 [imageUrl] 时加载网络图片，加载中或失败时显示用 [palette] 画的占位图；
 /// 同一个 [seed] 总是画出同一张占位图。
@@ -105,7 +108,7 @@ class _CoverArtState extends State<CoverArt> {
           ? null
           : LayoutBuilder(
               builder: (context, c) => Center(
-                child: Icon(
+                child: AppIcon(
                   widget.icon,
                   size: c.maxWidth * 0.36,
                   color: Colors.white.withValues(alpha: 0.85),
@@ -115,6 +118,64 @@ class _CoverArtState extends State<CoverArt> {
     );
     final url = _url;
     final sized = _sized;
+    final body = url == null
+        ? placeholder
+        : LayoutBuilder(
+            builder: (context, c) {
+              // 按实际显示尺寸向服务端要图，省流量也省解码内存。
+              final width = c.maxWidth.isFinite ? c.maxWidth : 300.0;
+              final px = (width * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(
+                64,
+                1024,
+              );
+              final bucket = [
+                128,
+                256,
+                512,
+                1024,
+              ].firstWhere((b) => b >= px, orElse: () => 1024);
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  placeholder,
+                  Image(
+                    // 原图可能很大，解码时按显示尺寸缩小。
+                    image: retryImage(
+                      sized ? sizedImage(url, bucket) : url,
+                      cacheWidth: sized ? null : px,
+                    ),
+                    key: ValueKey('$url|$sized'),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, _, _) {
+                      _onError(url, sized);
+                      return const SizedBox.shrink();
+                    },
+                    frameBuilder: (_, child, frame, sync) => sync
+                        ? child
+                        : AnimatedOpacity(
+                            opacity: frame == null ? 0 : 1,
+                            duration: const Duration(milliseconds: 250),
+                            child: child,
+                          ),
+                  ),
+                ],
+              );
+            },
+          );
+    if (context.miuix != null) {
+      final shape = miuixSquircle(widget.radius);
+      return AspectRatio(
+        aspectRatio: 1,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(shape: shape, shadows: widget.shadow),
+          child: ClipPath(
+            clipper: ShapeBorderClipper(shape: shape),
+            child: body,
+          ),
+        ),
+      );
+    }
     return AspectRatio(
       aspectRatio: 1,
       child: DecoratedBox(
@@ -124,51 +185,7 @@ class _CoverArtState extends State<CoverArt> {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(widget.radius),
-          child: url == null
-              ? placeholder
-              : LayoutBuilder(
-                  builder: (context, c) {
-                    // 按实际显示尺寸向服务端要图，省流量也省解码内存。
-                    final width = c.maxWidth.isFinite ? c.maxWidth : 300.0;
-                    final px = (width * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(
-                      64,
-                      1024,
-                    );
-                    final bucket = [
-                      128,
-                      256,
-                      512,
-                      1024,
-                    ].firstWhere((b) => b >= px, orElse: () => 1024);
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        placeholder,
-                        Image(
-                          // 原图可能很大，解码时按显示尺寸缩小。
-                          image: retryImage(
-                            sized ? sizedImage(url, bucket) : url,
-                            cacheWidth: sized ? null : px,
-                          ),
-                          key: ValueKey('$url|$sized'),
-                          fit: BoxFit.cover,
-                          gaplessPlayback: true,
-                          errorBuilder: (_, _, _) {
-                            _onError(url, sized);
-                            return const SizedBox.shrink();
-                          },
-                          frameBuilder: (_, child, frame, sync) => sync
-                              ? child
-                              : AnimatedOpacity(
-                                  opacity: frame == null ? 0 : 1,
-                                  duration: const Duration(milliseconds: 250),
-                                  child: child,
-                                ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
+          child: body,
         ),
       ),
     );

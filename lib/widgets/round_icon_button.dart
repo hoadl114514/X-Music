@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'miuix_symbols.dart';
 
 /// 圆形图标按钮。[filled] 为 true 时带底色（播放键、窗口按钮之类）。
 class RoundIconButton extends StatelessWidget {
@@ -36,7 +37,7 @@ class RoundIconButton extends StatelessWidget {
         child: InkWell(
           onTap: onPressed,
           hoverColor: Colors.white.withValues(alpha: 0.08),
-          child: Icon(
+          child: AppIcon(
             icon,
             size: iconSize ?? size * 0.5,
             color: color ?? (filled ? context.colors.textPrimary : context.colors.textSecondary),

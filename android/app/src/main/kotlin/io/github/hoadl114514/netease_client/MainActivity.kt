@@ -22,11 +22,31 @@ import java.io.File
 // 继承 AudioServiceActivity，让界面和后台播放服务共用同一个 FlutterEngine。
 class MainActivity : AudioServiceActivity() {
     private var recognition: AudioRecognitionChannel? = null
+    private var linksChannel: MethodChannel? = null
+    private var pendingLink: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingLink = extractLink(intent)
         requestNotificationPermission()
         preferHighRefreshRate()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = extractLink(intent) ?: return
+        val ch = linksChannel
+        if (ch != null) {
+            ch.invokeMethod("onLink", link)
+        } else {
+            pendingLink = link
+        }
+    }
+
+    private fun extractLink(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        return intent.dataString?.takeIf { it.isNotBlank() }
     }
 
     override fun onResume() {
@@ -69,6 +89,18 @@ class MainActivity : AudioServiceActivity() {
         }
         AudioOutputChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         recognition = AudioRecognitionChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        linksChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LINKS_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "initialLink" -> {
+                        val link = pendingLink
+                        pendingLink = null
+                        result.success(link)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "shareText" -> {
@@ -249,5 +281,6 @@ class MainActivity : AudioServiceActivity() {
     private companion object {
         const val CHANNEL = "netease_client/system_media"
         const val SHARE_CHANNEL = "netease_client/share"
+        const val LINKS_CHANNEL = "netease_client/links"
     }
 }

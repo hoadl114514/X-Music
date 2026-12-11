@@ -11,6 +11,7 @@ import '../../widgets/share.dart';
 import '../login_page.dart';
 import '../music/nav.dart';
 import '../now_playing/song_menu.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 歌曲列表每行右侧「⋮」的菜单：下一首播放、喜欢、收藏到歌单、评论、分享、歌手、专辑。
 /// [onRemove] 不为 null 时多一项「从歌单中删除」。
@@ -48,7 +49,7 @@ class _SongActions extends StatelessWidget {
       Color? color,
       Widget? leading,
     }) => ListTile(
-      leading: leading ?? Icon(icon, color: color ?? context.colors.textPrimary),
+      leading: leading ?? AppIcon(icon, color: color ?? context.colors.textPrimary),
       title: Text(
         title,
         maxLines: 1,

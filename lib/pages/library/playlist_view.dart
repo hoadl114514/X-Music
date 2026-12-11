@@ -13,6 +13,7 @@ import '../../widgets/share.dart';
 import '../music/nav.dart';
 import '../social/social_widgets.dart';
 import 'track_list_view.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 歌单内容：头部信息 + 播放全部 + 歌曲列表。歌单页和「我喜欢」共用。
 /// 别人的歌单在头部多一个「收藏」按钮。
@@ -153,7 +154,7 @@ class _SubscribeButtonState extends State<_SubscribeButton> {
     final subscribed = account.isSubscribed(p.id);
     return OutlinedButton.icon(
       onPressed: _busy ? null : () => _toggle(account, subscribed),
-      icon: Icon(subscribed ? Icons.check_rounded : Icons.add_rounded, size: 18),
+      icon: AppIcon(subscribed ? Icons.check_rounded : Icons.add_rounded, size: 18),
       label: Text(subscribed ? '已收藏' : '收藏'),
       style: OutlinedButton.styleFrom(
         foregroundColor: Colors.white,
@@ -294,7 +295,7 @@ class _InviteRow extends StatelessWidget {
                     Navigator.of(context).pop();
                     _invite();
                   },
-                  icon: const Icon(Icons.person_add_alt_1_rounded),
+                  icon: const AppIcon(Icons.person_add_alt_1_rounded),
                   label: const Text('邀请好友'),
                 ),
               ),
@@ -368,7 +369,7 @@ class _InviteRow extends StatelessWidget {
                   Positioned(
                     left: _step * members.length,
                     child: circle(
-                      Icon(Icons.manage_accounts_rounded, size: 16, color: scheme.onSurfaceVariant),
+                      AppIcon(Icons.manage_accounts_rounded, size: 16, color: scheme.onSurfaceVariant),
                       color: scheme.surfaceContainerHighest,
                     ),
                   ),

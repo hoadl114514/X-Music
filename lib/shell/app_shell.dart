@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app.dart';
+import '../app/deep_link.dart';
 import '../pages/home_page.dart';
 import '../pages/library/library_page.dart';
 import '../pages/music/discover_page.dart';
@@ -35,6 +36,7 @@ class _AppShellState extends State<AppShell> {
 
   /// 当前所在的底部标签。
   int _tab = 0;
+  final _searchKey = GlobalKey<SearchPageState>();
   StreamSubscription<String>? _notices;
 
   /// Miuix 顶栏的收起程度（0–1），跟着当前页面的滚动距离走。
@@ -65,9 +67,13 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    // 启动后查一次新版本，有就弹窗。
+    // 启动后查一次新版本，有就弹窗；同时接入系统传入的外部链接（冷启动与热启动）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) AppScope.of(context).updates?.checkOnLaunch(context);
+      if (!mounted) return;
+      AppScope.of(context).updates?.checkOnLaunch(context);
+      AppLinksBridge.attach((link) {
+        if (mounted) unawaited(openAppLink(context, link));
+      });
     });
   }
 
@@ -80,6 +86,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    AppLinksBridge.detach();
     _notices?.cancel();
     _collapse.dispose();
     super.dispose();
@@ -89,7 +96,7 @@ class _AppShellState extends State<AppShell> {
     Destination.forYou => HomePage(onNavigate: _go),
     Destination.library => const LibraryPage(),
     Destination.discover => const DiscoverPage(),
-    Destination.search => const SearchPage(embedded: true),
+    Destination.search => SearchPage(key: _searchKey, embedded: true),
   };
 
   void _go(Destination d) => setState(() {
@@ -163,11 +170,15 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    // 不在首页标签时，返回手势先回首页，再按一次才退出。
+    // 搜索结果 / 联想页按返回先退回原始待搜索页；其他非首页标签按返回先回首页，再按一次才退出。
     return PopScope(
       canPop: _current == Destination.forYou,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _go(Destination.forYou);
+        if (didPop) return;
+        if (_current == Destination.search && (_searchKey.currentState?.handleBack() ?? false)) {
+          return;
+        }
+        _go(Destination.forYou);
       },
       child: Scaffold(
         body: SafeArea(

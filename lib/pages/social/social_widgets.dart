@@ -9,6 +9,7 @@ import '../../widgets/cover_art.dart';
 import '../login_page.dart';
 import '../music/nav.dart';
 import '../../widgets/app_dialog.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 圆形用户头像，没有图时按 id 生成渐变底色。
 class SocialAvatar extends StatelessWidget {
@@ -151,7 +152,7 @@ class _FollowButtonState extends State<FollowButton> {
     if (widget.translucent) {
       return TextButton.icon(
         onPressed: onPressed,
-        icon: _followed ? null : const Icon(Icons.add_rounded, size: 18),
+        icon: _followed ? null : const AppIcon(Icons.add_rounded, size: 18),
         label: Text(_followed ? '已关注' : '关注'),
         style: TextButton.styleFrom(
           foregroundColor: Colors.white,
@@ -176,7 +177,7 @@ class _FollowButtonState extends State<FollowButton> {
     }
     return FilledButton.icon(
       onPressed: onPressed,
-      icon: const Icon(Icons.add_rounded, size: 18),
+      icon: const AppIcon(Icons.add_rounded, size: 18),
       label: const Text('关注'),
       style: FilledButton.styleFrom(
         backgroundColor: context.colors.accent,
@@ -209,7 +210,7 @@ class SocialUserTile extends StatelessWidget {
           Flexible(child: Text(u.nickname, maxLines: 1, overflow: TextOverflow.ellipsis)),
           if (u.musician) ...[
             const SizedBox(width: 4),
-            Icon(Icons.verified_rounded, size: 14, color: context.colors.accent),
+            AppIcon(Icons.verified_rounded, size: 14, color: context.colors.accent),
           ],
         ],
       ),

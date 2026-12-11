@@ -9,6 +9,7 @@ import '../../widgets/cover_art.dart';
 import '../../widgets/image_viewer.dart';
 import '../library/track_list_view.dart';
 import 'nav.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 歌手的全部歌曲（用户主页的标签），可按热度或发行时间排序。
 class ArtistAllSongs extends StatefulWidget {
@@ -42,7 +43,7 @@ class _ArtistAllSongsState extends State<ArtistAllSongs> with AutomaticKeepAlive
           children: [
             FilledButton.icon(
               onPressed: playAll,
-              icon: const Icon(Icons.play_arrow_rounded),
+              icon: const AppIcon(Icons.play_arrow_rounded),
               label: const Text('播放全部'),
               style: FilledButton.styleFrom(
                 backgroundColor: context.colors.accent,
@@ -296,7 +297,7 @@ class _ArtistIntroState extends State<ArtistIntro> {
                       _expanded ? '收起' : '展开',
                       style: TextStyle(fontSize: 12, color: context.colors.textMuted),
                     ),
-                    Icon(
+                    AppIcon(
                       _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
                       size: 18,
                       color: context.colors.textMuted,

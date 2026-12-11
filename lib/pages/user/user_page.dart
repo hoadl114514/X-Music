@@ -19,6 +19,7 @@ import '../music/ranking_page.dart';
 import '../social/follow_list_page.dart';
 import '../social/social_widgets.dart';
 import '../../shell/player_bar.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 用户主页。网易云的歌手和用户是两套 id：歌手入驻后绑定一个账号（`artist.accountId`），
 /// 账号资料里也记着绑定的歌手（`profile.artistId`）。这里两边合在一起显示：
@@ -354,7 +355,7 @@ class _Header extends StatelessWidget {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      Icon(Icons.verified_rounded, size: 14, color: context.colors.accent),
+                      AppIcon(Icons.verified_rounded, size: 14, color: context.colors.accent),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
@@ -441,7 +442,7 @@ class _SectionTitle extends StatelessWidget {
               style: TextButton.styleFrom(foregroundColor: context.colors.textSecondary),
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
-                children: [Text('查看全部'), Icon(Icons.chevron_right_rounded, size: 18)],
+                children: [Text('查看全部'), AppIcon(Icons.chevron_right_rounded, size: 18)],
               ),
             ),
         ],
@@ -481,7 +482,7 @@ class _TasteTile extends StatelessWidget {
       ),
       title: Text(title),
       subtitle: Text(subtitle, style: TextStyle(color: context.colors.textSecondary)),
-      trailing: onTap == null ? null : const Icon(Icons.chevron_right_rounded),
+      trailing: onTap == null ? null : const AppIcon(Icons.chevron_right_rounded),
       onTap: onTap,
     );
   }

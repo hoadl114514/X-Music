@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/miuix_glass.dart';
+import '../widgets/miuix_symbols.dart';
 
 /// 顶栏：左边当前页面的大标题，右边「⋮」菜单（听歌识曲、一起听、设置、账户）。搜索放在底栏的「搜索」标签里。
 class TopBar extends StatelessWidget {
@@ -192,7 +193,7 @@ class _MoreMenu extends StatelessWidget {
           child: SizedBox(
             width: 44,
             height: 44,
-            child: Icon(Icons.more_vert_rounded, color: scheme.onSurface, size: 26),
+            child: AppIcon(Icons.more_vert_rounded, color: scheme.onSurface, size: 26),
           ),
         ),
       );
@@ -225,7 +226,7 @@ class _MoreMenu extends StatelessWidget {
                 shape: BoxShape.circle,
                 border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
               ),
-        child: Icon(Icons.more_vert_rounded, color: scheme.onSurface, size: miuix ? 26 : 24),
+        child: AppIcon(Icons.more_vert_rounded, color: scheme.onSurface, size: miuix ? 26 : 24),
       ),
     );
   }

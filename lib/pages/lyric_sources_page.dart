@@ -6,6 +6,7 @@ import '../app/app.dart';
 import '../data/models.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/miuix_symbols.dart';
 
 /// 歌词来源：拖动调整自动获取的先后顺序，开关决定是否参与自动获取。
 class LyricSourcesPage extends StatelessWidget {
@@ -92,7 +93,7 @@ class LyricSourcesPage extends StatelessWidget {
                         index: i,
                         child: const Padding(
                           padding: EdgeInsets.all(8),
-                          child: Icon(Icons.drag_handle_rounded, semanticLabel: '拖动排序'),
+                          child: AppIcon(Icons.drag_handle_rounded, semanticLabel: '拖动排序'),
                         ),
                       ),
                     ],

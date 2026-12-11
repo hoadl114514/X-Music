@@ -20,6 +20,7 @@ import 'export_page.dart';
 import 'login_page.dart';
 import 'lyric_sources_page.dart';
 import 'music/nav.dart';
+import '../widgets/miuix_symbols.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -37,7 +38,7 @@ class SettingsPage extends StatelessWidget {
             children: [
               if (account.profile case final p?)
                 ListTile(
-                  leading: const Icon(Icons.person_rounded),
+                  leading: const AppIcon(Icons.person_rounded),
                   title: Text(p.nickname),
                   subtitle: Text('UID ${p.userId}${p.vipType > 0 ? ' · 会员' : ''}'),
                   trailing: TextButton(
@@ -47,21 +48,21 @@ class SettingsPage extends StatelessWidget {
                 ),
               if (account.isLoggedIn) ...[
                 ListTile(
-                  leading: const Icon(Icons.playlist_play_rounded),
+                  leading: const AppIcon(Icons.playlist_play_rounded),
                   title: const Text('导出歌曲列表'),
                   subtitle: const Text('把喜欢的音乐、歌单、听歌记录存成 txt，方便导入其他平台'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                  trailing: const AppIcon(Icons.chevron_right_rounded),
                   onTap: () => ExportPage.open(context),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.cookie_outlined),
+                  leading: const AppIcon(Icons.cookie_outlined),
                   title: const Text('导出 Cookie'),
                   subtitle: const Text('复制当前登录的 Cookie，请勿泄露给他人'),
                   onTap: () => exportCookie(context),
                 ),
               ] else
                 ListTile(
-                  leading: const Icon(Icons.login_rounded),
+                  leading: const AppIcon(Icons.login_rounded),
                   title: const Text('登录账号'),
                   subtitle: const Text('扫码或 Cookie；未登录时只能播放免费歌曲'),
                   onTap: () => LoginPage.open(context),
@@ -72,10 +73,10 @@ class SettingsPage extends StatelessWidget {
             title: '外观',
             children: [
               ListTile(
-                leading: const Icon(Icons.palette_outlined),
+                leading: const AppIcon(Icons.palette_outlined),
                 title: const Text('主题设置'),
                 subtitle: Text('${settings.uiStyle.label} · ${settings.themeMode.label}'),
-                trailing: const Icon(Icons.chevron_right_rounded),
+                trailing: const AppIcon(Icons.chevron_right_rounded),
                 onTap: () => ThemeSettingsPage.open(context),
               ),
             ],
@@ -84,7 +85,7 @@ class SettingsPage extends StatelessWidget {
             title: '播放',
             children: [
               ListTile(
-                leading: const Icon(Icons.high_quality_rounded),
+                leading: const AppIcon(Icons.high_quality_rounded),
                 title: const Text('默认音质'),
                 subtitle: const Text('歌曲没有这一档时，自动选它有的最高档'),
                 trailing: AppDropdown<AudioQuality>(
@@ -99,7 +100,7 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.signal_cellular_alt_rounded),
+                leading: const AppIcon(Icons.signal_cellular_alt_rounded),
                 title: const Text('移动网络播放音质'),
                 subtitle: const Text('用流量时请求这一档，省流量'),
                 trailing: AppDropdown<AudioQuality?>(
@@ -120,26 +121,26 @@ class SettingsPage extends StatelessWidget {
             title: '歌词',
             children: [
               ListTile(
-                leading: const Icon(Icons.lyrics_outlined),
+                leading: const AppIcon(Icons.lyrics_outlined),
                 title: const Text('歌词来源'),
                 subtitle: Text('按顺序获取：${LyricSourcesPage.summary(settings.lyricSources)}'),
-                trailing: const Icon(Icons.chevron_right_rounded),
+                trailing: const AppIcon(Icons.chevron_right_rounded),
                 onTap: () => LyricSourcesPage.open(context),
               ),
               SwitchListTile(
-                secondary: const Icon(Icons.translate_rounded),
+                secondary: const AppIcon(Icons.translate_rounded),
                 title: const Text('显示翻译'),
                 value: settings.showTranslation,
                 onChanged: (v) => settings.showTranslation = v,
               ),
               SwitchListTile(
-                secondary: const Icon(Icons.abc_rounded),
+                secondary: const AppIcon(Icons.abc_rounded),
                 title: const Text('显示罗马音'),
                 value: settings.showRomaji,
                 onChanged: (v) => settings.showRomaji = v,
               ),
               ListTile(
-                leading: const Icon(Icons.visibility_off_outlined),
+                leading: const AppIcon(Icons.visibility_off_outlined),
                 title: const Text('屏蔽不雅用语'),
                 subtitle: const Text('只对标了不雅用语的歌词生效（AMLL 歌词）'),
                 trailing: AppDropdown<ObsceneMask>(
@@ -154,7 +155,7 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
               SwitchListTile(
-                secondary: const Icon(Icons.history_rounded),
+                secondary: const AppIcon(Icons.history_rounded),
                 title: const Text('同步最近播放到网易云'),
                 subtitle: const Text('登录后，听过的歌会出现在官方客户端的「最近播放」和听歌排行里'),
                 value: settings.syncRecentPlays,
@@ -168,15 +169,15 @@ class SettingsPage extends StatelessWidget {
             title: '关于',
             children: [
               ListTile(
-                leading: const Icon(Icons.info_outline_rounded),
+                leading: const AppIcon(Icons.info_outline_rounded),
                 title: const Text(AppInfo.name),
                 subtitle: const Text('版本 ${AppInfo.version} · 第三方客户端，与网易云音乐官方无关'),
-                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+                trailing: const AppIcon(Icons.open_in_new_rounded, size: 18),
                 onTap: () => openUrl(AppInfo.repoUrl),
               ),
               if (AppScope.of(context).updates case final updates?)
                 ListTile(
-                  leading: const Icon(Icons.system_update_rounded),
+                  leading: const AppIcon(Icons.system_update_rounded),
                   title: const Text('检查更新'),
                   onTap: () => updates.checkManually(context, AppScope.toast),
                 ),
@@ -224,7 +225,7 @@ class ThemeSettingsPage extends StatelessWidget {
           title: '界面',
           children: [
             ListTile(
-              leading: const Icon(Icons.style_outlined),
+              leading: const AppIcon(Icons.style_outlined),
               title: const Text('界面风格'),
               subtitle: Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -239,7 +240,7 @@ class ThemeSettingsPage extends StatelessWidget {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.dark_mode_outlined),
+              leading: const AppIcon(Icons.dark_mode_outlined),
               title: const Text('深浅色'),
               subtitle: Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -264,7 +265,7 @@ class ThemeSettingsPage extends StatelessWidget {
               children: [
                 ListTile(
                   enabled: !miuixDynamic,
-                  leading: const Icon(Icons.color_lens_outlined),
+                  leading: const AppIcon(Icons.color_lens_outlined),
                   title: const Text('强调色'),
                   subtitle: swatches([
                     for (final (name, color) in MiuixTheme.accents)
@@ -279,21 +280,21 @@ class ThemeSettingsPage extends StatelessWidget {
                   ]),
                 ),
                 SwitchListTile(
-                  secondary: const Icon(Icons.wallpaper_rounded),
+                  secondary: const AppIcon(Icons.wallpaper_rounded),
                   title: const Text('强调色跟随壁纸'),
                   subtitle: Text(supported ? '用系统壁纸的主色代替上面选的颜色' : '需要 Android 12 及以上'),
                   value: miuixDynamic,
                   onChanged: supported ? (v) => settings.miuixDynamicColor = v : null,
                 ),
                 SwitchListTile(
-                  secondary: const Icon(Icons.blur_on_rounded),
+                  secondary: const AppIcon(Icons.blur_on_rounded),
                   title: const Text('底栏毛玻璃'),
                   subtitle: const Text('底栏半透明，模糊后面的内容；关掉是不透明底色'),
                   value: settings.miuixBlurNav,
                   onChanged: (v) => settings.miuixBlurNav = v,
                 ),
                 SwitchListTile(
-                  secondary: const Icon(Icons.swipe_right_alt_rounded),
+                  secondary: const AppIcon(Icons.swipe_right_alt_rounded),
                   title: const Text('侧滑翻页'),
                   subtitle: const Text('新页面从右侧推入，可从左边缘滑回；关掉用淡入转场'),
                   value: settings.miuixSlideTransition,
@@ -306,7 +307,7 @@ class ThemeSettingsPage extends StatelessWidget {
               title: 'Material 3${current(UiStyle.md3)}',
               children: [
                 SwitchListTile(
-                  secondary: const Icon(Icons.wallpaper_rounded),
+                  secondary: const AppIcon(Icons.wallpaper_rounded),
                   title: const Text('动态取色'),
                   subtitle: Text(supported ? '跟随系统壁纸的颜色' : '需要 Android 12 及以上'),
                   value: md3Dynamic,
@@ -314,7 +315,7 @@ class ThemeSettingsPage extends StatelessWidget {
                 ),
                 ListTile(
                   enabled: !md3Dynamic,
-                  leading: const Icon(Icons.palette_outlined),
+                  leading: const AppIcon(Icons.palette_outlined),
                   title: const Text('主题色'),
                   subtitle: swatches([
                     for (final (name, color) in AppTheme.seeds)
@@ -378,7 +379,7 @@ class _AccentDot extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(color: color, shape: BoxShape.circle),
                 child: selected
-                    ? const Icon(Icons.check_rounded, color: Colors.white, size: 20)
+                    ? const AppIcon(Icons.check_rounded, color: Colors.white, size: 20)
                     : null,
               ),
             ),
@@ -500,10 +501,10 @@ class _NotificationTileState extends State<_NotificationTile> with WidgetsBindin
   Widget build(BuildContext context) {
     if (_enabled) return const SizedBox.shrink();
     return ListTile(
-      leading: Icon(Icons.notifications_off_outlined, color: context.colors.accent),
+      leading: AppIcon(Icons.notifications_off_outlined, color: context.colors.accent),
       title: const Text('通知权限未开启'),
       subtitle: const Text('开启后通知栏、控制中心和锁屏才能显示播放控制'),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      trailing: const AppIcon(Icons.chevron_right_rounded),
       onTap: SystemMediaBridge.openNotificationSettings,
     );
   }
@@ -541,7 +542,7 @@ class _AudioCacheTilesState extends State<_AudioCacheTiles> {
         return Column(
           children: [
             ListTile(
-              leading: const Icon(Icons.sd_storage_outlined),
+              leading: const AppIcon(Icons.sd_storage_outlined),
               title: const Text('听歌缓存上限'),
               subtitle: Text(
                 limit <= 0 ? '已关闭：歌曲不保存到本机，歌词和列表照常缓存' : '歌曲、图片、歌词和列表都存在本机，打开更快、少耗流量；超出后先删最久没听的歌',
@@ -550,7 +551,7 @@ class _AudioCacheTilesState extends State<_AudioCacheTiles> {
               onTap: () => _pickLimit(context, limit),
             ),
             ListTile(
-              leading: const Icon(Icons.delete_sweep_outlined),
+              leading: const AppIcon(Icons.delete_sweep_outlined),
               title: const Text('清空听歌缓存'),
               subtitle: Text(
                 '已用 ${formatBytes(used)}（歌曲 ${formatBytes(cache.audioBytes)} · '
@@ -686,7 +687,7 @@ class _LimitOption extends StatelessWidget {
                 ),
               ),
             ),
-            if (selected) Icon(Icons.check_rounded, size: 20, color: accent),
+            if (selected) AppIcon(Icons.check_rounded, size: 20, color: accent),
           ],
         ),
       );
@@ -695,7 +696,7 @@ class _LimitOption extends StatelessWidget {
       onPressed: onTap,
       child: Row(
         children: [
-          Icon(
+          AppIcon(
             selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
             size: 20,
             color: selected ? context.colors.accent : null,
@@ -715,11 +716,14 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Miuix 的分组小标题：13sp 灰蓝色，左边和卡片内文字对齐。
+    // Miuix 的分组小标题（SmallTitle）：14sp 粗体灰蓝色，左边和卡片内文字对齐。
     if (context.miuix case final m?) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(28, 16, 28, 8),
-        child: Text(title, style: TextStyle(fontSize: 13, color: m.smallTitle)),
+        child: Text(
+          title,
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: m.smallTitle),
+        ),
       );
     }
     return Padding(
@@ -792,18 +796,18 @@ class _OutputTiles extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.auto_mode_rounded),
+                leading: const AppIcon(Icons.auto_mode_rounded),
                 title: const Text('系统默认'),
                 subtitle: const Text('跟随系统，插拔耳机自动切换'),
-                trailing: current == null ? const Icon(Icons.check_rounded) : null,
+                trailing: current == null ? const AppIcon(Icons.check_rounded) : null,
                 onTap: () => Navigator.of(context).pop((null,)),
               ),
               for (final d in {...devices, ?current})
                 ListTile(
-                  leading: Icon(_deviceIcon(d.type)),
+                  leading: AppIcon(_deviceIcon(d.type)),
                   title: Text(d.label),
                   subtitle: devices.contains(d) ? null : const Text('未连接'),
-                  trailing: d == current ? const Icon(Icons.check_rounded) : null,
+                  trailing: d == current ? const AppIcon(Icons.check_rounded) : null,
                   onTap: () => Navigator.of(context).pop((d,)),
                 ),
             ],
@@ -840,14 +844,14 @@ class _OutputTiles extends StatelessWidget {
     return Column(
       children: [
         ListTile(
-          leading: const Icon(Icons.speaker_group_rounded),
+          leading: const AppIcon(Icons.speaker_group_rounded),
           title: const Text('输出通道'),
           subtitle: Text(settings.outputDevice?.label ?? '系统默认'),
-          trailing: const Icon(Icons.chevron_right_rounded),
+          trailing: const AppIcon(Icons.chevron_right_rounded),
           onTap: () => _pickDevice(context),
         ),
         ListTile(
-          leading: const Icon(Icons.graphic_eq_rounded),
+          leading: const AppIcon(Icons.graphic_eq_rounded),
           title: const Text('输出位深'),
           subtitle: Text(switch (depth) {
             OutputBitDepth.pcm16 => '高解析音源会降到 16 位',
@@ -868,7 +872,7 @@ class _OutputTiles extends StatelessWidget {
           ),
         ),
         ListTile(
-          leading: const Icon(Icons.waves_rounded),
+          leading: const AppIcon(Icons.waves_rounded),
           title: const Text('输出采样率'),
           subtitle: Text(fixedRate ? '${depth.label}输出时跟随音源' : '不跟随音源时由播放器重采样'),
           enabled: !fixedRate,
@@ -888,7 +892,7 @@ class _OutputTiles extends StatelessWidget {
           ),
         ),
         SwitchListTile(
-          secondary: const Icon(Icons.usb_rounded),
+          secondary: const AppIcon(Icons.usb_rounded),
           title: const Text('USB DAC 独占模式'),
           subtitle: const Text('绕过系统混音直通 DAC（bit-perfect）。需要 Android 14+，其他应用的声音会被静音'),
           value: settings.usbExclusive,
@@ -898,7 +902,7 @@ class _OutputTiles extends StatelessWidget {
           },
         ),
         SwitchListTile(
-          secondary: const Icon(Icons.queue_music_rounded),
+          secondary: const AppIcon(Icons.queue_music_rounded),
           title: const Text('与其他应用同时播放'),
           subtitle: const Text('其他应用出声时不暂停，也不打断其他应用。拔耳机不会自动暂停'),
           value: settings.mixWithOthers,

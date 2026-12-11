@@ -12,6 +12,7 @@ import '../../widgets/image_pick.dart';
 import '../../widgets/playlist_card.dart';
 import '../login_page.dart';
 import 'playlist_page.dart';
+import '../../widgets/miuix_symbols.dart';
 
 /// 歌单名最长 40 个字，简介最长 1000 个字（和官方客户端一致）。
 const _maxName = 40;
@@ -145,13 +146,13 @@ Future<void> showPlaylistManageSheet(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(Icons.edit_outlined, color: context.colors.textPrimary),
+              leading: AppIcon(Icons.edit_outlined, color: context.colors.textPrimary),
               title: const Text('编辑歌单信息'),
               subtitle: const Text('名称、简介、封面'),
               onTap: () => then((c) => PlaylistEditPage.open(c, playlist)),
             ),
             ListTile(
-              leading: Icon(Icons.delete_outline_rounded, color: context.colors.negative),
+              leading: AppIcon(Icons.delete_outline_rounded, color: context.colors.negative),
               title: Text('删除歌单', style: TextStyle(color: context.colors.negative)),
               onTap: () => then((c) async {
                 if (await deletePlaylistWithConfirm(c, playlist)) onDeleted?.call();
