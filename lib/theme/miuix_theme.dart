@@ -1,6 +1,8 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/miuix_effects.dart';
+
 import 'app_theme.dart';
 
 /// 界面风格：Miuix（仿 HyperOS，默认）或 Material 3。
@@ -610,20 +612,31 @@ abstract final class MiuixTheme {
       ),
       // HyperOS 式转场：新页从右侧推入，旧页向左让开，可以从左边缘侧滑返回。
       // 主题设置里关掉「侧滑翻页」时用 Material 的淡入转场。
+      // 每种转场外面再包一层弹窗背景模糊（PopupBlurTransitionsBuilder）。
       pageTransitionsTheme: options.slideTransition
           ? const PageTransitionsTheme(
               builders: {
-                TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-                TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-                TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-                TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
-                TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.android: PopupBlurTransitionsBuilder(
+                  CupertinoPageTransitionsBuilder(),
+                ),
+                TargetPlatform.iOS: PopupBlurTransitionsBuilder(CupertinoPageTransitionsBuilder()),
+                TargetPlatform.macOS: PopupBlurTransitionsBuilder(
+                  CupertinoPageTransitionsBuilder(),
+                ),
+                TargetPlatform.linux: PopupBlurTransitionsBuilder(
+                  CupertinoPageTransitionsBuilder(),
+                ),
+                TargetPlatform.windows: PopupBlurTransitionsBuilder(
+                  CupertinoPageTransitionsBuilder(),
+                ),
               },
             )
           : const PageTransitionsTheme(
               builders: {
-                TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-                TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.android: PopupBlurTransitionsBuilder(
+                  FadeForwardsPageTransitionsBuilder(),
+                ),
+                TargetPlatform.iOS: PopupBlurTransitionsBuilder(CupertinoPageTransitionsBuilder()),
               },
             ),
     );

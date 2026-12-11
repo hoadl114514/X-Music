@@ -20,6 +20,7 @@ class DiscoverPage extends StatelessWidget {
       length: tabs.length,
       child: Column(
         children: [
+          SizedBox(height: topBarsInset(context)),
           TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.start,

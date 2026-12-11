@@ -79,8 +79,14 @@ class _LibraryPageState extends State<LibraryPage> {
 
     return RefreshIndicator(
       onRefresh: _reload,
+      edgeOffset: topBarsInset(context),
       child: ListView(
-        padding: EdgeInsets.fromLTRB(0, 12, 0, 32 + floatingBarsInset(context)),
+        padding: EdgeInsets.fromLTRB(
+          0,
+          12 + topBarsInset(context),
+          0,
+          32 + floatingBarsInset(context),
+        ),
         children: [
           Padding(
             padding: EdgeInsets.symmetric(horizontal: hPad),

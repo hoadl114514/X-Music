@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -37,7 +38,11 @@ class PlayerBar extends StatelessWidget {
     final cover = coverScheme(backdropColorFor(player.palette), Theme.of(context).brightness);
     // Miuix：白色卡片（深色 #242424）带一层浅投影，按钮和进度用主题色，不取封面色。
     final scheme = context.scheme;
-    final card = m?.card ?? cover.primaryContainer;
+    // Miuix 开着毛玻璃时卡片半透明，模糊后面滚动的内容。
+    final glass = m != null && m.blurNav;
+    final card = m == null
+        ? cover.primaryContainer
+        : (glass ? m.card.withValues(alpha: 0.72) : m.card);
     final fg = m == null ? cover.onPrimaryContainer : scheme.onSurface;
     final accent = m == null ? cover.primary : scheme.primary;
     final onAccent = m == null ? cover.onPrimary : scheme.onPrimary;
@@ -65,55 +70,71 @@ class PlayerBar extends StatelessWidget {
                   : [BoxShadow(color: m.popupShadow, blurRadius: 16, offset: const Offset(0, 4))],
             ),
             clipBehavior: Clip.antiAlias,
-            child: Stack(
-              // 撑满卡片高度，歌曲信息和按钮在卡片里垂直居中。
-              fit: StackFit.expand,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 8, right: 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _SwipeToSkip(
-                          current: song,
-                          previous: player.peekPrevious,
-                          next: player.peekNext,
-                          onPrevious: () => player.previous(restart: false),
-                          onNext: player.next,
-                          onTap: () => openNowPlaying(context),
+            child: _Glass(
+              enabled: glass,
+              child: Stack(
+                // 撑满卡片高度，歌曲信息和按钮在卡片里垂直居中。
+                fit: StackFit.expand,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8, right: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _SwipeToSkip(
+                            current: song,
+                            previous: player.peekPrevious,
+                            next: player.peekNext,
+                            onPrevious: () => player.previous(restart: false),
+                            onNext: player.next,
+                            onTap: () => openNowPlaying(context),
+                            color: fg,
+                          ),
+                        ),
+                        RoundIconButton(
+                          icon: Icons.lyrics_outlined,
+                          onPressed: () => openNowPlaying(context, showLyrics: true),
+                          tooltip: '歌词',
+                          size: 40,
+                          iconSize: 22,
                           color: fg,
                         ),
-                      ),
-                      RoundIconButton(
-                        icon: Icons.lyrics_outlined,
-                        onPressed: () => openNowPlaying(context, showLyrics: true),
-                        tooltip: '歌词',
-                        size: 40,
-                        iconSize: 22,
-                        color: fg,
-                      ),
-                      LikeButton(songId: song.id, color: fg),
-                      RoundIconButton(
-                        icon: player.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                        onPressed: player.toggle,
-                        tooltip: player.isPlaying ? '暂停' : '播放',
-                        size: 44,
-                        iconSize: 28,
-                        filled: true,
-                        background: accent,
-                        color: onAccent,
-                      ),
-                    ],
+                        LikeButton(songId: song.id, color: fg),
+                        RoundIconButton(
+                          icon: player.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                          onPressed: player.toggle,
+                          tooltip: player.isPlaying ? '暂停' : '播放',
+                          size: 44,
+                          iconSize: 28,
+                          filled: true,
+                          background: accent,
+                          color: onAccent,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Positioned(left: 16, right: 16, bottom: 0, child: _ProgressLine(color: accent)),
-              ],
+                  Positioned(left: 16, right: 16, bottom: 0, child: _ProgressLine(color: accent)),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// [enabled] 时模糊卡片后面的内容。卡片自己负责裁剪成圆角。
+class _Glass extends StatelessWidget {
+  const _Glass({required this.enabled, required this.child});
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => enabled
+      ? BackdropFilter(filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24), child: child)
+      : child;
 }
 
 /// 在一起听房间里时，在播放条左上边缘叠一排成员头像。
@@ -213,6 +234,11 @@ class FloatingBottomBar extends StatelessWidget {
 /// `Scaffold(extendBody: true)` 会把底栏高度算进 body 的 MediaQuery 底部 padding。
 /// 不传 padding 的 ListView 会自动留出这段距离，其他滚动视图要手动加上。
 double floatingBarsInset(BuildContext context) => MediaQuery.paddingOf(context).bottom;
+
+/// Miuix 风格下顶栏悬浮在内容上方（滚动时内容从毛玻璃顶栏下面穿过），
+/// 主框架把顶栏高度放进 MediaQuery 的顶部 padding，滚动内容顶部要留出这段距离。
+/// Material 3 风格下顶栏不悬浮，这里是 0。
+double topBarsInset(BuildContext context) => MediaQuery.paddingOf(context).top;
 
 /// 卡片底边的细进度线，只显示不响应手势（拖动进度到播放页里操作）。
 /// 迷你播放条底部的进度线。自己订阅进度，播放时只重建这一小块。

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netease_client/app/app.dart';
 import 'package:netease_client/shell/pill_nav_bar.dart';
+import 'package:netease_client/shell/top_bar.dart';
 import 'package:netease_client/theme/miuix_theme.dart';
 
 import 'support/fakes.dart';
@@ -55,5 +56,29 @@ void main() {
     await tester.pageBack();
     await settle(tester);
     expect(navContext().miuix, isNull);
+  });
+
+  testWidgets('Miuix top bar collapses on scroll and popups blur the page behind', (tester) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final f = await fakeServices();
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    await settle(tester);
+
+    double collapse() => tester.widget<TopBar>(find.byType(TopBar)).collapse;
+    expect(collapse(), 0);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await settle(tester);
+    expect(collapse(), greaterThan(0));
+
+    expect(find.byType(BackdropFilter, skipOffstage: false), findsWidgets);
+    final before = tester.widgetList(find.byType(BackdropFilter, skipOffstage: false)).length;
+    await tester.tap(find.byTooltip('更多'));
+    await settle(tester);
+    expect(
+      tester.widgetList(find.byType(BackdropFilter, skipOffstage: false)).length,
+      greaterThan(before),
+    );
   });
 }

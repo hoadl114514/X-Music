@@ -38,7 +38,7 @@ class HomePage extends StatelessWidget {
       child: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 0),
+            padding: EdgeInsets.fromLTRB(hPad, 12 + topBarsInset(context), hPad, 0),
             sliver: SliverList.list(
               children: [
                 // 首屏逐块入场：问候语、快捷卡片、推荐依次从下方滑上来。
@@ -387,78 +387,80 @@ class _RadarCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = playlist;
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.card),
-      onTap: () =>
-          Navigator.of(context)
-              .push(MaterialPageRoute<void>(builder: (_) => PlaylistPage(playlist: p))),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Stack(
-            children: [
-              CoverArt(
-                palette: p.palette,
-                seed: p.id,
-                imageUrl: p.coverUrl,
-                radius: AppRadius.card,
-              ),
-              // 上下各垫一层渐变，保证白字可读。
-              const Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.all(Radius.circular(AppRadius.card)),
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0x55000000),
-                        Color(0x00000000),
-                        Color(0x00000000),
-                        Color(0x44000000),
-                      ],
-                      stops: [0, 0.3, 0.7, 1],
+    return PressScale(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        onTap: () =>
+            Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => PlaylistPage(playlist: p))),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Stack(
+              children: [
+                CoverArt(
+                  palette: p.palette,
+                  seed: p.id,
+                  imageUrl: p.coverUrl,
+                  radius: AppRadius.card,
+                ),
+                // 上下各垫一层渐变，保证白字可读。
+                const Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.all(Radius.circular(AppRadius.card)),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x55000000),
+                          Color(0x00000000),
+                          Color(0x00000000),
+                          Color(0x44000000),
+                        ],
+                        stops: [0, 0.3, 0.7, 1],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Positioned(
-                left: 8,
-                top: 6,
-                child: Row(
-                  children: [
-                    const Icon(Icons.headphones_rounded, size: 14, color: Colors.white),
-                    const SizedBox(width: 3),
-                    Text(
-                      formatPlayCount(p.playCount),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                Positioned(
+                  left: 8,
+                  top: 6,
+                  child: Row(
+                    children: [
+                      const Icon(Icons.headphones_rounded, size: 14, color: Colors.white),
+                      const SizedBox(width: 3),
+                      Text(
+                        formatPlayCount(p.playCount),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              Positioned(
-                right: 2,
-                bottom: 2,
-                child: IconButton(
-                  tooltip: '播放',
-                  onPressed: () => _play(context),
-                  icon: const Icon(Icons.play_arrow_rounded, size: 30, color: Colors.white),
+                Positioned(
+                  right: 2,
+                  bottom: 2,
+                  child: IconButton(
+                    tooltip: '播放',
+                    onPressed: () => _play(context),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 30, color: Colors.white),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            p.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 15, height: 1.4, color: context.colors.textPrimary),
-          ),
-        ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              p.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 15, height: 1.4, color: context.colors.textPrimary),
+            ),
+          ],
+        ),
       ),
     );
   }

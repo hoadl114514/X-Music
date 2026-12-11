@@ -186,8 +186,12 @@ class _MiuixNavBar extends StatelessWidget {
     final blur = tokens.blurNav;
     final base = dark ? const Color(0xFF1C1C1C) : Colors.white;
     final fill = blur ? base.withValues(alpha: dark ? 0.72 : 0.78) : base;
-    final border = dark ? Colors.white.withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.06);
-    final indicator = dark ? Colors.white.withValues(alpha: 0.10) : Colors.black.withValues(alpha: 0.06);
+    final border = dark
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.black.withValues(alpha: 0.06);
+    final indicator = dark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.black.withValues(alpha: 0.06);
     final indicatorBorder = dark
         ? Colors.white.withValues(alpha: 0.06)
         : Colors.black.withValues(alpha: 0.03);
@@ -220,7 +224,10 @@ class _MiuixNavBar extends StatelessWidget {
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [indicator, indicator.withValues(alpha: indicator.a * 0.6)],
+                          colors: [
+                            indicator,
+                            indicator.withValues(alpha: indicator.a * 0.6),
+                          ],
                         ),
                       ),
                     ),
@@ -248,10 +255,7 @@ class _MiuixNavBar extends StatelessWidget {
       ),
     );
     if (blur) {
-      capsule = BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: capsule,
-      );
+      capsule = BackdropFilter(filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24), child: capsule);
     }
     return SafeArea(
       top: false,
@@ -262,9 +266,14 @@ class _MiuixNavBar extends StatelessWidget {
           // 投影画在裁剪外面，裁剪只管模糊的范围。
           decoration: ShapeDecoration(
             shape: shape,
-            shadows: [BoxShadow(color: tokens.popupShadow, blurRadius: 20, offset: const Offset(0, 6))],
+            shadows: [
+              BoxShadow(color: tokens.popupShadow, blurRadius: 20, offset: const Offset(0, 6)),
+            ],
           ),
-          child: ClipPath(clipper: const ShapeBorderClipper(shape: shape), child: capsule),
+          child: ClipPath(
+            clipper: const ShapeBorderClipper(shape: shape),
+            child: capsule,
+          ),
         ),
       ),
     );
