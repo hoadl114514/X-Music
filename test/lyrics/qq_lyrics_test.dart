@@ -60,7 +60,8 @@ void main() {
     test('different version, wrong lead artist or far duration is rejected', () {
       expect(scoreMatch(_source, candidate(name: '稻香 (Live)')), isNull);
       expect(scoreMatch(_source, candidate(name: '稻香 (伴奏)')), isNull);
-      expect(scoreMatch(_source, candidate(artists: ['别人', '周杰伦'])), isNull);
+      // 歌手完全对不上、时长又差了几秒：多半是别人的同名歌。
+      expect(scoreMatch(_source, candidate(artists: ['别人'], durationMs: 227000)), isNull);
       expect(scoreMatch(_source, candidate(durationMs: 240000)), isNull);
       expect(scoreMatch(_source, candidate(name: '稻花')), isNull); // 短标题必须完全一致。
     });
@@ -69,34 +70,9 @@ void main() {
       expect(scoreMatch(_source, candidate(name: '稻香 (电影《某某》主题曲)')), isNotNull);
     });
 
-    test('ambiguous different recordings are rejected', () {
-      const s = Song(
-        id: '1',
-        title: 'This Is A Long Song Title',
-        artist: 'Singer',
-        album: 'Album',
-        duration: Duration(seconds: 120),
-      );
-      final matches = selectMatches(s, [
-        candidate(id: 1, name: s.title, artists: ['Singer'], album: 'Album', durationMs: 120000),
-        candidate(
-          id: 2,
-          name: '${s.title}s',
-          artists: ['Singer'],
-          album: 'Album',
-          durationMs: 120000,
-        ),
-      ]);
-      expect(matches, isEmpty);
-    });
-
     test('a featured artist listed on only one side still matches', () {
-      expect(
-        selectMatches(_source, [
-          candidate(artists: ['周杰伦', '其他人']),
-        ]).map((m) => m.song.id),
-        [1],
-      );
+      expect(scoreMatch(_source, candidate(artists: ['周杰伦', '其他人'])), isNotNull);
+      expect(scoreMatch(_source, candidate(artists: ['其他人', '周杰伦'])), isNotNull);
       const duet = Song(
         id: '1',
         title: '稻香',
@@ -104,7 +80,7 @@ void main() {
         album: '',
         duration: Duration(milliseconds: 223000),
       );
-      expect(selectMatches(duet, [candidate()]).map((m) => m.song.id), [1]);
+      expect(scoreMatch(duet, candidate()), isNotNull);
     });
 
     test('bracketed artist aliases match either name', () {
@@ -129,7 +105,7 @@ void main() {
         album: '',
         duration: Duration(milliseconds: 217000),
       );
-      expect(selectMatches(korean, [c]), isNotEmpty);
+      expect(scoreMatch(korean, c), isNotNull);
     });
 
     test('feat. in the title and remaster tags are ignored', () {
@@ -141,10 +117,11 @@ void main() {
         duration: Duration(milliseconds: 141000),
       );
       expect(
-        selectMatches(s, [
+        scoreMatch(
+          s,
           candidate(name: 'Stay', artists: ['The Kid LAROI', 'Justin Bieber'], durationMs: 141000),
-        ]),
-        isNotEmpty,
+        ),
+        isNotNull,
       );
       const r = Song(
         id: '1',
@@ -184,24 +161,39 @@ void main() {
       );
     });
 
-    test('single and album releases a few seconds apart pick the closer one', () {
-      final cs = [
-        candidate(id: 1, album: '单曲', durationMs: 227000),
-        candidate(id: 2, album: '另一张专辑', durationMs: 223000),
-      ];
-      expect(selectMatches(_source, cs).first.song.id, 2);
-    });
-
     test('search title drops feat. and soundtrack notes', () {
       expect(searchTitle('Stay (feat. Justin Bieber)'), 'Stay');
       expect(searchTitle('稻香 (电影《某某》主题曲)'), '稻香');
       expect(searchTitle('晴天 (Live)'), '晴天 (Live)');
     });
 
-    test('equivalent releases are all returned, tried ids excluded', () {
-      final cs = [candidate(id: 1), candidate(id: 2, album: '精选集', durationMs: 223800)];
-      expect(selectMatches(_source, cs).map((m) => m.song.id), [1, 2]);
-      expect(selectMatches(_source, cs, exclude: {1}).map((m) => m.song.id), [2]);
+    test('artists are matched leniently', () {
+      // 网易云写了两位歌手，QQ 只写了第一位。
+      const s = Song(
+        id: '1',
+        title: '晨星与海',
+        artist: '异环10AM / 長谷川育美',
+        album: '晨星与海',
+        duration: Duration(milliseconds: 182968),
+        subtitle: '明け星と海',
+      );
+      expect(
+        scoreMatch(
+          s,
+          candidate(name: '晨星与海', artists: ['异环10AM'], album: '晨星与海', durationMs: 182000),
+        ),
+        isNotNull,
+      );
+      // 一方的名字包含另一方。
+      expect(
+        scoreMatch(s, candidate(name: '晨星与海', artists: ['异环'], durationMs: 182000)),
+        isNotNull,
+      );
+      // 歌手写法完全不同，但标题一样、时长几乎一样。
+      expect(
+        scoreMatch(s, candidate(name: '晨星与海', artists: ['NTE 10AM'], durationMs: 183000)),
+        isNotNull,
+      );
     });
   });
 
@@ -295,6 +287,57 @@ void main() {
       expect(keys.first, '稻香 周杰伦');
       expect(lyrics.source, LyricSource.qq);
       expect(lyrics.wordSynced, isTrue);
+      expect(lyrics.lines.single.text, '你好');
+    },
+  );
+
+  test(
+    'fetch tries the first three smartbox results in order and stops at the first with lyrics',
+    () async {
+      final downloads = <String>[];
+      List<int>? infoIds;
+      final client = MockClient((req) async {
+        if (req.url.path.endsWith('smartbox_new.fcg')) {
+          return json({
+            'code': 0,
+            'data': {
+              'song': {
+                'itemlist': [
+                  for (final id in [5, 6, 7, 8]) {'id': '$id'},
+                ],
+              },
+            },
+          });
+        }
+        if (req.url.host == 'u.y.qq.com') {
+          infoIds = [
+            for (final i in (jsonDecode(req.body) as Map)['req_1']['param']['ids'] as List)
+              i as int,
+          ];
+          // 批量接口打乱了顺序；5 是别的版本，6 没有歌词，7 有。
+          return json({
+            'code': 0,
+            'req_1': {
+              'code': 0,
+              'data': {
+                'tracks': [
+                  track(7),
+                  track(6),
+                  {...track(5), 'title': '稻香 (Live)'},
+                ],
+              },
+            },
+          });
+        }
+        downloads.add(req.bodyFields['musicid']!);
+        if (req.bodyFields['musicid'] == '6') {
+          return http.Response('<root><content></content></root>', 200);
+        }
+        return http.Response('<root><content>$_encrypted</content></root>', 200);
+      });
+      final lyrics = await QqLyrics(client: client).fetch(_source);
+      expect(infoIds, [5, 6, 7]);
+      expect(downloads, ['6', '7']);
       expect(lyrics.lines.single.text, '你好');
     },
   );

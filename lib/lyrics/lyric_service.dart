@@ -7,131 +7,127 @@ import 'amll_lyrics.dart';
 import 'lyric_parser.dart';
 import 'qq_lyrics.dart';
 
-/// 按来源取歌词，结果按 (歌曲, 来源) 缓存。
+/// 按设置里的顺序取歌词：一个来源一个来源地试，有歌词就停，不再请求后面的来源。
+///
+/// 每首歌在本地只存一份歌词（算在听歌缓存里），连同是哪个来源、前面哪些来源试过没有。
+/// 用户在播放页手动换来源时，换成的那份覆盖旧的，下次直接用它。
 class LyricService {
-  LyricService({
-    required this._netease,
-    required this._qq,
-    required this._amll,
-    this._store,
-    this.searchDelay = const Duration(seconds: 3),
-  });
+  LyricService({required this._netease, required this._qq, required this._amll, this._store});
 
   final NeteaseApi _netease;
   final QqLyrics _qq;
   final AmllLyrics _amll;
 
-  /// 本地缓存（算在听歌缓存里）。有歌词的结果存下来，下次不用联网。为 null 时只存内存。
+  /// 本地缓存。为 null 时只存内存。
   final DataCache? _store;
 
   /// 缓存格式版本。解析逻辑大改时加一，旧缓存自动作废。
-  static const _version = 2;
+  static const _version = 3;
+
+  /// 本次运行里各来源取到的结果（包括没有歌词的），同一首歌换来换去不用重复请求。
   final _cache = <(String, LyricSource), Lyrics>{};
-  final _inFlight = <(String, LyricSource), Future<Lyrics>>{};
+  final _inFlight = <(String, LyricSource), Future<(Lyrics, bool)>>{};
+  final _saved = <String, _Saved?>{};
 
   /// 没给顺序时自动换来源的顺序。AMLL 按网易云 id 精确对应，排在要搜索匹配的 QQ 前面。
   static const fallbackOrder = [LyricSource.netease, LyricSource.amll, LyricSource.qq];
 
-  /// 取 [preferred] 的歌词；没有时按 [order]（不给时用 [fallbackOrder]）换其他来源，
-  /// 只试 [order] 里有的来源。都没有返回 [Lyrics.empty]。[fallback] 为 false 时只查 [preferred]。
+  /// [fallback] 为 true 时，从 [preferred] 开始按 [order]（不给时用 [fallbackOrder]）依次试，
+  /// 某个来源出错或没有歌词才试下一个，取到就停。都没有返回 [Lyrics.empty]。
   ///
-  /// 各来源同时请求，再按顺序取第一个有歌词的。这样前面的来源慢或超时，
-  /// 后面的来源不用排队等，总耗时最多是最慢的那一个。
-  ///
-  /// 例外是要搜索的 QQ：它的搜索接口按 IP 限流，每首歌都去搜很快就会被封。
-  /// 所以 QQ 不是首选时，等前面的来源都没歌词、或者等了 [searchDelay] 还没结果，才开始搜。
+  /// [fallback] 为 false 是用户手动换来源：只查 [preferred]，取到就替换这首歌缓存的歌词；
+  /// 出错时抛出，没有歌词返回 [Lyrics.empty]，都不动原来的缓存。
   Future<Lyrics> fetch(
     Song song,
     LyricSource preferred, {
     bool fallback = true,
     List<LyricSource>? order,
   }) async {
-    final rest = order ?? fallbackOrder;
-    final tries = [preferred, if (fallback) ...rest.where((s) => s != preferred)];
-    // 搜索类来源先关在闸门后面，到点或轮到它时再放行。
-    final gates = [
-      for (final s in tries) s == preferred || !_searches(s) ? null : Completer<void>(),
-    ];
-    void open(Completer<void>? gate) {
-      if (gate != null && !gate.isCompleted) gate.complete();
-    }
-
-    final pending = [
-      for (var i = 0; i < tries.length; i++)
-        gates[i] == null
-            ? _fetchFrom(song, tries[i])
-            : gates[i]!.future.then((_) => _fetchFrom(song, tries[i])),
-    ];
-    final timer = gates.every((g) => g == null)
-        ? null
-        : Timer(searchDelay, () => gates.forEach(open));
-    // 先挂上错误处理，排在后面的来源先失败时不会变成未处理的异常。
-    for (final f in pending) {
-      f.ignore();
-    }
-    Object? lastError;
-    try {
-      for (var i = 0; i < pending.length; i++) {
-        open(gates[i]); // 轮到这个来源了，还没开始的现在开始。
-        try {
-          final lyrics = await pending[i];
-          if (!lyrics.isEmpty) return lyrics;
-        } catch (e) {
-          lastError = e;
-        }
+    final saved = await _readSaved(song.id);
+    if (!fallback) {
+      if (saved != null && saved.lyrics.source == preferred) return saved.lyrics;
+      final (lyrics, complete) = await _fetchFrom(song, preferred);
+      if (!lyrics.isEmpty && complete) {
+        _save(song.id, _Saved(lyrics, manual: true, missed: const {}));
       }
-    } finally {
-      timer?.cancel();
+      return lyrics;
     }
-    if (lastError != null && !fallback) throw lastError;
+    final tries = [preferred, ...(order ?? fallbackOrder).where((s) => s != preferred)];
+    if (saved != null && _stillValid(saved, tries)) return saved.lyrics;
+    final missed = <LyricSource>{};
+    for (final source in tries) {
+      try {
+        final (lyrics, complete) = await _fetchFrom(song, source);
+        if (!lyrics.isEmpty) {
+          if (complete) _save(song.id, _Saved(lyrics, manual: false, missed: missed));
+          return lyrics;
+        }
+        missed.add(source);
+      } catch (_) {
+        // 出错（超时、限流……）不记成「没有」，下次还会再试这个来源。
+      }
+    }
     return Lyrics.empty;
   }
 
-  /// 前面的来源这么久还没结果，就不再等，开始搜索类来源。
-  final Duration searchDelay;
+  /// 缓存的歌词还能不能直接用：手动选的一直用；自动取的，排在它前面的来源都试过没有才用。
+  /// 这样改了来源顺序、把前面的来源调上来之后，会按新顺序重新取。
+  static bool _stillValid(_Saved saved, List<LyricSource> tries) {
+    if (saved.manual) return true;
+    final source = saved.lyrics.source;
+    final i = source == null ? -1 : tries.indexOf(source);
+    if (i < 0) return false; // 这个来源被关掉了。
+    return tries.take(i).every(saved.missed.contains);
+  }
 
-  /// 要靠搜索匹配、而且搜索接口限流的来源。
-  static bool _searches(LyricSource s) => s == LyricSource.qq;
+  Future<_Saved?> _readSaved(String songId) async {
+    if (_saved.containsKey(songId)) return _saved[songId];
+    final saved = await _store?.read('lyrics_$songId', (j) {
+      if (j is! Map || j['v'] != _version) return null;
+      final lyrics = Lyrics.fromJson(j['l']);
+      if (lyrics == null || lyrics.isEmpty) return null;
+      return _Saved(
+        lyrics,
+        manual: j['manual'] == true,
+        missed: {
+          for (final n in j['missed'] as List? ?? const [])
+            ?LyricSource.values.where((s) => s.name == n).firstOrNull,
+        },
+      );
+    });
+    return _saved[songId] = saved;
+  }
 
-  /// 同一首歌同一来源只发一次请求：请求中的共用同一个 Future，成功后缓存，失败后下次重试。
-  Future<Lyrics> _fetchFrom(Song song, LyricSource source) {
-    final key = (song.id, source);
-    if (_cache[key] case final cached?) return Future.value(cached);
-    return _inFlight[key] ??= _load(song, source).then(
-      (lyrics) {
-        _cache[key] = lyrics;
-        _inFlight.remove(key);
-        return lyrics;
-      },
-      onError: (Object e, StackTrace s) {
-        _inFlight.remove(key);
-        Error.throwWithStackTrace(e, s);
-      },
+  void _save(String songId, _Saved saved) {
+    _saved[songId] = saved;
+    unawaited(
+      _store?.write('lyrics_$songId', {
+        'v': _version,
+        'manual': saved.manual,
+        'missed': [for (final s in saved.missed) s.name],
+        'l': saved.lyrics.toJson(),
+      }),
     );
   }
 
-  Future<Lyrics> _load(Song song, LyricSource source) async {
-    final key = 'ly_${song.id}_${source.name}';
-    final cached = await _store?.read(key, (j) {
-      if (j is! Map || j['v'] != _version) return null;
-      return Lyrics.fromJson(j['l']);
-    });
-    if (cached != null) return cached;
-    var complete = true;
-    final lyrics = switch (source) {
-      LyricSource.netease => await _fromNetease(song),
-      LyricSource.qq => await _qq.fetch(song),
-      LyricSource.amll => await () async {
-        final (l, done) = await _withNeteaseRomaji(song, await _amll.fetch(song));
-        complete = done;
-        return l;
-      }(),
-    };
-    // 没歌词的不存：之后可能会有。罗马音没等到的也不存，下次再补。
-    if (!lyrics.isEmpty && complete) {
-      unawaited(_store?.write(key, {'v': _version, 'l': lyrics.toJson()}));
-    }
-    return lyrics;
+  /// 同一首歌同一来源只发一次请求：请求中的共用同一个 Future，有结果后记在内存，出错下次重试。
+  /// 返回的 bool 表示结果完整（AMLL 的罗马音等到了），不完整的不写本地缓存。
+  Future<(Lyrics, bool)> _fetchFrom(Song song, LyricSource source) {
+    final key = (song.id, source);
+    if (_cache[key] case final cached?) return Future.value((cached, true));
+    return _inFlight[key] ??= () async {
+      try {
+        final (Lyrics, bool) result = switch (source) {
+          LyricSource.netease => (await _fromNetease(song), true),
+          LyricSource.qq => (await _qq.fetch(song), true),
+          LyricSource.amll => await _withNeteaseRomaji(song, await _amll.fetch(song)),
+        };
+        if (result.$2) _cache[key] = result.$1;
+        return result;
+      } finally {
+        unawaited(_inFlight.remove(key));
+      }
+    }();
   }
 
   /// 等网易云罗马音的最长时间。超时就先不带罗马音，不让 AMLL 歌词干等。
@@ -144,7 +140,7 @@ class LyricService {
     if (lyrics.isEmpty || lyrics.hasRomaji) return (lyrics, true);
     final Lyrics netease;
     try {
-      netease = await _fetchFrom(song, LyricSource.netease).timeout(romajiWait);
+      netease = (await _fetchFrom(song, LyricSource.netease).timeout(romajiWait)).$1;
     } catch (_) {
       return (lyrics, false);
     }
@@ -181,4 +177,16 @@ class LyricService {
       duration: song.duration,
     );
   }
+}
+
+class _Saved {
+  const _Saved(this.lyrics, {required this.manual, required this.missed});
+
+  final Lyrics lyrics;
+
+  /// 用户在播放页手动选的。
+  final bool manual;
+
+  /// 自动取时，排在它前面、试过确实没有歌词的来源。
+  final Set<LyricSource> missed;
 }
