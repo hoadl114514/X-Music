@@ -551,7 +551,7 @@ abstract final class MiuixTheme {
         trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
         trackOutlineWidth: const WidgetStatePropertyAll(0),
         // 给圆点一个空图标，未选中时圆点也是选中时的大小。
-        thumbIcon: const WidgetStatePropertyAll(AppIcon(null)),
+        thumbIcon: const WidgetStatePropertyAll(Icon(null)),
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
       ),
       checkboxTheme: CheckboxThemeData(

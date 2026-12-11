@@ -326,7 +326,7 @@ const _normal = MiuixSymbolWeights.normal;
 const _reg = MiuixSymbolWeights.regular;
 const _med = MiuixSymbolWeights.medium;
 
-const Map<IconData, _SymbolSpec> _miuixIconMap = {
+final Map<IconData, _SymbolSpec> _miuixIconMap = {
   // 导航与基础操作
   Icons.home_outlined: (symbol: MiuixSymbols.homeScreen, weight: _normal),
   Icons.home_rounded: (symbol: MiuixSymbols.homeScreen, weight: _med),
