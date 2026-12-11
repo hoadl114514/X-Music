@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
+import '../widgets/miuix_glass.dart';
 
 /// 悬浮胶囊的磨砂底：圆角、半透明、背景模糊，和迷你播放条、底部导航共用。
 class GlassCapsule extends StatelessWidget {
@@ -162,8 +163,8 @@ class _Item extends StatelessWidget {
   }
 }
 
-/// Miuix 风格的底栏：贴底铺满，顶部一条细分隔线，图标 + 文字，没有选中底色。
-/// 选中项颜色不变，未选中的叠 40% 不透明度；底色半透明并模糊后面的内容。
+/// Miuix 风格的底栏：悬浮胶囊，半透明并模糊后面的内容，细描边，
+/// 选中项下面有一块会滑动的浅色胶囊。关掉「底栏毛玻璃」时底色不透明。
 class _MiuixNavBar extends StatelessWidget {
   const _MiuixNavBar({
     required this.tokens,
@@ -177,39 +178,91 @@ class _MiuixNavBar extends StatelessWidget {
   final int? selectedIndex;
   final ValueChanged<int> onTap;
 
+  static const double _height = 64;
+  static const double _inset = 4;
+
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.paddingOf(context).bottom;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final blur = tokens.blurNav;
-    final bar = DecoratedBox(
-      decoration: BoxDecoration(
-        color: blur ? tokens.navBar.withValues(alpha: 0.88) : tokens.navBar,
-        border: Border(top: BorderSide(color: tokens.divider, width: 0.5)),
-      ),
-      child: Padding(
-        // 手势条很高时少留一点，和 Miuix 一样把这段高度从按钮里扣掉（最多 8）。
-        padding: EdgeInsets.only(bottom: bottom),
-        child: SizedBox(
-          height: bottom > 0 ? 56 : 64,
-          child: Row(
+    final base = dark ? const Color(0xFF1C1C1C) : Colors.white;
+    final indicator = dark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.black.withValues(alpha: 0.06);
+    final indicatorBorder = dark
+        ? Colors.white.withValues(alpha: 0.06)
+        : Colors.black.withValues(alpha: 0.03);
+    const shape = StadiumBorder();
+    final selected = selectedIndex;
+
+    final capsule = SizedBox(
+      height: _height,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final slot = (c.maxWidth - _inset * 2) / items.length;
+          return Stack(
             children: [
-              for (var i = 0; i < items.length; i++)
-                Expanded(
-                  child: _MiuixNavItem(
-                    item: items[i],
-                    selected: i == selectedIndex,
-                    color: tokens.navItem,
-                    onTap: () => onTap(i),
+              if (selected != null)
+                AnimatedPositioned(
+                  duration: Durations.medium2,
+                  curve: Easing.emphasizedDecelerate,
+                  left: _inset + slot * selected,
+                  top: _inset,
+                  bottom: _inset,
+                  width: slot,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      shape: StadiumBorder(side: BorderSide(color: indicatorBorder, width: 1)),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          indicator,
+                          indicator.withValues(alpha: indicator.a * 0.6),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: _inset),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < items.length; i++)
+                      Expanded(
+                        child: _MiuixNavItem(
+                          item: items[i],
+                          selected: i == selected,
+                          color: tokens.navItem,
+                          onTap: () => onTap(i),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ],
-          ),
-        ),
+          );
+        },
       ),
     );
-    if (!blur) return bar;
-    return ClipRect(
-      child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30), child: bar),
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        // miuix 悬浮栏的玻璃材质（PuredThinGlass + 高光描边）；关掉毛玻璃时是不透明底。
+        child: Glass(
+          shape: shape,
+          material: GlassMaterial.bar(context),
+          stroke: GlassStroke.middle(context),
+          enabled: blur,
+          fallback: base,
+          shadows: [
+            BoxShadow(color: tokens.popupShadow, blurRadius: 20, offset: const Offset(0, 6)),
+          ],
+          child: capsule,
+        ),
+      ),
     );
   }
 }
@@ -242,8 +295,8 @@ class _MiuixNavItemState extends State<_MiuixNavItem> {
   Widget build(BuildContext context) {
     final item = widget.item;
     final selected = widget.selected;
-    // 选中 100%，未选中 40%；按下时分别降到 50% / 60%（Miuix NavigationBarDefaults）。
-    final alpha = selected ? (_pressed ? 0.5 : 1.0) : (_pressed ? 0.6 : 0.4);
+    // 选中项靠下面的胶囊区分，未选中只稍微淡一点；按下时都降到 50%。
+    final alpha = _pressed ? 0.5 : (selected ? 1.0 : 0.75);
     final color = widget.color.withValues(alpha: widget.color.a * alpha);
     return Semantics(
       button: true,
@@ -268,7 +321,7 @@ class _MiuixNavItemState extends State<_MiuixNavItem> {
                 builder: (context, c, _) => Icon(
                   selected ? (item.selectedIcon ?? item.icon) : item.icon,
                   color: c,
-                  size: 26,
+                  size: 24,
                 ),
               ),
               const SizedBox(height: 2),

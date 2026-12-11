@@ -1,4 +1,7 @@
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
+
+import '../theme/miuix_theme.dart';
 
 /// Material 3 动效的几个小部件。曲线和时长用 M3 规范里的 [Easing] 和 [Durations]。
 
@@ -92,6 +95,7 @@ class _EntranceState extends State<Entrance> with SingleTickerProviderStateMixin
 }
 
 /// 按下时轻微缩小到 97%，松手弹回。只改视觉，不拦截手势。
+/// 手指移动超过一小段（开始滚动）就立刻弹回。Miuix 风格下缩得更明显，松手带一点回弹。
 class PressScale extends StatefulWidget {
   const PressScale({super.key, required this.child, this.scale = 0.97});
 
@@ -104,6 +108,7 @@ class PressScale extends StatefulWidget {
 
 class _PressScaleState extends State<PressScale> {
   bool _down = false;
+  Offset? _origin;
 
   void _set(bool v) {
     if (_down != v) setState(() => _down = v);
@@ -111,14 +116,25 @@ class _PressScaleState extends State<PressScale> {
 
   @override
   Widget build(BuildContext context) {
+    final miuix = context.miuix != null;
+    final scale = miuix ? widget.scale - 0.02 : widget.scale;
     return Listener(
-      onPointerDown: (_) => _set(true),
+      onPointerDown: (e) {
+        _origin = e.position;
+        _set(true);
+      },
+      onPointerMove: (e) {
+        final o = _origin;
+        if (o != null && (e.position - o).distance > kTouchSlop) _set(false);
+      },
       onPointerUp: (_) => _set(false),
       onPointerCancel: (_) => _set(false),
       child: AnimatedScale(
-        scale: _down ? widget.scale : 1,
-        duration: _down ? Durations.short2 : Durations.medium1,
-        curve: _down ? Easing.standardAccelerate : Easing.emphasizedDecelerate,
+        scale: _down ? scale : 1,
+        duration: _down ? Durations.short2 : (miuix ? Durations.medium2 : Durations.medium1),
+        curve: _down
+            ? Easing.standardAccelerate
+            : (miuix ? Curves.easeOutBack : Easing.emphasizedDecelerate),
         child: widget.child,
       ),
     );

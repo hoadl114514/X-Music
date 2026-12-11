@@ -14,12 +14,12 @@ import '../state/account_controller.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/share.dart';
 import 'export_page.dart';
 import 'login_page.dart';
 import 'lyric_sources_page.dart';
 import 'music/nav.dart';
-import '../widgets/app_dialog.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -569,8 +569,8 @@ class _AudioCacheTilesState extends State<_AudioCacheTiles> {
     final settings = AppScope.of(context).settings;
     final picked = await showDialog<int>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: Text('听歌缓存上限', textAlign: context.miuix != null ? TextAlign.center : null),
+      builder: (context) => _OptionsDialog(
+        title: '听歌缓存上限',
         children: [
           for (final v in [0, ..._presets])
             _LimitOption(
@@ -783,7 +783,7 @@ class _OutputTiles extends StatelessWidget {
     final devices = await PlayerScope.read(context).output?.devices() ?? const [];
     if (!context.mounted) return;
     final current = settings.outputDevice;
-    final picked = await showModalBottomSheet<(AudioOutputDevice?,)>(
+    final picked = await showAppBottomSheet<(AudioOutputDevice?,)>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -905,6 +905,44 @@ class _OutputTiles extends StatelessWidget {
           onChanged: (v) => PlayerScope.read(context).setMixWithOthers(v),
         ),
       ],
+    );
+  }
+}
+
+/// 单选列表对话框：Material 3 下是 [SimpleDialog]；Miuix 下是玻璃对话框，标题居中。
+class _OptionsDialog extends StatelessWidget {
+  const _OptionsDialog({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.miuix == null) {
+      return SimpleDialog(title: Text(title), children: children);
+    }
+    final theme = Theme.of(context);
+    return GlassDialog(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(0, 24, 0, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+              child: Text(
+                title,
+                textAlign: TextAlign.center,
+                style: theme.dialogTheme.titleTextStyle ?? theme.textTheme.titleLarge,
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(child: Column(children: children)),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

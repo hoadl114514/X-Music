@@ -4,19 +4,20 @@ import '../app/app.dart';
 import '../data/format.dart';
 import '../data/models.dart';
 import '../shell/destinations.dart';
+import '../shell/player_bar.dart';
 import '../state/account_controller.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/motion.dart';
 import '../widgets/playlist_card.dart';
 import 'library/library_page.dart';
-import 'library/song_actions.dart';
 import 'library/playlist_page.dart';
+import 'library/song_actions.dart';
 import 'login_page.dart';
 import 'music/daily_songs_page.dart';
 import 'now_playing/now_playing_page.dart';
-import '../shell/player_bar.dart';
 
 const _dailyPalette = [Color(0xFF3B2A4D), Color(0xFFB0605A), Color(0xFFE8B66B)];
 const _likedPalette = [Color(0xFFE85A9A), Color(0xFF6A4BC4), Color(0xFF1F1A3A)];
@@ -38,7 +39,7 @@ class HomePage extends StatelessWidget {
       child: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 0),
+            padding: EdgeInsets.fromLTRB(hPad, 12 + topBarsInset(context), hPad, 0),
             sliver: SliverList.list(
               children: [
                 // 首屏逐块入场：问候语、快捷卡片、推荐依次从下方滑上来。
@@ -387,78 +388,80 @@ class _RadarCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = playlist;
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.card),
-      onTap: () =>
-          Navigator.of(context)
-              .push(MaterialPageRoute<void>(builder: (_) => PlaylistPage(playlist: p))),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Stack(
-            children: [
-              CoverArt(
-                palette: p.palette,
-                seed: p.id,
-                imageUrl: p.coverUrl,
-                radius: AppRadius.card,
-              ),
-              // 上下各垫一层渐变，保证白字可读。
-              const Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.all(Radius.circular(AppRadius.card)),
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0x55000000),
-                        Color(0x00000000),
-                        Color(0x00000000),
-                        Color(0x44000000),
-                      ],
-                      stops: [0, 0.3, 0.7, 1],
+    return PressScale(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        onTap: () =>
+            Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => PlaylistPage(playlist: p))),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Stack(
+              children: [
+                CoverArt(
+                  palette: p.palette,
+                  seed: p.id,
+                  imageUrl: p.coverUrl,
+                  radius: AppRadius.card,
+                ),
+                // 上下各垫一层渐变，保证白字可读。
+                const Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.all(Radius.circular(AppRadius.card)),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x55000000),
+                          Color(0x00000000),
+                          Color(0x00000000),
+                          Color(0x44000000),
+                        ],
+                        stops: [0, 0.3, 0.7, 1],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Positioned(
-                left: 8,
-                top: 6,
-                child: Row(
-                  children: [
-                    const Icon(Icons.headphones_rounded, size: 14, color: Colors.white),
-                    const SizedBox(width: 3),
-                    Text(
-                      formatPlayCount(p.playCount),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                Positioned(
+                  left: 8,
+                  top: 6,
+                  child: Row(
+                    children: [
+                      const Icon(Icons.headphones_rounded, size: 14, color: Colors.white),
+                      const SizedBox(width: 3),
+                      Text(
+                        formatPlayCount(p.playCount),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              Positioned(
-                right: 2,
-                bottom: 2,
-                child: IconButton(
-                  tooltip: '播放',
-                  onPressed: () => _play(context),
-                  icon: const Icon(Icons.play_arrow_rounded, size: 30, color: Colors.white),
+                Positioned(
+                  right: 2,
+                  bottom: 2,
+                  child: IconButton(
+                    tooltip: '播放',
+                    onPressed: () => _play(context),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 30, color: Colors.white),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            p.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 15, height: 1.4, color: context.colors.textPrimary),
-          ),
-        ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              p.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 15, height: 1.4, color: context.colors.textPrimary),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -825,7 +828,7 @@ class _PersonalFmCard extends StatelessWidget {
   /// 选模式：存下来；正在放私人 FM 时按新模式重新开始。
   Future<void> _pickMode(BuildContext context) async {
     final settings = AppScope.of(context).settings;
-    final picked = await showModalBottomSheet<FmMode>(
+    final picked = await showAppBottomSheet<FmMode>(
       context: context,
       showDragHandle: true,
       // 默认最高只到屏幕的 9/16，选项多时下面的看不到；放开后按内容撑高，最多到状态栏下面。

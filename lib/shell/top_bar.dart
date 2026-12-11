@@ -1,3 +1,5 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/material.dart';
 
 import '../pages/listen_together_page.dart';
@@ -8,28 +10,30 @@ import '../pages/settings_page.dart';
 import '../state/account_controller.dart';
 import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
+import '../widgets/app_dialog.dart';
+import '../widgets/miuix_glass.dart';
 
 /// 顶栏：左边当前页面的大标题，右边「⋮」菜单（听歌识曲、一起听、设置、账户）。搜索放在底栏的「搜索」标签里。
 class TopBar extends StatelessWidget {
-  const TopBar({super.key, required this.title});
+  const TopBar({super.key, required this.title, this.collapse = 0});
 
   final String title;
 
+  /// Miuix 风格下顶栏的收起程度，0 展开（大标题），1 收起（居中小标题 + 毛玻璃底）。
+  /// 由主框架按当前页面的滚动距离算出。
+  final double collapse;
+
+  /// Miuix 顶栏展开 / 收起时的高度。展开高度也是页面内容顶部要留出的距离。
+  static const miuixExpandedHeight = 68.0;
+  static const miuixCollapsedHeight = 52.0;
+
   @override
   Widget build(BuildContext context) {
-    // Miuix：更大更细的大标题（32sp），左边多留一点。
-    final miuix = context.miuix != null;
-    final textTheme = Theme.of(context).textTheme;
-    final style = miuix
-        ? textTheme.headlineMedium?.copyWith(color: context.scheme.onSurface, height: 1.25)
-        : textTheme.headlineMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: context.scheme.onSurface,
-          );
+    if (context.miuix case final m?) return _MiuixTopBar(title: title, t: collapse, tokens: m);
+    final style = Theme.of(context).textTheme.headlineMedium
+        ?.copyWith(fontWeight: FontWeight.w700, color: context.scheme.onSurface);
     return Padding(
-      padding: miuix
-          ? const EdgeInsets.fromLTRB(20, 16, 8, 8)
-          : const EdgeInsets.fromLTRB(16, 12, 12, 4),
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
       child: Row(
         children: [
           Expanded(
@@ -41,6 +45,91 @@ class TopBar extends StatelessWidget {
             ),
           ),
           const _MoreMenu(),
+        ],
+      ),
+    );
+  }
+}
+
+/// Miuix 顶栏：悬浮在内容上方。展开时左边 32sp 大标题、底色透明；
+/// 往下滚动时大标题上移淡出、高度收窄，换成居中的小标题，底色渐渐变成半透明毛玻璃并出现细分隔线。
+class _MiuixTopBar extends StatelessWidget {
+  const _MiuixTopBar({required this.title, required this.t, required this.tokens});
+
+  final String title;
+  final double t;
+  final MiuixTokens tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final t = this.t.clamp(0.0, 1.0);
+    final height = lerpDouble(TopBar.miuixExpandedHeight, TopBar.miuixCollapsedHeight, t)!;
+    final big = theme.textTheme.headlineMedium?.copyWith(color: scheme.onSurface, height: 1.25);
+    final small = theme.textTheme.titleMedium?.copyWith(
+      color: scheme.onSurface,
+      fontWeight: FontWeight.w600,
+    );
+    final bg = theme.scaffoldBackgroundColor;
+    final blur = tokens.blurNav;
+    // miuix 顶栏的玻璃底（ActionBarMask），随收起程度渐渐出现；底下一条细分隔线。
+    final background = DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: tokens.divider.withValues(alpha: t), width: 0.5),
+        ),
+      ),
+      child: Glass(
+        shape: const RoundedRectangleBorder(),
+        material: GlassMaterial.actionBar(context),
+        opacity: t,
+        enabled: blur,
+        fallback: bg,
+        child: const SizedBox.expand(),
+      ),
+    );
+    final bigOpacity = (1 - t * 1.8).clamp(0.0, 1.0);
+    final smallOpacity = ((t - 0.45) / 0.55).clamp(0.0, 1.0);
+    return SizedBox(
+      height: height,
+      child: Stack(
+        children: [
+          Positioned.fill(child: background),
+          if (bigOpacity > 0)
+            Positioned(
+              left: 20,
+              right: 60,
+              top: 16 - 16 * t,
+              height: 44,
+              child: Opacity(
+                opacity: bigOpacity,
+                child: Transform.scale(
+                  scale: 1 - 0.12 * t,
+                  alignment: Alignment.centerLeft,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: AnimatedSwitcher(
+                      duration: Durations.medium1,
+                      layoutBuilder: (current, previous) =>
+                          Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                      child: Text(title, key: ValueKey(title), style: big, maxLines: 1),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (smallOpacity > 0)
+            Positioned.fill(
+              left: 60,
+              right: 60,
+              child: Opacity(
+                opacity: smallOpacity,
+                child: Center(child: Text(title, style: small, maxLines: 1)),
+              ),
+            ),
+          Positioned(right: 8, top: lerpDouble(16, 4, t), child: const _MoreMenu()),
         ],
       ),
     );
@@ -84,6 +173,30 @@ class _MoreMenu extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Text(label, style: style),
     );
+    final entries = [
+      item(_MenuItem.recognize, '听歌识曲'),
+      item(_MenuItem.listenTogether, '一起听'),
+      item(_MenuItem.settings, '设置'),
+      item(_MenuItem.account, '账户'),
+    ];
+    if (miuix) {
+      // Miuix：玻璃菜单，从按钮下方弹出、右对齐。
+      return Tooltip(
+        message: '更多',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () async {
+            final v = await showAppMenuAt<_MenuItem>(context, items: entries);
+            if (v != null && context.mounted) _onSelected(context, v);
+          },
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(Icons.more_vert_rounded, color: scheme.onSurface, size: 26),
+          ),
+        ),
+      );
+    }
     return PopupMenuButton<_MenuItem>(
       tooltip: '更多',
       position: PopupMenuPosition.under,
@@ -100,12 +213,7 @@ class _MoreMenu extends StatelessWidget {
               side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
             ),
       onSelected: (v) => _onSelected(context, v),
-      itemBuilder: (_) => [
-        item(_MenuItem.recognize, '听歌识曲'),
-        item(_MenuItem.listenTogether, '一起听'),
-        item(_MenuItem.settings, '设置'),
-        item(_MenuItem.account, '账户'),
-      ],
+      itemBuilder: (_) => entries,
       // Miuix 的操作按钮只有图标，没有圆形底。
       child: Container(
         width: miuix ? 44 : 40,

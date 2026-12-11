@@ -5,14 +5,14 @@ import '../../app/app.dart';
 import '../../data/format.dart';
 import '../../data/models.dart';
 import '../../state/account_controller.dart';
-import '../music/nav.dart';
-import '../social/social_widgets.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/cover_art.dart';
 import '../../widgets/playlist_card.dart';
 import '../../widgets/share.dart';
+import '../music/nav.dart';
+import '../social/social_widgets.dart';
 import 'track_list_view.dart';
-import '../../widgets/app_dialog.dart';
 
 /// 歌单内容：头部信息 + 播放全部 + 歌曲列表。歌单页和「我喜欢」共用。
 /// 别人的歌单在头部多一个「收藏」按钮。
@@ -236,7 +236,7 @@ class _InviteRow extends StatelessWidget {
     final me = account.profile;
     final members = info?.members ?? const <SocialUser>[];
     final creatorId = info?.creator?.userId ?? playlist.creatorId;
-    return showModalBottomSheet<void>(
+    return showAppBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

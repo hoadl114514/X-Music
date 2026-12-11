@@ -8,6 +8,7 @@ import '../state/account_controller.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
+import '../widgets/miuix_effects.dart';
 import 'app_info.dart';
 import 'services.dart';
 
@@ -83,6 +84,8 @@ class _NeteaseClientAppState extends State<NeteaseClientApp> {
                         ? MiuixTheme.dark(opts(miuixDark))
                         : AppTheme.fromSeed(darkSeed, Brightness.dark),
                     themeMode: settings.themeMode.mode,
+                    // Miuix：滚到头弹性回弹，没有 Android 的拉伸效果。
+                    scrollBehavior: miuix ? const MiuixScrollBehavior() : null,
                     scaffoldMessengerKey: AppScope.messengerKey,
                     home: const AppShell(),
                   );

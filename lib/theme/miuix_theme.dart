@@ -411,9 +411,7 @@ abstract final class MiuixTheme {
         showDragHandle: true,
         dragHandleColor: s.outline,
         dragHandleSize: const Size(40, 4),
-        modalBarrierColor: Colors.black.withValues(
-          alpha: brightness == Brightness.light ? 0.3 : 0.6,
-        ),
+        modalBarrierColor: const Color(0x33000000),
         shape: const RoundedSuperellipseBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(MiuixRadius.sheet)),
         ),
@@ -429,7 +427,8 @@ abstract final class MiuixTheme {
         shape: squircle(MiuixRadius.dialog),
         titleTextStyle: text.titleLarge?.copyWith(color: s.onSurface, fontWeight: FontWeight.w500),
         contentTextStyle: text.bodyLarge?.copyWith(color: s.onSurfaceVariant),
-        barrierColor: Colors.black.withValues(alpha: brightness == Brightness.light ? 0.3 : 0.6),
+        // 玻璃对话框后面只压暗一点（miuix GlassDialogDefaults.ScrimColor），模糊在对话框自己身上。
+        barrierColor: const Color(0x33000000),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: m.card,

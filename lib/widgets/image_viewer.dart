@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../api/netease_api.dart';
 import '../app/app.dart';
+import 'app_dialog.dart';
 import 'retry_image.dart';
 
 const _channel = MethodChannel('netease_client/share');
@@ -95,7 +96,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> with SingleTickerProv
 
   Future<void> _showActions() async {
     unawaited(HapticFeedback.selectionClick());
-    final action = await showModalBottomSheet<String>(
+    final action = await showAppBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(

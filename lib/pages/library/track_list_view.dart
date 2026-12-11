@@ -239,13 +239,17 @@ class _TrackListViewState extends State<TrackListView> {
                   tracks.isEmpty ? null : () => _play(tracks, 0),
                 ),
               ),
+              // 搜索框往上滚到顶后吸在顶部，随时可以搜；底色和页面一样，挡住下面滚过去的歌。
               if (widget.searchable && loaded && tracks.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: ListSearchField(
-                    controller: _search,
-                    hint: '搜索列表内 ${tracks.length} 首歌曲',
-                    matched: shown?.length,
-                    onChanged: (v) => setState(() => _query = v.trim()),
+                PinnedHeaderSliver(
+                  child: ColoredBox(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    child: ListSearchField(
+                      controller: _search,
+                      hint: '搜索列表内 ${tracks.length} 首歌曲',
+                      matched: shown?.length,
+                      onChanged: (v) => setState(() => _query = v.trim()),
+                    ),
                   ),
                 ),
               if (widget.onRemoveSongs != null && loaded && tracks.isNotEmpty)

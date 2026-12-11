@@ -109,7 +109,7 @@ class SongTile extends StatelessWidget {
                   Row(
                     children: [
                       if (song.origin.label case final label? when showOrigin) ...[
-                        OriginBadge(label),
+                        OriginBadge(label, cover: song.origin == SongOrigin.cover),
                         const SizedBox(width: 6),
                       ],
                       Expanded(
@@ -147,26 +147,30 @@ class SongTile extends StatelessWidget {
 
 /// 「原唱」/「翻唱」小标签，和网易云官方客户端一样放在歌手前面。
 class OriginBadge extends StatelessWidget {
-  const OriginBadge(this.text, {super.key});
+  const OriginBadge(this.text, {super.key, this.cover = false});
 
   final String text;
 
+  /// 翻唱用橙色，和原唱的主题色区分开。
+  final bool cover;
+
+  /// 翻唱标签的颜色：浅色下深一点的橙，深色下亮一点的橙，都和蓝色主题色拉开。
+  static Color coverColor(BuildContext context) => Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFFFFA24C)
+      : const Color(0xFFE07A10);
+
   @override
   Widget build(BuildContext context) {
+    final color = cover ? coverColor(context) : context.scheme.primary;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
       decoration: BoxDecoration(
-        border: Border.all(color: context.scheme.primary.withValues(alpha: 0.7)),
+        border: Border.all(color: color.withValues(alpha: 0.7)),
         borderRadius: BorderRadius.circular(AppRadius.tag),
       ),
       child: Text(
         text,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: context.scheme.primary,
-          height: 1.3,
-        ),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color, height: 1.3),
       ),
     );
   }

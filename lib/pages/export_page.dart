@@ -247,7 +247,7 @@ Future<void> exportCookie(BuildContext context) async {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('我已了解，复制')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('复制')),
       ],
     ),
   );

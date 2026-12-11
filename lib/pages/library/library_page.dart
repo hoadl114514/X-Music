@@ -6,6 +6,7 @@ import '../../shell/page_visit.dart';
 import '../../shell/player_bar.dart';
 import '../../state/account_controller.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/cover_art.dart';
 import '../../widgets/entry_card.dart';
 import '../../widgets/playlist_card.dart';
@@ -16,7 +17,6 @@ import '../music/recent_page.dart';
 import 'followed_artists_page.dart';
 import 'playlist_editor.dart';
 import 'playlist_page.dart';
-import '../../widgets/app_dialog.dart';
 
 /// 底部「我的」标签：我喜欢的音乐、最近播放、听歌排行和艺人入口、创建的歌单、收藏的歌单，以及歌单管理。
 class LibraryPage extends StatefulWidget {
@@ -79,8 +79,14 @@ class _LibraryPageState extends State<LibraryPage> {
 
     return RefreshIndicator(
       onRefresh: _reload,
+      edgeOffset: topBarsInset(context),
       child: ListView(
-        padding: EdgeInsets.fromLTRB(0, 12, 0, 32 + floatingBarsInset(context)),
+        padding: EdgeInsets.fromLTRB(
+          0,
+          12 + topBarsInset(context),
+          0,
+          32 + floatingBarsInset(context),
+        ),
         children: [
           Padding(
             padding: EdgeInsets.symmetric(horizontal: hPad),
@@ -203,7 +209,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
 /// 收藏的歌单的「更多」菜单：分享到动态、取消收藏。
 Future<void> _showCollectedSheet(BuildContext context, Playlist playlist) {
-  return showModalBottomSheet<void>(
+  return showAppBottomSheet<void>(
     context: context,
     backgroundColor: context.colors.surfaceHigh,
     showDragHandle: true,

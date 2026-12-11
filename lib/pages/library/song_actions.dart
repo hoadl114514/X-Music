@@ -5,6 +5,7 @@ import '../../data/models.dart';
 import '../../state/account_controller.dart';
 import '../../state/player_controller.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/cover_art.dart';
 import '../../widgets/share.dart';
 import '../login_page.dart';
@@ -14,7 +15,7 @@ import '../now_playing/song_menu.dart';
 /// 歌曲列表每行右侧「⋮」的菜单：下一首播放、喜欢、收藏到歌单、评论、分享、歌手、专辑。
 /// [onRemove] 不为 null 时多一项「从歌单中删除」。
 Future<void> showSongActions(BuildContext context, Song song, {VoidCallback? onRemove}) =>
-    showModalBottomSheet<void>(
+    showAppBottomSheet<void>(
       context: context,
       backgroundColor: context.colors.surfaceHigh,
       showDragHandle: true,

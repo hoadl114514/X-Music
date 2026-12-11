@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/models.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/copy_sheet.dart';
 import '../../widgets/free_copy_page.dart';
 
@@ -19,7 +20,7 @@ String lyricsText(Iterable<LyricLine> lines, {bool translation = false, bool rom
 /// 长按某一行歌词：复制这一行，或进入批量选择。
 Future<void> showLyricLineActions(BuildContext context, Song song, Lyrics lyrics, int index) {
   final line = lyrics.lines[index];
-  return showModalBottomSheet<void>(
+  return showAppBottomSheet<void>(
     context: context,
     backgroundColor: context.colors.surfaceHigh,
     showDragHandle: true,

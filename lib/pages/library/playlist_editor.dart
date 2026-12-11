@@ -6,12 +6,12 @@ import '../../app/app.dart';
 import '../../data/models.dart';
 import '../../state/account_controller.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/cover_art.dart';
 import '../../widgets/image_pick.dart';
 import '../../widgets/playlist_card.dart';
 import '../login_page.dart';
 import 'playlist_page.dart';
-import '../../widgets/app_dialog.dart';
 
 /// 歌单名最长 40 个字，简介最长 1000 个字（和官方客户端一致）。
 const _maxName = 40;
@@ -129,7 +129,7 @@ Future<void> showPlaylistManageSheet(
   Playlist playlist, {
   VoidCallback? onDeleted,
 }) {
-  return showModalBottomSheet<void>(
+  return showAppBottomSheet<void>(
     context: context,
     backgroundColor: context.colors.surfaceHigh,
     showDragHandle: true,
