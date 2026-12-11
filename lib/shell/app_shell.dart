@@ -6,7 +6,6 @@ import '../app/app.dart';
 import '../pages/home_page.dart';
 import '../pages/library/library_page.dart';
 import '../pages/music/discover_page.dart';
-import '../pages/create_sheet.dart';
 import '../pages/search_page.dart';
 import '../state/player_controller.dart';
 import '../widgets/motion.dart';
@@ -117,13 +116,10 @@ class _AppShellState extends State<AppShell> {
         bottomNavigationBar: FloatingBottomBar(
           navigation: PillNavBar(
             selectedIndex: _tab,
-            // 最后一个是「创建」：不切页面，弹出创建面板。
-            onTap: (i) =>
-                i < Destination.tabs.length ? _go(Destination.tabs[i]) : showCreateSheet(context),
+            onTap: (i) => _go(Destination.tabs[i]),
             items: [
               for (final d in Destination.tabs)
                 PillNavItem(icon: d.outlinedIcon, selectedIcon: d.icon, label: d.shortLabel),
-              const PillNavItem(icon: Icons.add_circle_outline_rounded, label: '创建'),
             ],
           ),
         ),

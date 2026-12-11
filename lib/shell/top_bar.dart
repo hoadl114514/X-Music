@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../pages/listen_together_page.dart';
 import '../pages/login_page.dart';
 import '../pages/music/nav.dart';
 import '../pages/recognize_page.dart';
@@ -7,7 +8,7 @@ import '../pages/settings_page.dart';
 import '../state/account_controller.dart';
 import '../theme/app_theme.dart';
 
-/// 顶栏：左边当前页面的大标题，右边「⋮」菜单（听歌识曲、设置、账户）。搜索放在底栏的「搜索」标签里。
+/// 顶栏：左边当前页面的大标题，右边「⋮」菜单（听歌识曲、一起听、设置、账户）。搜索放在底栏的「搜索」标签里。
 class TopBar extends StatelessWidget {
   const TopBar({super.key, required this.title});
 
@@ -39,9 +40,9 @@ class TopBar extends StatelessWidget {
   }
 }
 
-enum _MenuItem { recognize, settings, account }
+enum _MenuItem { recognize, listenTogether, settings, account }
 
-/// 右上角的圆形「⋮」按钮，点开一个圆角菜单：听歌识曲、设置、账户。
+/// 右上角的圆形「⋮」按钮，点开一个圆角菜单：听歌识曲、一起听、设置、账户。
 class _MoreMenu extends StatelessWidget {
   const _MoreMenu();
 
@@ -49,6 +50,8 @@ class _MoreMenu extends StatelessWidget {
     switch (item) {
       case _MenuItem.recognize:
         RecognizePage.open(context);
+      case _MenuItem.listenTogether:
+        ListenTogetherPage.open(context);
       case _MenuItem.settings:
         SubPage.push(context, const SubPage(title: '设置', body: SettingsPage()));
       case _MenuItem.account:
@@ -86,6 +89,7 @@ class _MoreMenu extends StatelessWidget {
       onSelected: (v) => _onSelected(context, v),
       itemBuilder: (_) => [
         item(_MenuItem.recognize, '听歌识曲'),
+        item(_MenuItem.listenTogether, '一起听'),
         item(_MenuItem.settings, '设置'),
         item(_MenuItem.account, '账户'),
       ],
