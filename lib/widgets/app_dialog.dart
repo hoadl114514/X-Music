@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/material.dart';
@@ -452,10 +454,10 @@ class _GlassMenuRoute<T> extends PopupRoute<T> {
   }
 
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 280);
+  Duration get transitionDuration => const Duration(milliseconds: 460);
 
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 180);
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 200);
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> _) {
@@ -463,10 +465,17 @@ class _GlassMenuRoute<T> extends PopupRoute<T> {
     final anchor = position.toRect(Offset.zero & size);
     _anchor = anchor;
     final alignRight = anchor.center.dx > size.width / 2;
-    final curved = CurvedAnimation(
+    // miuix ListPopup：展开进度走弹簧（dampingRatio 0.82、stiffness 362.5，会略微冲过头再回来），
+    // 缩放 0.15 → 1 从锚点那个角长出来，同时从上往下揭开；透明度 200ms 淡入。
+    final fraction = CurvedAnimation(
       parent: animation,
-      curve: Curves.easeOutCubic,
+      curve: const _SpringCurve(dampingRatio: 0.82, stiffness: 362.5, duration: 0.46),
       reverseCurve: Curves.easeInCubic,
+    );
+    final alpha = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0, 200 / 460),
+      reverseCurve: Curves.linear,
     );
     const shape = RoundedSuperellipseBorder(
       borderRadius: BorderRadius.all(Radius.circular(MiuixRadius.popup)),
@@ -511,21 +520,61 @@ class _GlassMenuRoute<T> extends PopupRoute<T> {
         removeBottom: true,
         child: CustomSingleChildLayout(
           delegate: _MenuLayout(anchor, alignRight, MediaQuery.paddingOf(context)),
-          child: FadeTransition(
-            opacity: curved,
-            child: ScaleTransition(
-              scale: Tween<double>(begin: 0.8, end: 1).animate(curved),
-              alignment: alignRight ? Alignment.topRight : Alignment.topLeft,
-              child: _HideWhenClosing(
-                closing: _closing,
-                child: TapRegion(onTapOutside: _dismissOutside, child: menu),
-              ),
+          child: AnimatedBuilder(
+            animation: animation,
+            child: _HideWhenClosing(
+              closing: _closing,
+              child: TapRegion(onTapOutside: _dismissOutside, child: menu),
             ),
+            builder: (context, child) {
+              final f = fraction.value;
+              return Opacity(
+                opacity: alpha.value.clamp(0.0, 1.0),
+                child: Transform.scale(
+                  scale: 0.15 + 0.85 * f,
+                  alignment: alignRight ? Alignment.topRight : Alignment.topLeft,
+                  child: ClipRect(clipper: _RevealClipper(f.clamp(0.0, 1.0)), child: child),
+                ),
+              );
+            },
           ),
         ),
       ),
     );
   }
+}
+
+/// 欠阻尼弹簧从 0 到 1 的位移曲线（初速度 0），[duration] 秒内走完。
+/// 会略微超过 1 再回落，模拟 Compose 的 `spring(dampingRatio, stiffness)`。
+class _SpringCurve extends Curve {
+  const _SpringCurve({required this.dampingRatio, required this.stiffness, required this.duration});
+
+  final double dampingRatio;
+  final double stiffness;
+  final double duration;
+
+  @override
+  double transformInternal(double t) {
+    final w = math.sqrt(stiffness);
+    final z = dampingRatio;
+    final wd = w * math.sqrt(1 - z * z);
+    final time = t * duration;
+    final decay = math.exp(-z * w * time);
+    return 1 - decay * (math.cos(wd * time) + z * w / wd * math.sin(wd * time));
+  }
+}
+
+/// 从顶部往下揭开：只露出上面 [progress] 比例的高度。
+class _RevealClipper extends CustomClipper<Rect> {
+  _RevealClipper(this.progress);
+
+  final double progress;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(-40, -40, size.width + 80, 40 + size.height * progress);
+
+  @override
+  bool shouldReclip(_RevealClipper old) => old.progress != progress;
 }
 
 /// [closing] 变成 true 时快速淡出并且不再响应触摸。
