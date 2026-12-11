@@ -172,7 +172,11 @@ class _AppShellState extends State<AppShell> {
       child: Scaffold(
         body: SafeArea(
           bottom: false,
-          child: context.miuix != null ? _miuixBody(context) : _materialBody(),
+          // 用 Scaffold 给 body 的 MediaQuery（已经去掉键盘高度、加上底栏高度），
+          // 不能用外面的 context：那样键盘高度会被算两次，内容区被压扁。
+          child: Builder(
+            builder: (context) => context.miuix != null ? _miuixBody(context) : _materialBody(),
+          ),
         ),
         // 内容延伸到播放条和底栏下面，两者悬浮在内容上方。
         extendBody: true,

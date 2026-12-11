@@ -80,4 +80,37 @@ void main() {
     settings.clearSearchHistory();
     expect(settings.searchHistory, isEmpty);
   });
+
+  testWidgets('hot searches stay visible above the keyboard', (tester) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = MockClient((r) async {
+      final Object body = r.url.path.endsWith('/hotsearchlist/get')
+          ? {
+              'code': 200,
+              'data': [
+                for (var i = 0; i < 12; i++) {'searchWord': '热搜$i'},
+              ],
+            }
+          : {'code': 200};
+      return http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});
+    });
+    final f = await fakeServices(client: client);
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    await tester.pump();
+    await tester.tap(find.byTooltip('搜索').last);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // 键盘弹出：内容区只扣一次键盘高度，热搜还在可见区域里。
+    tester.view.viewInsets = const FakeViewPadding(bottom: 360);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final list = tester.getRect(find.byType(ListView).first);
+    expect(list.height, greaterThan(300));
+    expect(find.text('热搜11').hitTestable(), findsOneWidget);
+  });
 }
