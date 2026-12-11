@@ -43,8 +43,7 @@ void main() {
     await settle();
     expect(full(), isFalse);
     expect(gap(), 12, reason: '不在一起听房间时浮条下只留一小段空白');
-    // 收藏到歌单只在封面页；上一首、播放、下一首在浮条里。
-    expect(find.byTooltip('收藏到歌单').hitTestable(), findsNothing);
+    // 上一首、播放、下一首在浮条里。
     expect(find.byTooltip('上一首').hitTestable(), findsOneWidget);
     expect(find.byTooltip('下一首').hitTestable(), findsOneWidget);
     expect(find.byTooltip('播放').hitTestable(), findsOneWidget);
@@ -58,7 +57,6 @@ void main() {
     await settle();
     expect(full(), isTrue);
     expect(gap(), ListenTogetherBar.defaultIdleGap);
-    expect(find.byTooltip('收藏到歌单').hitTestable(), findsOneWidget);
 
     // 到百科页：控制收成浮条。
     await tester.fling(pages, const Offset(400, 0), 1500);
@@ -67,5 +65,69 @@ void main() {
     expect(full(), isFalse);
     expect(gap(), 12);
   });
-}
 
+  testWidgets('收藏按钮：一个面板里勾选我喜欢的音乐和自己的歌单，点完成一起生效', (tester) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final paths = <String>[];
+    http.Response json(Object body) => http.Response.bytes(
+      utf8.encode(jsonEncode(body)),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        final path = req.url.path;
+        paths.add(path);
+        if (path == '/api/nuser/account/get') {
+          return json({
+            'code': 200,
+            'profile': {'userId': 1, 'nickname': '我'},
+          });
+        }
+        if (path == '/api/user/playlist') {
+          return json({
+            'code': 200,
+            'playlist': [
+              {
+                'id': 42,
+                'name': '通勤',
+                'trackCount': 3,
+                'creator': {'userId': 1, 'nickname': '我'},
+              },
+            ],
+          });
+        }
+        return json({'code': 200});
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    await f.services.player.playQueue([song('1')], title: '测试');
+    await f.services.player.pause();
+    await tester.pump();
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await tester.tap(find.byTooltip('歌词'));
+    await settle();
+    await tester.tap(find.byTooltip('收藏').hitTestable());
+    await settle();
+    expect(find.text('收藏到'), findsOneWidget);
+    expect(find.text('我喜欢的音乐'), findsOneWidget);
+    await tester.tap(find.text('我喜欢的音乐'));
+    await tester.tap(find.text('通勤'));
+    await settle();
+    expect(find.byIcon(Icons.check_circle_rounded), findsNWidgets(2));
+    await tester.tap(find.text('完成'));
+    await settle();
+    expect(find.text('收藏到'), findsNothing);
+    expect(paths.any((p) => p.contains('radio/like')), isTrue);
+    expect(paths.any((p) => p.contains('manipulate/tracks')), isTrue);
+    expect(f.services.account.isLiked('1'), isTrue);
+  });
+}

@@ -43,6 +43,13 @@ Future<void> showAddToPlaylistSheet(BuildContext context, Song song) {
   return _sheet(context, _AddToPlaylistSheet(song: song));
 }
 
+/// 播放页的「收藏」（类 Spotify）：一个面板里勾选「我喜欢的音乐」和自己的歌单，点「完成」一起生效。
+/// 「我喜欢的音乐」按当前状态预先勾上，取消勾选就是取消喜欢；其它歌单只能往里加。
+Future<void> showSaveSongSheet(BuildContext context, Song song) {
+  if (!AccountScope.read(context).isLoggedIn) return LoginPage.open(context);
+  return _sheet(context, _SaveSongSheet(song: song));
+}
+
 /// 定时关闭。
 Future<void> showSleepTimerSheet(BuildContext context) => _sheet(context, const _SleepSheet());
 
@@ -100,6 +107,147 @@ class _AddToPlaylistSheet extends StatelessWidget {
                           ),
                       ],
                     ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SaveSongSheet extends StatefulWidget {
+  const _SaveSongSheet({required this.song});
+
+  final Song song;
+
+  @override
+  State<_SaveSongSheet> createState() => _SaveSongSheetState();
+}
+
+class _SaveSongSheetState extends State<_SaveSongSheet> {
+  late bool _liked = AccountScope.read(context).isLiked(widget.song.id);
+  final _picked = <String>{};
+  bool _busy = false;
+
+  Future<void> _done() async {
+    final account = AccountScope.read(context);
+    final nav = Navigator.of(context);
+    final song = widget.song;
+    setState(() => _busy = true);
+    final msgs = <String>[];
+    try {
+      if (_liked != account.isLiked(song.id)) {
+        await account.toggleLike(song.id);
+        msgs.add(_liked ? '已添加到我喜欢的音乐' : '已从我喜欢的音乐移除');
+      }
+      final names = <String>[];
+      for (final p in account.addablePlaylists) {
+        if (!_picked.contains(p.id)) continue;
+        await account.addToPlaylist(p, song);
+        names.add(p.name);
+      }
+      if (names.isNotEmpty) msgs.add('已收藏到「${names.join('」「')}」');
+      nav.pop();
+      if (msgs.isNotEmpty) AppScope.toast(msgs.join('，'));
+    } catch (e) {
+      if (mounted) setState(() => _busy = false);
+      AppScope.toast('收藏失败：$e');
+    }
+  }
+
+  Widget _check(bool on) => AnimatedSwitcher(
+    duration: const Duration(milliseconds: 150),
+    transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+    child: Icon(
+      on ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+      key: ValueKey(on),
+      size: 26,
+      color: on ? context.colors.accent : context.colors.textSecondary,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final account = AccountScope.of(context);
+    final own = account.addablePlaylists;
+    final likedList = account.likedPlaylist;
+    final changed = _picked.isNotEmpty || _liked != account.isLiked(widget.song.id);
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.6,
+        child: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('收藏到', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
+            Expanded(
+              child: ListView(
+                children: [
+                  ListTile(
+                    leading: SizedBox.square(
+                      dimension: 44,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.colors.accent.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Icon(Icons.favorite_rounded, color: context.colors.accent),
+                      ),
+                    ),
+                    title: const Text('我喜欢的音乐'),
+                    subtitle: likedList == null ? null : Text('${likedList.trackCount} 首'),
+                    trailing: _check(_liked),
+                    onTap: _busy ? null : () => setState(() => _liked = !_liked),
+                  ),
+                  if (own.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      child: Text(
+                        '我的歌单',
+                        style: TextStyle(fontSize: 13, color: context.colors.textSecondary),
+                      ),
+                    ),
+                  for (final p in own)
+                    ListTile(
+                      leading: SizedBox(
+                        width: 44,
+                        child: CoverArt(
+                          palette: p.palette,
+                          seed: p.id,
+                          imageUrl: p.coverUrl,
+                          fallbackImage: playlistCoverFallback(context, p),
+                          radius: 6,
+                        ),
+                      ),
+                      title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('${p.trackCount} 首'),
+                      trailing: _check(_picked.contains(p.id)),
+                      onTap: _busy
+                          ? null
+                          : () => setState(
+                              () =>
+                                  _picked.contains(p.id) ? _picked.remove(p.id) : _picked.add(p.id),
+                            ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton(
+                  onPressed: _busy ? null : (changed ? _done : Navigator.of(context).pop),
+                  child: _busy
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('完成'),
+                ),
+              ),
             ),
           ],
         ),

@@ -10,7 +10,7 @@ import '../../widgets/copy_sheet.dart';
 import '../../widgets/cover_art.dart';
 import '../../widgets/flow_background.dart';
 import '../../widgets/image_viewer.dart';
-import '../../widgets/like_button.dart';
+import '../../state/account_controller.dart';
 import '../../widgets/round_icon_button.dart';
 import '../../widgets/share.dart';
 import 'lyrics_view.dart';
@@ -299,7 +299,8 @@ class _TopBar extends StatelessWidget {
           ),
           RoundIconButton(
             icon: Icons.more_horiz_rounded,
-            onPressed: () => showSongMenu(context, onWiki: () => onPage(_NowPlayingPageState._wikiPage)),
+            onPressed: () =>
+                showSongMenu(context, onWiki: () => onPage(_NowPlayingPageState._wikiPage)),
             tooltip: '更多',
             color: Colors.white,
             iconSize: 24,
@@ -592,47 +593,31 @@ class _TitleRow extends StatelessWidget {
             ),
           ),
         ),
-        // 封面页：喜欢、收藏到歌单；歌词页、百科页只留喜欢（播放控制在底部浮条里）。
-        _GlassCircle(
-          size: large ? 44 : 40,
-          child: LikeButton(
-            songId: song.id,
-            size: large ? 44 : 40,
-            iconSize: large ? 24 : 22,
-            color: Colors.white,
-          ),
-        ),
-        if (large) ...[
-          const SizedBox(width: 10),
-          _GlassCircle(
-            size: 44,
-            child: RoundIconButton(
-              icon: Icons.playlist_add_rounded,
-              tooltip: '收藏到歌单',
-              color: Colors.white,
-              size: 44,
-              iconSize: 24,
-              onPressed: () => showAddToPlaylistSheet(context, song),
-            ),
-          ),
-        ],
+        // 收藏（类 Spotify）：圆圈加号，已喜欢时是实心的勾；点开选「我喜欢的音乐」或其它歌单。
+        _SaveButton(song: song, large: large),
       ],
     );
   }
 }
 
-/// 圆形毛玻璃底，里面放一个图标按钮。
-class _GlassCircle extends StatelessWidget {
-  const _GlassCircle({required this.size, required this.child});
+class _SaveButton extends StatelessWidget {
+  const _SaveButton({required this.song, required this.large});
 
-  final double size;
-  final Widget child;
+  final Song song;
+  final bool large;
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: size,
-    child: PlayerGlass(child: child),
-  );
+  Widget build(BuildContext context) {
+    final liked = AccountScope.of(context).isLiked(song.id);
+    return RoundIconButton(
+      icon: liked ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded,
+      tooltip: '收藏',
+      color: liked ? context.colors.accent : Colors.white,
+      size: large ? 48 : 42,
+      iconSize: large ? 32 : 28,
+      onPressed: () => showSaveSongSheet(context, song),
+    );
+  }
 }
 
 /// 进度条下方居中的音质标签，点开选择。只列出这首歌提供的档位。

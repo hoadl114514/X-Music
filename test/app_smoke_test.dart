@@ -222,7 +222,7 @@ void main() {
     await pumpApp(tester);
     await tester.tap(find.text('歌曲1').last);
     await settle(tester);
-    expect(find.byTooltip('收藏到歌单'), findsOneWidget);
+    expect(find.byTooltip('收藏'), findsOneWidget);
     expect(find.byTooltip('一起听'), findsNothing);
     expect(find.byType(ListenTogetherBar), findsOneWidget);
     expect(find.byTooltip('退出房间'), findsNothing);
