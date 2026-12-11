@@ -107,6 +107,12 @@ class _SearchPageState extends State<SearchPage> {
           decoration: InputDecoration(
             hintText: '搜索音乐、歌手',
             border: InputBorder.none,
+            // 放大镜挪进输入框左侧，点它同样会搜索。
+            prefixIcon: IconButton(
+              onPressed: () => _search(_input.text),
+              tooltip: '搜索',
+              icon: const Icon(Icons.search_rounded, size: 22),
+            ),
             suffixIcon: ListenableBuilder(
               listenable: _input,
               builder: (context, _) => _input.text.isEmpty
@@ -128,11 +134,6 @@ class _SearchPageState extends State<SearchPage> {
             onPressed: () => RecognizePage.open(context),
             tooltip: '听歌识曲',
             icon: const Icon(Icons.graphic_eq_rounded),
-          ),
-          IconButton(
-            onPressed: () => _search(_input.text),
-            tooltip: '搜索',
-            icon: const Icon(Icons.search_rounded),
           ),
         ],
       ),
