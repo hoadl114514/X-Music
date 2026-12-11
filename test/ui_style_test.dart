@@ -81,4 +81,34 @@ void main() {
       greaterThan(before),
     );
   });
+
+  testWidgets('Miuix menus are non-modal: touching outside closes them and scrolls the page', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final f = await fakeServices();
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    await settle(tester);
+
+    await tester.tap(find.byTooltip('更多'));
+    await settle(tester);
+    expect(find.text('听歌识曲'), findsOneWidget);
+
+    final list = find.byType(Scrollable).first;
+    final before = tester.state<ScrollableState>(list).position.pixels;
+    await tester.dragFrom(const Offset(60, 600), const Offset(0, -200));
+    await settle(tester);
+    expect(find.text('听歌识曲'), findsNothing);
+    expect(tester.state<ScrollableState>(list).position.pixels, greaterThan(before));
+
+    // 菜单开着时再点「更多」只关菜单，不会马上又打开。
+    await tester.tap(find.byTooltip('更多'));
+    await settle(tester);
+    expect(find.text('听歌识曲'), findsOneWidget);
+    await tester.tap(find.byTooltip('更多'));
+    await settle(tester);
+    expect(find.text('听歌识曲'), findsNothing);
+  });
 }

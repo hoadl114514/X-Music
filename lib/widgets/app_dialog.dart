@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsRole;
 
@@ -336,6 +338,11 @@ Future<T?> showAppMenu<T>({
       constraints: constraints,
     );
   }
+  // 刚因为点了外面（多半就是这个按钮）关掉菜单：这一下只关不开。
+  if (_GlassMenuRoute.suppressNextOpen) {
+    _GlassMenuRoute.suppressNextOpen = false;
+    return Future.value();
+  }
   final navigator = Navigator.of(context);
   return navigator.push(
     _GlassMenuRoute<T>(
@@ -385,11 +392,64 @@ class _GlassMenuRoute<T> extends PopupRoute<T> {
   @override
   final String barrierLabel;
 
+  // 非模态：遮罩只压暗、不拦触摸，菜单外面的手指直接落到下面的页面上（能滑动、能点），
+  // 同时用 [TapRegion] 在手指按下时关掉菜单。
   @override
-  Color? get barrierColor => const Color(0x33000000);
+  Color? get barrierColor => null;
 
   @override
-  bool get barrierDismissible => true;
+  bool get barrierDismissible => false;
+
+  @override
+  Widget buildModalBarrier() => IgnorePointer(
+    child: FadeTransition(
+      opacity: animation!,
+      child: _HideWhenClosing(
+        closing: _closing,
+        child: const ColoredBox(color: Color(0x33000000), child: SizedBox.expand()),
+      ),
+    ),
+  );
+
+  /// 菜单开着时又点了打开它的按钮：这一下只关菜单，不再重新打开（见 [showAppMenu]）。
+  /// 下一次按下手指时清掉。
+  static bool suppressNextOpen = false;
+
+  /// 手指按在菜单外面时先把菜单淡出；等这根手指抬起再真正关掉路由。
+  /// （Navigator 出栈时会取消所有按着的手指，按下时就出栈的话，这一下滑动就滚不动页面了。）
+  final _closing = ValueNotifier(false);
+
+  /// 锚点（打开菜单的按钮）在屏幕上的位置。
+  Rect? _anchor;
+
+  void _dismissOutside(PointerDownEvent event) {
+    if (!isActive || !isCurrent || _closing.value) return;
+    _closing.value = true;
+    final router = GestureBinding.instance.pointerRouter;
+    if (_anchor?.contains(event.position) ?? false) {
+      suppressNextOpen = true;
+      void clear(PointerEvent e) {
+        if (e is! PointerDownEvent || e.pointer == event.pointer) return;
+        router.removeGlobalRoute(clear);
+        suppressNextOpen = false;
+      }
+
+      router.addGlobalRoute(clear);
+    }
+    void onEvent(PointerEvent e) {
+      if (e is! PointerUpEvent && e is! PointerCancelEvent) return;
+      router.removeGlobalRoute(onEvent);
+      if (isActive) navigator?.removeRoute(this);
+    }
+
+    router.addGlobalRoute(onEvent);
+  }
+
+  @override
+  void dispose() {
+    _closing.dispose();
+    super.dispose();
+  }
 
   @override
   Duration get transitionDuration => const Duration(milliseconds: 280);
@@ -401,6 +461,7 @@ class _GlassMenuRoute<T> extends PopupRoute<T> {
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> _) {
     final size = MediaQuery.sizeOf(context);
     final anchor = position.toRect(Offset.zero & size);
+    _anchor = anchor;
     final alignRight = anchor.center.dx > size.width / 2;
     final curved = CurvedAnimation(
       parent: animation,
@@ -455,13 +516,38 @@ class _GlassMenuRoute<T> extends PopupRoute<T> {
             child: ScaleTransition(
               scale: Tween<double>(begin: 0.8, end: 1).animate(curved),
               alignment: alignRight ? Alignment.topRight : Alignment.topLeft,
-              child: menu,
+              child: _HideWhenClosing(
+                closing: _closing,
+                child: TapRegion(onTapOutside: _dismissOutside, child: menu),
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// [closing] 变成 true 时快速淡出并且不再响应触摸。
+class _HideWhenClosing extends StatelessWidget {
+  const _HideWhenClosing({required this.closing, required this.child});
+
+  final ValueListenable<bool> closing;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: closing,
+    child: child,
+    builder: (context, hidden, child) => IgnorePointer(
+      ignoring: hidden,
+      child: AnimatedOpacity(
+        opacity: hidden ? 0 : 1,
+        duration: const Duration(milliseconds: 150),
+        child: child,
+      ),
+    ),
+  );
 }
 
 /// 菜单放在锚点下方 8 像素；放不下就放上方。左右按锚点对齐，离屏幕边缘至少 12。
