@@ -165,6 +165,87 @@ void main() {
     await listen.leave();
   });
 
+  test('picking a song from a playlist in a room reports the list first and is not undone by a stale snapshot', () async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final paths = <String>[];
+    final client = MockClient((req) async {
+      paths.add(req.url.path);
+      final body = switch (req.url.path) {
+        '/api/nuser/account/get' => {
+          'code': 200,
+          'profile': {'userId': 9, 'nickname': '我'},
+        },
+        '/eapi/listen/together/room/check' => {
+          'code': 200,
+          'data': {'joinable': true, 'status': 'AVAILABLE'},
+        },
+        // 房间一直是旧列表、旧指令：模拟服务端还没反映出本地刚换的列表。
+        '/eapi/listen/together/sync/playlist/get' => {
+          'code': 200,
+          'data': {
+            'playlist': {
+              'displayList': {
+                'result': [11, 12],
+              },
+              'version': [
+                {'userId': 7, 'version': 4},
+              ],
+            },
+            'playCommand': {
+              'userId': 7,
+              'clientSeq': 5,
+              'targetSongId': '12',
+              'playStatus': 'PAUSE',
+              'progress': 30000,
+              'serverSeq': now - 5000,
+              'commandType': 'GOTO',
+            },
+          },
+        },
+        '/api/v3/song/detail' => {
+          'code': 200,
+          'songs': [
+            for (final id in [11, 12])
+              {
+                'id': id,
+                'name': '歌$id',
+                'ar': [
+                  {'id': 1, 'name': '歌手'},
+                ],
+                'al': {'id': 1, 'name': '专辑'},
+                'dt': 240000,
+              },
+          ],
+        },
+        _ => {'code': 200},
+      };
+      return http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});
+    });
+    final f = await fakeServices(client: client);
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    final listen = f.services.listen;
+    await listen.join(
+      'https://st.music.163.com/listen-together/share/?songId=12&roomId=r1&inviterId=7',
+    );
+    final player = f.services.player;
+    expect(player.current?.id, '12');
+
+    // 一起听的回声窗口过了之后，从歌单里点了一首别的歌。
+    await Future<void>.delayed(const Duration(milliseconds: 2100));
+    paths.clear();
+    await player.playQueue([song('21'), song('22')], title: '歌单');
+    await pumpEventQueue();
+    final list = paths.indexOf('/eapi/listen/together/sync/list/command/report');
+    final command = paths.indexOf('/eapi/listen/together/play/command/report');
+    expect(list, isNonNegative, reason: '报了新列表');
+    expect(command, greaterThan(list), reason: '列表报完才报切歌');
+
+    await listen.pullNow();
+    expect(player.current?.id, '21', reason: '房间还是旧状态时不切回去');
+    expect([for (final s in player.queue) s.id], ['21', '22']);
+    await listen.leave();
+  });
+
   test('a longer room list (host FM got more songs) does not restart the current song', () async {
     final f = await fakeServices();
     final player = f.services.player;

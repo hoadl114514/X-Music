@@ -1128,9 +1128,12 @@ class ListenTogetherCommand {
 
 /// 一起听房间的快照：播放列表和最后一条指令（没有时为 null）。
 class ListenTogetherSnapshot {
-  const ListenTogetherSnapshot({required this.songIds, this.command});
+  const ListenTogetherSnapshot({required this.songIds, this.command, this.version = 0});
 
   final List<String> songIds;
+
+  /// 房间列表的版本号（各成员上报时带的版本里最大的）。再上报列表时要比它大，否则服务端可能不认。
+  final int version;
   final ListenTogetherCommand? command;
 }
 

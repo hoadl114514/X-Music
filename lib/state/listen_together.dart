@@ -71,6 +71,18 @@ class ListenTogether extends ChangeNotifier {
   String? _lastSongId;
   bool? _lastPlaying;
   List<String> _lastQueue = const [];
+
+  /// 本地上报的链：列表和指令按顺序发。
+  Future<void>? _reporting;
+  int _inFlight = 0;
+
+  /// 最近一次本地上报完成的时间：比它早发出的快照请求拿到的是旧状态，不照着做。
+  DateTime _localAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 刚上报、房间还没反映出来的列表，和等它的期限。
+  List<String>? _pendingQueue;
+  DateTime _pendingUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _pendingWindow = Duration(seconds: 8);
   Duration _lastPosition = Duration.zero;
   DateTime _lastPositionAt = DateTime.now();
 
@@ -167,6 +179,10 @@ class ListenTogether extends ChangeNotifier {
     _lastSongId = player.current?.id;
     _lastPlaying = player.isPlaying;
     _lastQueue = const [];
+    _reporting = null;
+    _inFlight = 0;
+    _pendingQueue = null;
+    _localAt = DateTime.fromMillisecondsSinceEpoch(0);
     _users = [?_me];
     player.addListener(_onPlayer);
     _poll = Timer.periodic(pollEvery, (_) => _pull());
@@ -198,23 +214,45 @@ class ListenTogether extends ChangeNotifier {
 
   /// 播放器变了就上报：换列表报列表，换歌报 GOTO，播放 / 暂停报 PLAY / PAUSE，拖进度报 SEEK。
   /// 刚照着房间指令操作过的变化不报。
+  ///
+  /// 加载中的变化先不记：等这首加载完再和切歌前的状态比，不然加载中记下了新歌，
+  /// 加载完就认不出换过歌，房间收不到 GOTO。
   void _onPlayer() {
     if (_roomId == null) return;
-    final song = player.current?.id;
-    final playing = player.isPlaying;
-    if (DateTime.now().isBefore(_suppressUntil) || player.isLoading) {
+    if (DateTime.now().isBefore(_suppressUntil)) {
       _remember();
       return;
     }
-    unawaited(_reportQueue());
-    if (song != _lastSongId) {
-      unawaited(_report('GOTO'));
-    } else if (playing != _lastPlaying) {
-      unawaited(_report(playing ? 'PLAY' : 'PAUSE'));
-    } else if (_jumped()) {
-      unawaited(_report('SEEK'));
-    }
+    if (player.isLoading) return;
+    final song = player.current?.id;
+    final playing = player.isPlaying;
+    final former = _lastSongId;
+    final command = song != former
+        ? 'GOTO'
+        : playing != _lastPlaying
+        ? (playing ? 'PLAY' : 'PAUSE')
+        : _jumped()
+        ? 'SEEK'
+        : null;
     _remember();
+    unawaited(_reportChange(command, former: former));
+  }
+
+  /// 先报列表再报指令：从歌单点歌时换了列表，房间得先有这个列表，GOTO 才指得到新歌。
+  /// 并行发的话 GOTO 可能先到，指向房间列表里没有的歌。
+  Future<void> _reportChange(String? command, {String? former}) {
+    final previous = _reporting;
+    _inFlight++;
+    final next = () async {
+      try {
+        await previous;
+        await _reportQueue();
+        if (command != null) await _report(command, former: former);
+      } finally {
+        _inFlight--;
+      }
+    }();
+    return _reporting = next;
   }
 
   void _remember() {
@@ -239,18 +277,23 @@ class ListenTogether extends ChangeNotifier {
     final ids = [for (final s in player.queue) s.id];
     if (ids.isEmpty || (!force && listEquals(ids, _lastQueue))) return;
     _lastQueue = ids;
+    _pendingQueue = ids;
+    _pendingUntil = DateTime.now().add(_pendingWindow);
+    _localAt = DateTime.now();
     try {
       await api.listenTogetherSyncList(id, userId: me, version: ++_version, songIds: ids);
     } catch (_) {
       // 上报失败不打断播放，下次变化再报。
+    } finally {
+      _localAt = DateTime.now();
     }
   }
 
-  Future<void> _report(String command) async {
+  Future<void> _report(String command, {String? former}) async {
     final id = _roomId;
     final song = player.current;
     if (id == null || song == null) return;
-    final former = _lastSongId;
+    former ??= _lastSongId;
     final seq = ++_seq;
     _sent.add(seq);
     while (_sent.length > 64) {
@@ -269,6 +312,8 @@ class ListenTogether extends ChangeNotifier {
       if (command == 'GOTO') await _sendHeartbeat();
     } catch (_) {
       // 同上。
+    } finally {
+      _localAt = DateTime.now();
     }
   }
 
@@ -293,12 +338,16 @@ class ListenTogether extends ChangeNotifier {
     final id = _roomId;
     if (id == null || _polling) return;
     _polling = true;
+    final startedAt = DateTime.now();
     try {
       final snap = await api.listenTogetherSnapshot(id);
       if (_roomId != id) return;
       final wasStruggling = struggling;
       _failures = 0;
       if (wasStruggling) notifyListeners();
+      if (snap.version > _version) _version = snap.version;
+      // 这次快照是在本地上报完之前请求的，里面还是旧状态，照着做会把刚点的歌又切回去。
+      if (_inFlight > 0 || startedAt.isBefore(_localAt)) return;
       await _apply(snap);
     } catch (_) {
       _failures++;
@@ -308,6 +357,10 @@ class ListenTogether extends ChangeNotifier {
     }
   }
 
+  /// 测试用：立即拉一次房间快照。
+  @visibleForTesting
+  Future<void> pullNow() => _pull();
+
   bool _isOurs(ListenTogetherCommand c) =>
       c.userId == account.profile?.userId && _sent.contains(c.clientSeq);
 
@@ -315,6 +368,14 @@ class ListenTogether extends ChangeNotifier {
     final c = snap.command;
     if (c != null && c.clientSeq > _seq) _seq = c.clientSeq;
     final ids = snap.songIds;
+    // 刚换了列表、房间还没跟上：先不照房间的旧列表改回去，等一会儿再看。
+    if (_pendingQueue case final pending?) {
+      if (listEquals(ids, pending) || !DateTime.now().isBefore(_pendingUntil)) {
+        _pendingQueue = null;
+      } else {
+        return;
+      }
+    }
     final listChanged = ids.isNotEmpty && !listEquals(ids, _lastQueue);
     final fresh = c != null && !_isOurs(c) && _seen != (c.serverTime, c.userId, c.clientSeq);
     if (c != null) _seen = (c.serverTime, c.userId, c.clientSeq);
