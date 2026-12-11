@@ -183,7 +183,7 @@ class _MiuixNavBar extends StatelessWidget {
     final blur = tokens.blurNav;
     final bar = DecoratedBox(
       decoration: BoxDecoration(
-        color: blur ? tokens.navBar.withValues(alpha: 0.88) : tokens.navBar,
+        color: blur ? tokens.navBar.withValues(alpha: 0.72) : tokens.navBar,
         border: Border(top: BorderSide(color: tokens.divider, width: 0.5)),
       ),
       child: Padding(

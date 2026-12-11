@@ -185,6 +185,9 @@ class FloatingBottomBar extends StatelessWidget {
             child: Padding(padding: EdgeInsets.only(bottom: 8), child: PlayerBar()),
           )
         : Column(mainAxisSize: MainAxisSize.min, children: [const PlayerBar(), nav]);
+    // Miuix 的底栏自己半透明并模糊后面的内容。外面再铺一层渐变的话，
+    // 模糊的就是已经被盖成接近不透明的底色，毛玻璃看不出来，所以这里不铺。
+    if (nav != null && context.miuix != null) return content;
     // 渐变铺在播放条和导航栏后面一整块，从透明过渡到页面底色。
     // 两者之间不再有一截不透明的底色，看不出黑边。
     return DecoratedBox(
