@@ -46,18 +46,43 @@ Future<void> showAddToPlaylistSheet(BuildContext context, Song song) {
 /// 定时关闭。
 Future<void> showSleepTimerSheet(BuildContext context) => _sheet(context, const _SleepSheet());
 
-class _AddToPlaylistSheet extends StatelessWidget {
+class _AddToPlaylistSheet extends StatefulWidget {
   const _AddToPlaylistSheet({required this.song});
 
   final Song song;
 
   @override
+  State<_AddToPlaylistSheet> createState() => _AddToPlaylistSheetState();
+}
+
+class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
+  bool _togglingLike = false;
+
+  Future<void> _toggleLike(AccountController account) async {
+    if (_togglingLike) return;
+    setState(() => _togglingLike = true);
+    final wasLiked = account.isLiked(widget.song.id);
+    try {
+      await account.toggleLike(widget.song.id);
+      AppScope.toast(wasLiked ? '已从「我喜欢的音乐」移除' : '已添加到「我喜欢的音乐」');
+    } catch (e) {
+      AppScope.toast('操作失败：$e');
+    } finally {
+      if (mounted) setState(() => _togglingLike = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final account = AccountScope.of(context);
+    final liked = account.isLiked(widget.song.id);
+    final likedPlaylist = account.likedPlaylist;
     final own = account.addablePlaylists;
+    final colors = context.colors;
+
     return SafeArea(
       child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.5,
+        height: MediaQuery.sizeOf(context).height * 0.56,
         child: Column(
           children: [
             const Padding(
@@ -65,41 +90,78 @@ class _AddToPlaylistSheet extends StatelessWidget {
               child: Text('收藏到歌单', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             ),
             Expanded(
-              child: own.isEmpty
-                  ? Center(
-                      child: Text(
-                        '还没有自己创建的歌单',
-                        style: TextStyle(color: context.colors.textSecondary),
+              child: ListView(
+                children: [
+                  ListTile(
+                    leading: SizedBox(
+                      width: 44,
+                      child: CoverArt(
+                        palette: const [Color(0xFFE85A9A), Color(0xFF6A4BC4), Color(0xFF1F1A3A)],
+                        seed: 'liked',
+                        imageUrl: likedPlaylist?.coverUrl,
+                        fallbackImage: likedPlaylist == null
+                            ? null
+                            : playlistCoverFallback(context, likedPlaylist),
+                        icon: Icons.favorite_rounded,
+                        radius: 8,
+                      ),
+                    ),
+                    title: const Text('我喜欢的音乐', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(
+                      likedPlaylist != null
+                          ? '${likedPlaylist.trackCount} 首${liked ? ' · 已喜欢' : ''}'
+                          : (liked ? '已喜欢' : '点击喜欢'),
+                    ),
+                    trailing: _togglingLike
+                        ? const SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            liked ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded,
+                            color: liked ? colors.accent : colors.textSecondary,
+                          ),
+                    onTap: () => _toggleLike(account),
+                  ),
+                  const Divider(indent: 16, endIndent: 16),
+                  if (own.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 28),
+                      child: Center(
+                        child: Text(
+                          '还没有其他可收藏的歌单',
+                          style: TextStyle(color: colors.textSecondary),
+                        ),
                       ),
                     )
-                  : ListView(
-                      children: [
-                        for (final p in own)
-                          ListTile(
-                            leading: SizedBox(
-                              width: 44,
-                              child: CoverArt(
-                                palette: p.palette,
-                                seed: p.id,
-                                imageUrl: p.coverUrl,
-                                fallbackImage: playlistCoverFallback(context, p),
-                                radius: 4,
-                              ),
-                            ),
-                            title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            subtitle: Text('${p.trackCount} 首'),
-                            onTap: () async {
-                              Navigator.of(context).pop();
-                              try {
-                                await account.addToPlaylist(p, song);
-                                AppScope.toast('已收藏到「${p.name}」');
-                              } catch (e) {
-                                AppScope.toast('收藏失败：$e');
-                              }
-                            },
+                  else
+                    for (final p in own)
+                      ListTile(
+                        leading: SizedBox(
+                          width: 44,
+                          child: CoverArt(
+                            palette: p.palette,
+                            seed: p.id,
+                            imageUrl: p.coverUrl,
+                            fallbackImage: playlistCoverFallback(context, p),
+                            radius: 8,
                           ),
-                      ],
-                    ),
+                        ),
+                        title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text('${p.trackCount} 首'),
+                        trailing: Icon(Icons.add_circle_outline_rounded, color: colors.textSecondary),
+                        onTap: () async {
+                          Navigator.of(context).pop();
+                          try {
+                            await account.addToPlaylist(p, widget.song);
+                            AppScope.toast('已收藏到「${p.name}」');
+                          } catch (e) {
+                            AppScope.toast('收藏失败：$e');
+                          }
+                        },
+                      ),
+                ],
+              ),
             ),
           ],
         ),

@@ -280,25 +280,35 @@ void main() {
     expect(third.repeat, Repeat.one);
   });
 
-  test('personal FM does not overwrite the remembered shuffle', () async {
+  test('personal FM defaults to infinite and temporary repeat-one is not persisted', () async {
     player.cyclePlayMode(); // 随机
     await player.playRadio(() async => [song('a'), song('b')], title: '私人 FM');
     expect(player.playMode, PlayMode.list);
-    player.cyclePlayMode(); // 单曲循环
-    player.cyclePlayMode(); // ∞
+    player.cyclePlayMode(); // 临时单曲循环
+    expect(player.playMode, PlayMode.one);
     expect(settings.playMode, 'shuffle');
+
+    // 重新打开私人 FM 仍然是无限模式。
+    await player.playRadio(() async => [song('c'), song('d')], title: '私人 FM');
+    expect(player.playMode, PlayMode.list);
+    expect(settings.playMode, 'shuffle');
+
+    // 切回普通队列恢复原本记住的随机播放。
     await player.playQueue(queue);
     expect(player.playMode, PlayMode.shuffle);
   });
 
-  test('turning off repeat-one in personal FM remembers list mode', () async {
-    await player.playRadio(() async => [song('a'), song('b')], title: '私人 FM');
+  test('starting personal FM from saved repeat-one still starts in infinite mode', () async {
+    player.cyclePlayMode(); // 随机
     player.cyclePlayMode(); // 单曲循环
     expect(settings.playMode, 'one');
-    player.cyclePlayMode(); // ∞
-    expect(settings.playMode, 'list');
-    await player.playQueue(queue);
+
+    await player.playRadio(() async => [song('a'), song('b')], title: '私人 FM');
     expect(player.playMode, PlayMode.list);
+    expect(settings.playMode, 'one');
+
+    await player.playQueue(queue);
+    expect(player.playMode, PlayMode.one);
   });
 
   test('a slow load for an old song does not override the new one', () async {

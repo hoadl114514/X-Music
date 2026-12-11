@@ -112,4 +112,79 @@ void main() {
     expect(md3Ctx.miuix, isNull);
     expect(find.text('百科'), findsNothing);
   });
+
+  testWidgets('播放页使用圆圈加号收藏且切换播放模式不弹提示', (tester) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    http.Response jsonResp(Object body) => http.Response(
+      jsonEncode(body),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        if (req.url.path == '/api/nuser/account/get') {
+          return jsonResp({
+            'code': 200,
+            'profile': {'userId': 1, 'nickname': '我'},
+          });
+        }
+        if (req.url.path == '/api/user/playlist') {
+          return jsonResp({
+            'code': 200,
+            'playlist': [
+              {
+                'id': 10,
+                'name': '我喜欢的音乐',
+                'specialType': 5,
+                'trackCount': 3,
+                'creator': {'userId': 1, 'nickname': '我'},
+              },
+              {
+                'id': 20,
+                'name': '自建歌单',
+                'trackCount': 5,
+                'creator': {'userId': 1, 'nickname': '我'},
+              },
+            ],
+          });
+        }
+        if (req.url.path == '/api/song/like/get') {
+          return jsonResp({'code': 200, 'ids': []});
+        }
+        return jsonResp({'code': 200});
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    await f.services.player.playQueue([song('1')], title: '测试');
+    await f.services.player.pause();
+    await tester.pump();
+
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await tester.tap(find.text('歌曲1').last);
+    await settle();
+
+    // 播放页去掉了独立的喜欢按钮，收藏图标为圆圈加号。
+    expect(find.byTooltip('喜欢'), findsNothing);
+    expect(find.byIcon(Icons.add_circle_outline_rounded), findsOneWidget);
+
+    // 切换播放模式不弹出 SnackBar 提示。
+    await tester.tap(find.byTooltip('列表循环'));
+    await settle();
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byTooltip('随机播放'), findsOneWidget);
+
+    // 点圆圈加号弹出面板：可选「我喜欢的音乐」或其他歌单。
+    await tester.tap(find.byTooltip('收藏到歌单'));
+    await settle();
+    expect(find.text('我喜欢的音乐'), findsOneWidget);
+    expect(find.text('自建歌单'), findsOneWidget);
+  });
 }

@@ -479,7 +479,10 @@ class PlayerController extends ChangeNotifier {
         if (extend != null)
           for (final s in songs) s.id,
       ]);
-    if (extend != null) _shuffle = false;
+    if (extend != null) {
+      _shuffle = false;
+      _repeat = Repeat.list;
+    }
     _queue = List.unmodifiable(songs);
     _shuffleNext = null;
     _upNext = null;
@@ -672,26 +675,10 @@ class PlayerController extends ChangeNotifier {
     _repeat = mode == PlayMode.one ? Repeat.one : Repeat.list;
   }
 
-  /// 私人 FM 里开单曲循环前记着的模式，关掉单曲循环时还原。
-  PlayMode? _modeBeforeRadioRepeat;
-
-  /// 记住用户选的模式。私人 FM 下只有「∞」和单曲循环：开单曲循环照记；
-  /// 关掉时还原开之前记的模式（随机还是随机），不把「∞」当成列表循环记下。
+  /// 记住用户选的模式。私人 FM 下的单曲循环只作临时切换，不写进设置，重新打开仍是无限模式。
   void _saveMode() {
-    final mode = playMode;
-    if (isRadio) {
-      if (mode == PlayMode.one) {
-        _modeBeforeRadioRepeat ??= _savedMode;
-      } else {
-        final before = _modeBeforeRadioRepeat ?? _savedMode;
-        _modeBeforeRadioRepeat = null;
-        _settings.playMode = (before == PlayMode.one ? PlayMode.list : before).name;
-        return;
-      }
-    } else {
-      _modeBeforeRadioRepeat = null;
-    }
-    _settings.playMode = mode.name;
+    if (isRadio) return;
+    _settings.playMode = playMode.name;
   }
 
   /// 当前播放模式：单曲循环优先于随机。

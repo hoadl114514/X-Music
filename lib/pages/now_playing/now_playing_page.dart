@@ -10,7 +10,6 @@ import '../../widgets/copy_sheet.dart';
 import '../../widgets/cover_art.dart';
 import '../../widgets/flow_background.dart';
 import '../../widgets/image_viewer.dart';
-import '../../widgets/like_button.dart';
 import '../../widgets/miuix_widgets.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/round_icon_button.dart';
@@ -805,18 +804,17 @@ class _TitleRow extends StatelessWidget {
             ),
           ),
         ),
-        // 封面页：喜欢、收藏到歌单。百科页和歌词页没有下面的播放控制，换成上一首、播放、下一首。
+        // 封面页：类 Spotify 的圆圈加号（点开选择收藏到「我喜欢的音乐」或其他歌单）。
+        // 百科页和歌词页没有下面的播放控制，换成上一首、播放、下一首。
         if (large) ...[
-          LikeButton(songId: song.id, size: 42, iconSize: 24, color: iconColor),
-          if (miuix) const SizedBox(width: 4),
           RoundIconButton(
-            icon: Icons.playlist_add_rounded,
+            icon: Icons.add_circle_outline_rounded,
             tooltip: '收藏到歌单',
             color: iconColor,
             filled: miuix,
             background: miuix ? subtleBg : null,
-            size: 40,
-            iconSize: 22,
+            size: 42,
+            iconSize: 25,
             onPressed: () => showAddToPlaylistSheet(context, song),
           ),
         ] else ...[
@@ -943,11 +941,7 @@ class _Controls extends StatelessWidget {
       children: [
         RoundIconButton(
           icon: icon,
-          onPressed: () {
-            player.cyclePlayMode();
-            final next = player.playMode;
-            AppScope.toast(next == PlayMode.list && radio ? '无限播放' : next.label);
-          },
+          onPressed: player.cyclePlayMode,
           tooltip: label,
           color: secondaryColor,
           size: 44,
