@@ -1,102 +1,129 @@
-<p align="center"><img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="96" alt="X-Music"></p>
+<p align="center">
+  <img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="96" alt="X-Music">
+</p>
 
-# X-Music
+<h1 align="center">X-Music</h1>
 
-一个基于 Flutter 开发的网易云音乐第三方客户端。
-小项目，不喜勿喷，有问题欢迎在 [issue](https://github.com/hoadl114514/X-Music/issues) 指出。
+<p align="center">
+  一个基于 Flutter 开发的网易云音乐第三方客户端，采用 <strong>Miuix</strong> 风格设计，专注纯粹的听歌体验。
+</p>
 
-> 当前版本：v0.1.6。已接入网易云接口和真实播放。目前只做手机端（Android + iOS）。
->
-> Releases 只提供 Android APK。iOS 暂无安装包，需要自己用 Xcode 构建。
->
-> 第三方客户端，与网易云音乐官方无关。
+<p align="center">
+  <a href="https://github.com/hoadl114514/X-Music/releases/latest">
+    <img src="https://img.shields.io/github/v/release/hoadl114514/X-Music?style=flat-square&color=3482FF" alt="Release">
+  </a>
+  <img src="https://img.shields.io/badge/Platform-Android%20%7C%20iOS-3482FF?style=flat-square" alt="Platform">
+  <img src="https://img.shields.io/badge/Flutter-3.47+-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter">
+</p>
 
-## 下载
+> 小项目，欢迎在 [Issues](https://github.com/hoadl114514/X-Music/issues) 反馈问题或建议。  
+> Releases 提供正式签名的 Android APK；iOS 暂不提供安装包，需自行使用 Xcode 构建。  
+> 本项目为第三方客户端，与网易云音乐官方无关。
 
-到 [Releases](https://github.com/hoadl114514/X-Music/releases) 下载 APK。大多数手机选 `arm64-v8a`，不确定就选 `universal`。
+---
 
-- 从 v0.1.0 起，安装包使用正式签名。之前的 alpha 版是 debug 签名，需要先卸载旧版再安装（登录状态和设置会清空）。
-- App 启动时会检查 GitHub 上的新正式版，有更新就弹窗提示；设置页「关于」下面也可以手动检查。
+## 界面预览
 
-| 首页 | 抽屉侧栏 | 播放页 | 播放页下滑 | 全屏歌词 |
-| --- | --- | --- | --- | --- |
-| ![](docs/preview/home.png) | ![](docs/preview/drawer.png) | ![](docs/preview/now-playing.png) | ![](docs/preview/now-playing-cards.png) | ![](docs/preview/lyrics.png) |
+| 首页（Miuix 浅色） | 发现页 | 播放页（双色卡片） | 歌词页（Miuix 暗色） |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/preview/home.png" width="210" alt="首页"> | <img src="docs/preview/discover.png" width="210" alt="发现页"> | <img src="docs/preview/now-playing.png" width="210" alt="播放页"> | <img src="docs/preview/lyrics.png" width="210" alt="歌词页"> |
 
-## 运行
+<p align="center">
+  <strong>横屏播放页（左栏封面与控制 · 右栏实时歌词 / 歌曲百科）</strong><br><br>
+  <img src="docs/preview/now-playing-landscape.png" width="760" alt="横屏播放页">
+</p>
 
-需要 Flutter 3.47+（Dart 3.13+）。
+---
+
+## 下载与安装
+
+前往 [Releases](https://github.com/hoadl114514/X-Music/releases) 下载最新正式版 Android APK：
+
+- 大多数现代 Android 手机请选择 `arm64-v8a`，不确定架构可选 `universal`。
+- 从 `v0.1.0` 起使用正式签名（附 `SHA256SUMS.txt` 校验）；更早的 alpha 版本为 debug 签名，升级前需先卸载旧版。
+- 应用启动时会自动检查 GitHub 最新正式版并弹窗提示更新，也可以在「设置 → 关于」中手动检查。
+
+---
+
+## 界面与交互设计
+
+- **Miuix 视觉语言（默认）**：参考 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) 打造的浅色 / 深色双色界面，支持悬浮毛玻璃胶囊底栏、毛玻璃迷你播放条、滚动折叠大标题、超椭圆分组卡片、弹性回弹与按压下沉反馈。
+- **官方 Miuix 矢量符号**：内置从 `miuix-icons-symbol` 提取并逐一核验的 HyperOS / Miuix 可变字重矢量符号，自动适配不同组件字重与视觉比例。
+- **双色卡片化播放页**：柔和的封面主色扩散背景，顶部居中「百科 | 封面 | 歌词」分段胶囊，底部 28dp 超椭圆控制卡片集成歌名、圆圈加号收藏、粗胶囊进度条、居中音质胶囊与大尺寸主控按钮。
+- **竖屏锁定 + 横屏播放页**：首页与常规子页锁定竖屏、不受设备自动旋转干扰；进入全屏播放页自动开放横竖屏旋转，横屏切换为左右分栏（左封面与控制，右歌词 / 百科一键切换）。
+- **双主题切换**：在「设置 → 主题设置」中可随时切换回 **Material 3** 沉浸暗色风格，支持 Android 12+ 动态取色与自定义强调色。
+
+---
+
+## 核心功能
+
+### 播放与音质
+- **高品质播放**：基于 `just_audio` 与 `audio_service`，完整接入通知栏、锁屏、耳机与蓝牙媒体按键（通知栏带喜欢按钮）；支持队列管理、进度拖动、定时关闭、无版权自动跳过与试听提示。
+- **完整音质体系**：自动探测当前歌曲实际提供的音质档位（标准 → 超清母带共 9 档），显示码率、采样率、位深与文件大小；支持移动网络独立音质设置。
+- **音频输出调校（Android）**：支持选择输出通道、位深（16/24 位整数、32 位浮点）、采样率以及 USB DAC 独占模式（Android 14+）。
+- **私人 FM**：默认无限漫游模式，支持推荐 / 熟悉 / 探索 / AI DJ / 运动 / 专注 / 深夜模式与「不喜欢」跳过；可临时切单曲循环，重新打开恢复无限播放。
+
+### 多源逐字歌词与歌曲百科
+- **三源自动调度**：同时支持网易云（YRC 逐字 / LRC 逐行）、[AMLL Hub](https://beta.amllhub.bikonoo.com/)（TTML 逐字，支持背景人声、对唱靠右、注音与段落）和 QQ 音乐（QRC 逐字客户端解密），支持翻译与罗马音开关、来源排序与手动切换、歌词偏移微调。
+- **丝滑滚动与复制**：逐字填色、逐帧平滑滚动、间奏三点呼吸动画；长按单句复制或批量多选复制（可附带翻译 / 罗马音），也支持长按歌名/歌手或自由选字复制。
+- **歌曲百科**：播放页右滑（或点击顶部「百科」）查看曲风、标签、语种、BPM、获奖记录、相似推荐、艺人信息与相关歌单。
+
+### 歌单、发现与搜索
+- **类 Spotify 收藏面板**：播放页圆圈加号一键打开收藏面板，顶部快速勾选/取消「我喜欢的音乐」，下方直接收藏到其他自建或共享歌单。
+- **音乐库与共享歌单**：支持创建普通/隐私/共享歌单、编辑歌单信息与封面、成员管理与邀请链接、查看每首歌的添加者，以及歌单内搜索与批量删除。
+- **首页与发现**：每日推荐、我喜欢的音乐、私人 FM、相似歌曲推荐、雷达歌单、歌单广场（分类筛选）、排行榜与最新音乐（按地区浏览）。
+- **搜索与听歌识曲**：支持单曲 / 歌单 / 歌手 / 专辑联想搜索与历史管理，搜索结果页按安卓返回手势逐级退回待搜索页；Android 端支持麦克风与内录（Android 10+）听歌识曲。
+
+### 一起听与系统链接直达
+- **一起听**：创建房间或通过邀请链接加入，与网易云官方客户端互通；切歌、播放/暂停、进度拖动实时同步，房内显示成员头像与底部管理条。
+- **在应用中打开受支持的链接（Android）**：支持直接点击或拉起网易云网页链接（`music.163.com`、`y.music.163.com`）、短链（`163cn.tv`、`163cn.link`）、一起听链接（`st.music.163.com`）与 `orpheus://` 协议，自动跳转播放单曲、打开歌单/专辑/歌手/用户主页或加入一起听房间（可在系统「应用信息 → 默认打开 → 支持的网址」中勾选启用）。
+
+### 账号、缓存与同步
+- **登录方式**：支持网易云 App 扫码登录或粘贴 Cookie（仅保存在本地），未登录也可搜索与试听免费标准音质。
+- **全量本地缓存**：边播边存当前音质音频，并缓存封面、歌词、音质信息与歌单/排行数据，断网可浏览音乐库；支持自定义总缓存上限与一键清理。
+- **听歌记录与用户主页**：支持同步最近播放与听歌排行计数（可在设置关闭）；支持查看歌手/用户主页、TA 的听歌状态与长按看图保存相册。
+
+---
+
+## 本地运行与构建
+
+环境要求：Flutter `3.47+`（Dart `3.13+`）。
 
 ```bash
 flutter pub get
 flutter run              # 连接 Android / iOS 设备或模拟器
 ```
 
-构建正式签名的 APK：在 `android/` 下新建 `key.properties`（已被 `.gitignore` 忽略），写入 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`，再运行 `flutter build apk --release`。没有这个文件时 release 包退回 debug 签名，只适合本地调试。
+- **构建正式签名 APK**：在 `android/` 下创建 `key.properties`（已被 `.gitignore` 忽略），配置 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`，执行 `flutter build apk --release`。无此文件时将自动回退为 debug 签名。
+- **构建测试包（可与正式版共存）**：执行 `X_MUSIC_TEST_BUILD=1 flutter build apk --release`（或 `--android-project-arg testBuild=true`），产物包名为 `io.github.hoadl114514.netease_client.debug`（桌面名 `X-Music Debug`）。
+- **离线检查与测试**：
+  ```bash
+  flutter analyze
+  flutter test           # 全部离线，不访问外网
+  ```
 
-构建测试包：`X_MUSIC_TEST_BUILD=1 flutter build apk --release`（或加 `--android-project-arg testBuild=true`）。测试包的包名是 `io.github.hoadl114514.netease_client.debug`，桌面名叫 X-Music Debug，可以和正式版同时安装，数据也互不影响。CI 每次推送构建的 APK 和 `flutter run` 装的包都是测试包；只有 Release 工作流出的是正式包名。
+---
 
-`web/` 目录只用于在浏览器里快速预览界面，不是发布目标（QQ 歌词解密依赖 64 位整数，Web 上不可用）。
+## 目录结构
 
-## 已实现
-
-- **登录**：扫码（用网易云 App 扫一扫）或粘贴 Cookie（需要包含 `MUSIC_U`，只保存在本机）。未登录也能搜索、播放免费歌曲的标准音质。
-- **搜索**：单曲 / 歌单 / 歌手 / 专辑，输入时联想，滚到底自动翻页；单曲结果标出「原唱 / 翻唱」；保留最近 20 条搜索历史（可单条删除或清空）。
-- **听歌识曲**（Android）：搜索页右上角的波形按钮或顶栏「⋮」菜单进入，可以听麦克风，也可以录手机内部声音（Android 10+）识别别的应用里正在放的歌；识别结果点一下播放，并发通知（锁屏和横幅都能看到）。指纹算法用 api-enhanced 的 `afp.js`，走网易云 `audio/match` 接口，不需要登录。
-- **首页 / 发现**：首页有每日推荐、我喜欢、私人 FM、「根据你喜爱的歌曲推荐」（每列 3 首横向翻页，可换一批，正在放的那首按钮变成暂停）、雷达歌单、推荐歌单；「发现」页分歌单广场（选分类，推荐 / 精品）、排行榜、最新音乐三个标签。私人 FM 可以点「不喜欢」，之后不再推荐并跳到下一首；放到倒数第二首就提前取下一批；可以选模式（推荐、熟悉、探索、AI DJ、运动、专注、深夜）。
-- **最新音乐**：「发现」里的第三个标签，按全部 / 华语 / 欧美 / 日本 / 韩国列出最近一周的新歌。
-- **我的**：底部「我的」有我喜欢的音乐，最近播放、听歌排行、关注的艺人三个入口，创建的歌单、共享歌单、收藏的歌单，切回来时后台刷新；点歌开始播放整张歌单。歌单没有封面或封面加载失败时，用第一首歌的封面。
-- **共享歌单**：新建时可选共享歌单。歌单名下面显示成员头像和「管理」：查看成员、分享邀请链接、移出成员、协作者退出。每首歌下面显示是谁添加的；协作者也能加歌、删歌。
-- **歌单管理**：音乐库里「新建」创建歌单，可设为隐私歌单（只有自己能看到）。自己的歌单在「⋮」里改名称、简介、封面、分享或删除；收藏的歌单在「⋮」里取消收藏。
-- **歌曲菜单**：歌曲列表每行右侧「⋮」：下一首播放、喜欢、收藏到歌单、分享链接、查看歌手、查看专辑。自己的歌单和「我喜欢」里多一项「从歌单中删除」，也能多选批量删除。
-- **播放**：just_audio；通知栏、锁屏、耳机和蓝牙按键都能控制，通知栏带喜欢按钮；上一首 / 下一首、随机、单曲循环（播放模式会记住，重启后沿用）、播放队列、拖动进度、定时关闭（预设时长或自定义小时 / 分钟）。无版权的歌自动跳过；只能试听时提示，歌词时间自动换算。
-- **音频输出**：设置里可以选移动网络播放音质、输出通道（Android 音频输出设备）、输出位深（16 / 24 位整数、32 位浮点）、输出采样率，以及 USB DAC 独占模式（Android 14 起）。
-- **音质**：只显示当前歌曲实际提供的档位（标准 → 超清母带共 9 档，来自 `song/music/detail/get`）。选中的档位同时设为默认；歌曲没有该档时自动选它有的最高档，账号权益不足时服务端降级并提示。
-- **歌词**：三个来源，网易云（YRC 逐字 / LRC 逐行）、QQ 音乐（QRC 逐字，客户端解密）和 [AMLL Hub](https://beta.amllhub.bikonoo.com/) 社区歌词库（TTML 逐字，按网易云歌曲 id 精确对应；支持背景人声（唱到时浮现、唱完收起）、对唱靠右、注音、不雅用语屏蔽、歌曲段落，自身没有罗马音时用网易云的）。都带翻译和罗马音（有就显示，可开关）。按设置里「歌词来源」排的顺序一个一个试（默认网易云 → AMLL → QQ，可拖动调整，也可关闭某个来源），失败或没有歌词才换下一个，取到就停；每首歌本地只缓存一份。播放页「更多」里可以手动切换来源（换成的那份替换掉原来的缓存）、调整歌词偏移。QQ 歌词按联想搜索的顺序试前三个结果，标题、版本（Live / 伴奏 / Remix…）、时长要对得上，歌手放宽（任一位对上或名字互相包含即可）。
-- **喜欢**：红心同步到网易云账号。
-- **用户主页**：歌手和绑定的账号合在一起显示。主页有 TA 的热门作品、音乐品味（听歌排行、喜欢的音乐）、创建 / 收藏的歌单（各显示前三，可查看全部）；有发行作品的再加「全部歌曲」（热度 / 最新）和「专辑」（可搜索）；头部可以关注 / 取消关注（歌手走 `artist/sub`），点关注数 / 粉丝数看列表。从歌单创建者、抽屉个人资料、歌手名进入。搜索页的「用户」结果还没做（代码里标了 `TODO(用户主页)`）。
-- **用户状态**：用户主页名字下面显示 TA 当前的状态（例如「学习中」），状态带歌时点一下播放。在自己的主页可以从官方提供的状态里选一个，可编辑的状态能自己写文字；还能看「和我状态相同的人」。接口参考 api-enhanced 的 `user/social/status*`，需要登录。
-- **听歌缓存**：听过的歌按当前音质边播边存到本机，再听不耗流量；封面、歌词、音质信息（含位深）、账号、歌单列表、最近播放和听歌排行也一起缓存，进页面先显示缓存，后台再取最新的，断网也能看音乐库。设置里可以调缓存上限（歌曲、图片、数据合计）、清空缓存。
-- **看图**：长按封面、头像进入看图页，可缩放，长按保存到相册。
-- **列表内搜索**：歌单、我喜欢、专辑、歌手等歌曲列表都能搜索列表内的歌曲。
-- **最近播放同步**：登录后开始放一首歌就报给网易云，出现在官方客户端的「最近播放」；听满 30 秒（短歌听一半）再给听歌排行计数。走和官方客户端一样的日志接口（EAPI + clientlog 域名）；设置里可以关掉。
-- **检查更新**：启动时查 GitHub 最新正式版，比当前版本新就弹窗，可以去下载、以后再说或跳过此版本。设置页「关于」点一下打开项目主页。
-- **复制**：长按歌词复制这一句，或进入批量选择（点选单句、长按选一段、全选，可带翻译 / 罗马音）；长按歌名 / 歌手选择复制歌名、歌手、专辑或「歌名 - 歌手」；也可以进入「自由复制」，选任意一段文字复制。
-
-## 设计
-
-- 界面风格：默认 Miuix 风格：悬浮毛玻璃胶囊底栏（选中项下面有一块会滑动的浅色胶囊）、毛玻璃迷你播放条，顶栏大标题随滚动收起成居中小标题并变成毛玻璃，滚到头弹性回弹，卡片按下轻微下沉；弹窗、底部面板、弹出菜单本身是毛玻璃（照 miuix-glass 的材质参数：60dp 模糊 + 三层混色 + 高光描边），后面只压暗一点；设置里的「主题设置」可以切回 Material 3，两种风格各自设置。
-- 手机端布局：顶栏（大标题 + 右上角「⋮」菜单：一起听、设置、账户）+ 内容 + 悬浮的迷你播放条 + 悬浮胶囊底栏；底栏是首页 / 发现 / 搜索 / 我的。
-- **一起听**：开房间或粘贴邀请链接加入，好友用官方客户端也能互通。双方谁切歌、暂停、拖进度都会同步：本地操作上报为指令，每 2 秒拉一次房间快照（`sync/playlist/get` 的 `playCommand`），按指令进度加上服务器收到指令后过去的时间推算当前进度（做法参考 Enji、MeloX-Android）。从播放页「更多」进入；在房间里时，播放页底部有一起听管理条，迷你播放条左上角显示一起听的成员头像。
-- 这一版是纯听歌：评论、动态、私信、听歌状态都去掉了。
-- 暗色、无彩界面，颜色交给封面；唯一强调色是樱花粉 `#F5A3C7`，只用在选中、喜欢、进度等功能性位置。
-- 播放页：背景是封面主色的纯色渐变；中间是大封面，左滑看歌词，右滑看歌曲百科（曲风、标签、语种、BPM、获奖，「喜欢这首歌的人也爱听」，关于艺人，相关歌单）。播放控制只在封面页显示；百科页和歌词页的标题旁换成上一首 / 播放 / 下一首。音质列表显示码率、采样率、位深和大小。
-- 全屏歌词：封面主色做底，已唱的行偏白、未唱的行压暗，当前行逐字填色，附翻译和罗马音；当前行逐帧平滑滚动（上一句没唱完不跳到下一句），手动滚动后暂停跟随 3 秒；间奏 5 秒以上时浮出三个点，按间奏时长均匀消失；「更多」里可调歌词偏移。
-
-## 目录
-
-```
+```text
 lib/
-  app/        应用入口、显示名与版本、服务装配（AppServices）、检查更新
-  api/        网易云接口（EAPI 加解密、Cookie）
-  audio/      播放内核接口 + just_audio 实现、系统媒体控制、听歌缓存
-  lyrics/     歌词解析（LRC / YRC / QRC / TTML）、QQ 歌词搜索匹配与解密、AMLL 歌词、歌词来源调度
-  theme/      颜色、圆角、阴影、ThemeData
-  data/       模型、格式化工具
-  state/      播放器、账号、本地设置
-  shell/      主框架：顶栏、抽屉侧栏、迷你播放条、底部导航
-  pages/      首页、搜索、登录、设置，以及 library（歌单）、music（发现 / 歌手 / 专辑 / 排行）、
-              now_playing（播放页 / 歌词）、social（关注列表）、user（用户主页）
-  widgets/    通用组件（封面、主色提取、歌曲行、红心、待开发标签）
+  app/        应用入口、服务装配（AppServices）、外部链接解析（deep_link）、屏幕方向控制、检查更新
+  api/        网易云接口（EAPI / WEAPI 加解密、Cookie 管理）
+  audio/      播放内核接口、just_audio 实现、系统媒体通知、听歌缓存与听歌识曲
+  lyrics/     歌词解析（LRC / YRC / QRC / TTML）、QQ 解密匹配、AMLL 歌词与多源调度
+  theme/      Miuix 与 Material 3 双主题、色彩与动效规范
+  data/       数据模型与格式化工具
+  state/      播放器、账号、一起听与本地设置状态管理
+  shell/      主框架：折叠顶栏、悬浮迷你播放条、毛玻璃胶囊底栏
+  pages/      首页、发现、搜索、登录、设置、歌单/专辑/歌手/用户主页、横竖屏播放页与歌词
+  widgets/    通用组件（Miuix 卡片与矢量符号库、封面与主色提取、弹窗菜单、歌曲行等）
 ```
 
-## 检查
-
-```bash
-flutter analyze
-flutter test        # 全部离线，不访问网络
-```
+---
 
 ## 致谢
 
-- [NeteaseCloudMusicApiEnhanced/api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)（MIT）网易云API参考
+- [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）：Miuix 设计规范与 `miuix-icons-symbol` 可变矢量符号。
+- [NeteaseCloudMusicApiEnhanced/api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)（MIT）：网易云音乐接口与听歌识曲指纹算法参考。
 - [WXRIW/Lyricify-Lyrics-Helper](https://github.com/WXRIW/Lyricify-Lyrics-Helper)（Apache-2.0）：QQ 音乐歌词接口与 QRC 解密算法。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
