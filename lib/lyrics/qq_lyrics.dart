@@ -76,10 +76,13 @@ class QqLyrics {
     final primaryArtist = _stripBrackets(song.artist.split(_artistSeparator).first).trim();
     // 去掉 feat.、影视注释等括注再搜一次：这些字常让 QQ 搜不到原曲。
     final plainTitle = searchTitle(song.title);
+    // 括注全去掉的标题：括注里是译名、「翻自 xxx」这类时，带着它联想搜索常常什么都搜不到。
+    final bareTitle = _stripBrackets(song.title);
     final queries = {
       '${song.title} $primaryArtist'.trim(),
       if (plainTitle.isNotEmpty) '$plainTitle $primaryArtist'.trim(),
       song.title,
+      if (bareTitle.isNotEmpty) bareTitle,
     }.toList();
     final tried = <int>{};
     var anyFound = false;
@@ -431,16 +434,26 @@ double similarity(String a, String b) {
 
 bool _setEq(Set<String> a, Set<String> b) => a.length == b.length && a.containsAll(b);
 
+/// 标题主干的几种写法：完整的，和去掉所有括注的。
+/// QQ 常在日文、英文歌名后面括注中文译名，比如「今、歩き出す君へ。 (献给此刻迈步前行的你。)」，
+/// 网易云多半没有（或者括注的是别的语言），带着括注比就对不上。版本标记不受影响，另外比较。
+Set<String> _titleBases(String name, [String subtitle = '']) =>
+    {titleKey(name, subtitle).base, titleKey(_stripBrackets(name)).base}..remove('');
+
 double? _titleScore(String source, QqSong c) {
   final t1 = titleKey(source);
   final t2 = titleKey(c.name, c.subtitle);
-  if (t1.base.isEmpty || t2.base.isEmpty || !_setEq(t1.versions, t2.versions)) return null;
-  final score = similarity(t1.base, t2.base);
-  // 短标题必须完全一致：差一个字就可能是另一首歌。
-  if (score < 0.88 || (min(t1.base.length, t2.base.length) <= 4 && t1.base != t2.base)) {
-    return null;
+  if (!_setEq(t1.versions, t2.versions)) return null;
+  double? best;
+  for (final a in _titleBases(source)) {
+    for (final b in _titleBases(c.name, c.subtitle)) {
+      final score = similarity(a, b);
+      // 短标题必须完全一致：差一个字就可能是另一首歌。
+      if (score < 0.88 || (min(a.length, b.length) <= 4 && a != b)) continue;
+      if (best == null || score > best) best = score;
+    }
   }
-  return score;
+  return best;
 }
 
 /// 给候选打分；明显不是同一录音时返回 null。满分 100。
@@ -470,10 +483,11 @@ QqMatch? scoreMatch(Song source, QqSong c) {
   } else {
     // 一位都对不上（比如两边一个写中文名一个写英文名）：标题完全一样、时长差 3 秒内才算，
     // 免得匹配到别人的同名歌。
+    final candidateBases = _titleBases(c.name, c.subtitle);
     final exactTitle = [
       for (final t in [source.title, ?source.subtitle])
-        if (t.isNotEmpty) titleKey(t).base,
-    ].contains(titleKey(c.name, c.subtitle).base);
+        if (t.isNotEmpty) ..._titleBases(t),
+    ].any(candidateBases.contains);
     if (!exactTitle || diff > 3000) return null;
     artistScore = 0;
   }

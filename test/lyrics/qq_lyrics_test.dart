@@ -167,6 +167,28 @@ void main() {
       expect(searchTitle('晴天 (Live)'), '晴天 (Live)');
     });
 
+    test('a translated title in brackets on the QQ side still matches', () {
+      const s = Song(
+        id: '1',
+        title: '今、歩き出す君へ。',
+        artist: 'Ceui',
+        album: '',
+        duration: Duration(milliseconds: 279400),
+      );
+      expect(
+        scoreMatch(
+          s,
+          candidate(name: '今、歩き出す君へ。 (献给此刻迈步前行的你。)', artists: ['Ceui'], durationMs: 279000),
+        ),
+        isNotNull,
+      );
+      // 括注里的版本标记照样要对得上。
+      expect(
+        scoreMatch(s, candidate(name: '今、歩き出す君へ。 (Live)', artists: ['Ceui'], durationMs: 279000)),
+        isNull,
+      );
+    });
+
     test('artists are matched leniently', () {
       // 网易云写了两位歌手，QQ 只写了第一位。
       const s = Song(
