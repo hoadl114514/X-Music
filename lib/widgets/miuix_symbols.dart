@@ -48,6 +48,7 @@ class AppIcon extends StatelessWidget {
           size: size,
           color: color,
           weight: weight ?? mapped.weight,
+          opticalScale: mapped.scale,
           semanticLabel: semanticLabel,
         );
       }
@@ -64,6 +65,7 @@ class MiuixSymbolIcon extends StatelessWidget {
     this.size,
     this.color,
     this.weight = MiuixSymbolWeights.regular,
+    this.opticalScale = 0.86,
     this.semanticLabel,
   });
 
@@ -71,6 +73,9 @@ class MiuixSymbolIcon extends StatelessWidget {
   final double? size;
   final Color? color;
   final double weight;
+
+  /// 视觉边距缩放系数：让 Miuix 矢量轮廓与标准图标的视觉体量保持一致，避免贴边偏大。
+  final double opticalScale;
   final String? semanticLabel;
 
   @override
@@ -89,6 +94,7 @@ class MiuixSymbolIcon extends StatelessWidget {
           symbol: symbol,
           color: iconColor,
           weight: weight,
+          opticalScale: opticalScale,
         ),
       ),
     );
@@ -102,17 +108,19 @@ class _MiuixSymbolPainter extends CustomPainter {
     required this.symbol,
     required this.color,
     required this.weight,
+    required this.opticalScale,
   });
 
   final MiuixSymbolData symbol;
   final Color color;
   final double weight;
+  final double opticalScale;
 
   @override
   void paint(Canvas canvas, Size size) {
     final built = _buildPath(symbol, weight);
     if (built.width <= 0 || built.height <= 0) return;
-    final scale = math.min(size.width / built.width, size.height / built.height);
+    final scale = math.min(size.width / built.width, size.height / built.height) * opticalScale;
     final dx = (size.width - built.width * scale) * 0.5;
     final dy = (size.height - built.height * scale) * 0.5;
     final paint = Paint()
@@ -129,7 +137,10 @@ class _MiuixSymbolPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MiuixSymbolPainter old) =>
-      old.symbol != symbol || old.color != color || old.weight != weight;
+      old.symbol != symbol ||
+      old.color != color ||
+      old.weight != weight ||
+      old.opticalScale != opticalScale;
 }
 
 // ---------------------------------------------------------------------------
@@ -316,133 +327,106 @@ _BuiltPath _buildPath(MiuixSymbolData symbol, double weight) {
 }
 
 // ---------------------------------------------------------------------------
-// Material IconData -> 官方 Miuix 矢量符号映射表
+// Material IconData -> 官方 Miuix 矢量符号映射表（仅保留逐一视觉核验、语义完全一致的图标）
 // ---------------------------------------------------------------------------
 
-typedef _SymbolSpec = ({MiuixSymbolData symbol, double weight});
+typedef _SymbolSpec = ({MiuixSymbolData symbol, double weight, double scale});
 
 const _light = MiuixSymbolWeights.light;
 const _normal = MiuixSymbolWeights.normal;
 const _reg = MiuixSymbolWeights.regular;
 const _med = MiuixSymbolWeights.medium;
 
+_SymbolSpec _s(MiuixSymbolData symbol, {double weight = _reg, double scale = 0.86}) =>
+    (symbol: symbol, weight: weight, scale: scale);
+
 final Map<IconData, _SymbolSpec> _miuixIconMap = {
   // 导航与基础操作
-  Icons.home_outlined: (symbol: MiuixSymbols.homeScreen, weight: _normal),
-  Icons.home_rounded: (symbol: MiuixSymbols.homeScreen, weight: _med),
-  Icons.library_music_outlined: (symbol: MiuixSymbols.music1, weight: _normal),
-  Icons.library_music_rounded: (symbol: MiuixSymbols.music1, weight: _med),
-  Icons.explore_outlined: (symbol: MiuixSymbols.compass, weight: _normal),
-  Icons.explore_rounded: (symbol: MiuixSymbols.compass, weight: _med),
-  Icons.search_rounded: (symbol: MiuixSymbols.search, weight: _reg),
-  Icons.more_vert_rounded: (symbol: MiuixSymbols.more, weight: _reg),
-  Icons.more_horiz_rounded: (symbol: MiuixSymbols.more, weight: _reg),
-  Icons.arrow_back_ios_new_rounded: (symbol: MiuixSymbols.chevronBackward, weight: _reg),
-  Icons.chevron_left_rounded: (symbol: MiuixSymbols.chevronBackward, weight: _light),
-  Icons.chevron_right_rounded: (symbol: MiuixSymbols.chevronForward, weight: _light),
-  Icons.keyboard_arrow_down_rounded: (symbol: MiuixSymbols.expandMore1, weight: _reg),
-  Icons.expand_more_rounded: (symbol: MiuixSymbols.expandMore1, weight: _light),
-  Icons.arrow_drop_down_rounded: (symbol: MiuixSymbols.expandMore1, weight: _light),
-  Icons.keyboard_arrow_up_rounded: (symbol: MiuixSymbols.expandLess, weight: _reg),
-  Icons.expand_less_rounded: (symbol: MiuixSymbols.expandLess, weight: _light),
-  Icons.close_rounded: (symbol: MiuixSymbols.close1, weight: _reg),
-  Icons.add_rounded: (symbol: MiuixSymbols.add, weight: _reg),
-  Icons.add_circle_outline_rounded: (symbol: MiuixSymbols.addCircle, weight: _reg),
-  Icons.remove_rounded: (symbol: MiuixSymbols.remove1, weight: _reg),
-  Icons.check_rounded: (symbol: MiuixSymbols.ok, weight: _med),
-  Icons.check_circle_rounded: (symbol: MiuixSymbols.authenticityCheck, weight: _med),
-  Icons.task_alt_rounded: (symbol: MiuixSymbols.authenticityCheck, weight: _reg),
-  Icons.north_west_rounded: (symbol: MiuixSymbols.topNavigation, weight: _light),
+  Icons.search_rounded: _s(MiuixSymbols.search, scale: 0.84),
+  Icons.more_vert_rounded: _s(MiuixSymbols.more, scale: 0.78),
+  Icons.more_horiz_rounded: _s(MiuixSymbols.moreCircle, scale: 0.86),
+  Icons.arrow_back_ios_new_rounded: _s(MiuixSymbols.chevronBackward, scale: 0.80),
+  Icons.chevron_left_rounded: _s(MiuixSymbols.chevronBackward, weight: _light, scale: 0.78),
+  Icons.chevron_right_rounded: _s(MiuixSymbols.next, weight: _light, scale: 0.72),
+  Icons.keyboard_arrow_down_rounded: _s(MiuixSymbols.pageDown, scale: 0.82),
+  Icons.expand_more_rounded: _s(MiuixSymbols.pageDown, weight: _light, scale: 0.78),
+  Icons.arrow_drop_down_rounded: _s(MiuixSymbols.pageDown, weight: _light, scale: 0.76),
+  Icons.keyboard_arrow_up_rounded: _s(MiuixSymbols.pageUp, scale: 0.82),
+  Icons.expand_less_rounded: _s(MiuixSymbols.pageUp, weight: _light, scale: 0.78),
+  Icons.unfold_more_rounded: _s(MiuixSymbols.expandMore2, weight: _light, scale: 0.80),
+  Icons.close_rounded: _s(MiuixSymbols.close1, scale: 0.78),
+  Icons.add_rounded: _s(MiuixSymbols.add, scale: 0.80),
+  Icons.add_circle_outline_rounded: _s(MiuixSymbols.addCircle, scale: 0.86),
+  Icons.remove_rounded: _s(MiuixSymbols.subtractSetCircleBottom, scale: 0.80),
+  Icons.check_rounded: _s(MiuixSymbols.ok, weight: _med, scale: 0.82),
 
-  // 播放与音乐
-  Icons.play_arrow_rounded: (symbol: MiuixSymbols.play, weight: _med),
-  Icons.pause_rounded: (symbol: MiuixSymbols.pause, weight: _med),
-  Icons.skip_next_rounded: (symbol: MiuixSymbols.jumpNext, weight: _med),
-  Icons.skip_previous_rounded: (symbol: MiuixSymbols.jumpPrevious, weight: _med),
-  Icons.queue_music_rounded: (symbol: MiuixSymbols.playlist, weight: _reg),
-  Icons.playlist_play_rounded: (symbol: MiuixSymbols.playlist, weight: _reg),
-  Icons.playlist_add_rounded: (symbol: MiuixSymbols.addBookmark, weight: _reg),
-  Icons.playlist_remove_rounded: (symbol: MiuixSymbols.remove1, weight: _reg),
-  Icons.bookmark_remove_outlined: (symbol: MiuixSymbols.remove1, weight: _reg),
-  Icons.music_note_rounded: (symbol: MiuixSymbols.music1, weight: _reg),
-  Icons.album_rounded: (symbol: MiuixSymbols.album1, weight: _reg),
-  Icons.album_outlined: (symbol: MiuixSymbols.album2, weight: _reg),
-  Icons.favorite_rounded: (symbol: MiuixSymbols.favoritesFill, weight: _med),
-  Icons.favorite_border_rounded: (symbol: MiuixSymbols.favorites, weight: _reg),
-  Icons.repeat_rounded: (symbol: MiuixSymbols.cycle, weight: _reg),
-  Icons.headphones_rounded: (symbol: MiuixSymbols.earphones, weight: _reg),
-  Icons.headphones_outlined: (symbol: MiuixSymbols.earphones, weight: _normal),
-  Icons.graphic_eq_rounded: (symbol: MiuixSymbols.soundWave, weight: _reg),
-  Icons.waves_rounded: (symbol: MiuixSymbols.soundWave, weight: _reg),
-  Icons.lyrics_outlined: (symbol: MiuixSymbols.editSubtitle, weight: _reg),
-  Icons.subject_rounded: (symbol: MiuixSymbols.document, weight: _reg),
-  Icons.radio_rounded: (symbol: MiuixSymbols.audio, weight: _reg),
-  Icons.high_quality_rounded: (symbol: MiuixSymbols.hd, weight: _reg),
-  Icons.mic_rounded: (symbol: MiuixSymbols.microphone, weight: _reg),
-  Icons.mic_none_rounded: (symbol: MiuixSymbols.mic, weight: _reg),
-  Icons.mic_external_on_rounded: (symbol: MiuixSymbols.microphone, weight: _reg),
+  // 音乐与播放相关（切歌、单曲循环/随机、专辑、播放/暂停保留语义清晰且实心的 Material Rounded）
+  Icons.music_note_rounded: _s(MiuixSymbols.music1),
+  Icons.queue_music_rounded: _s(MiuixSymbols.playlist),
+  Icons.playlist_play_rounded: _s(MiuixSymbols.playlist),
+  Icons.playlist_add_rounded: _s(MiuixSymbols.addBookmark),
+  Icons.favorite_rounded: _s(MiuixSymbols.favoritesFill, weight: _med, scale: 0.84),
+  Icons.favorite_border_rounded: _s(MiuixSymbols.favorites, scale: 0.84),
+  Icons.headphones_rounded: _s(MiuixSymbols.earphones),
+  Icons.headphones_outlined: _s(MiuixSymbols.earphones, weight: _normal),
+  Icons.graphic_eq_rounded: _s(MiuixSymbols.soundWave),
+  Icons.waves_rounded: _s(MiuixSymbols.soundWave),
+  Icons.mic_rounded: _s(MiuixSymbols.microphone),
+  Icons.mic_none_rounded: _s(MiuixSymbols.mic),
+  Icons.mic_external_on_rounded: _s(MiuixSymbols.microphone),
 
   // 人物、社交与歌单管理
-  Icons.person_rounded: (symbol: MiuixSymbols.profile, weight: _reg),
-  Icons.person_outline_rounded: (symbol: MiuixSymbols.profile, weight: _normal),
-  Icons.group_add_rounded: (symbol: MiuixSymbols.sharedMembers, weight: _reg),
-  Icons.people_outline_rounded: (symbol: MiuixSymbols.sharedMembers, weight: _normal),
-  Icons.person_add_alt_1_rounded: (symbol: MiuixSymbols.contacts, weight: _reg),
-  Icons.share_outlined: (symbol: MiuixSymbols.share, weight: _reg),
-  Icons.copy_rounded: (symbol: MiuixSymbols.copy, weight: _reg),
-  Icons.content_paste_rounded: (symbol: MiuixSymbols.paste, weight: _reg),
-  Icons.delete_outline_rounded: (symbol: MiuixSymbols.delete, weight: _reg),
-  Icons.delete_sweep_outlined: (symbol: MiuixSymbols.delete, weight: _reg),
-  Icons.edit_outlined: (symbol: MiuixSymbols.edit, weight: _reg),
-  Icons.refresh_rounded: (symbol: MiuixSymbols.refresh, weight: _reg),
-  Icons.download_rounded: (symbol: MiuixSymbols.download, weight: _reg),
-  Icons.file_download_outlined: (symbol: MiuixSymbols.download, weight: _reg),
-  Icons.history_rounded: (symbol: MiuixSymbols.recent, weight: _reg),
-  Icons.show_chart_rounded: (symbol: MiuixSymbols.activity, weight: _reg),
-  Icons.calendar_today_rounded: (symbol: MiuixSymbols.date, weight: _reg),
-  Icons.translate_rounded: (symbol: MiuixSymbols.translate, weight: _reg),
-  Icons.checklist_rounded: (symbol: MiuixSymbols.multiSelect, weight: _reg),
-  Icons.drag_handle_rounded: (symbol: MiuixSymbols.drawerListHandle, weight: _reg),
-  Icons.link_rounded: (symbol: MiuixSymbols.link, weight: _reg),
-  Icons.lock_outline_rounded: (symbol: MiuixSymbols.lock, weight: _reg),
-  Icons.open_in_new_rounded: (symbol: MiuixSymbols.openWithOtherApp, weight: _reg),
-  Icons.visibility_off_outlined: (symbol: MiuixSymbols.hide, weight: _reg),
-  Icons.thumb_down_outlined: (symbol: MiuixSymbols.dislikeSelected, weight: _reg),
-  Icons.auto_stories_outlined: (symbol: MiuixSymbols.book, weight: _reg),
-  Icons.auto_awesome_rounded: (symbol: MiuixSymbols.dailySelection, weight: _reg),
-  Icons.fiber_new_rounded: (symbol: MiuixSymbols.create, weight: _reg),
-  Icons.verified_rounded: (symbol: MiuixSymbols.authenticityCheck, weight: _reg),
+  Icons.person_rounded: _s(MiuixSymbols.accountsSync, scale: 0.84),
+  Icons.person_outline_rounded: _s(MiuixSymbols.contacts, scale: 0.84),
+  Icons.group_add_rounded: _s(MiuixSymbols.sharedMembers),
+  Icons.people_outline_rounded: _s(MiuixSymbols.sharedMembers, weight: _normal),
+  Icons.person_add_alt_1_rounded: _s(MiuixSymbols.contacts),
+  Icons.share_outlined: _s(MiuixSymbols.share, scale: 0.84),
+  Icons.copy_rounded: _s(MiuixSymbols.copy, scale: 0.84),
+  Icons.content_paste_rounded: _s(MiuixSymbols.paste, scale: 0.84),
+  Icons.delete_outline_rounded: _s(MiuixSymbols.delete, scale: 0.84),
+  Icons.delete_sweep_outlined: _s(MiuixSymbols.delete, scale: 0.84),
+  Icons.edit_outlined: _s(MiuixSymbols.edit, scale: 0.84),
+  Icons.refresh_rounded: _s(MiuixSymbols.refresh, scale: 0.84),
+  Icons.download_rounded: _s(MiuixSymbols.download, scale: 0.84),
+  Icons.file_download_outlined: _s(MiuixSymbols.download, scale: 0.84),
+  Icons.history_rounded: _s(MiuixSymbols.recent, scale: 0.84),
+  Icons.show_chart_rounded: _s(MiuixSymbols.digitalStatistics, scale: 0.84),
+  Icons.calendar_today_rounded: _s(MiuixSymbols.date, scale: 0.82),
+  Icons.translate_rounded: _s(MiuixSymbols.translate, scale: 0.84),
+  Icons.checklist_rounded: _s(MiuixSymbols.multiSelect, scale: 0.84),
+  Icons.drag_handle_rounded: _s(MiuixSymbols.drawerListHandle, scale: 0.80),
+  Icons.link_rounded: _s(MiuixSymbols.link, scale: 0.84),
+  Icons.lock_outline_rounded: _s(MiuixSymbols.lock, scale: 0.84),
+  Icons.open_in_new_rounded: _s(MiuixSymbols.forward, scale: 0.82),
+  Icons.visibility_off_outlined: _s(MiuixSymbols.hide, scale: 0.84),
+  Icons.thumb_down_outlined: _s(MiuixSymbols.dislikeSelected, scale: 0.84),
+  Icons.auto_stories_outlined: _s(MiuixSymbols.book, scale: 0.84),
+  Icons.subject_rounded: _s(MiuixSymbols.document, scale: 0.84),
 
   // 设置、音频设备与系统
-  Icons.palette_outlined: (symbol: MiuixSymbols.theme, weight: _reg),
-  Icons.color_lens_outlined: (symbol: MiuixSymbols.theme, weight: _reg),
-  Icons.style_outlined: (symbol: MiuixSymbols.systemPersonalization, weight: _reg),
-  Icons.wallpaper_rounded: (symbol: MiuixSymbols.wallpaper, weight: _reg),
-  Icons.dark_mode_outlined: (symbol: MiuixSymbols.sleep, weight: _reg),
-  Icons.nightlight_round: (symbol: MiuixSymbols.sleep, weight: _reg),
-  Icons.bedtime_outlined: (symbol: MiuixSymbols.sleep, weight: _reg),
-  Icons.av_timer_rounded: (symbol: MiuixSymbols.timer, weight: _reg),
-  Icons.system_update_rounded: (symbol: MiuixSymbols.systemUpdate, weight: _reg),
-  Icons.info_outline_rounded: (symbol: MiuixSymbols.info, weight: _reg),
-  Icons.error_outline_rounded: (symbol: MiuixSymbols.error1, weight: _reg),
-  Icons.warning_amber_rounded: (symbol: MiuixSymbols.error1, weight: _reg),
-  Icons.notifications_active_outlined: (symbol: MiuixSymbols.notifications, weight: _reg),
-  Icons.notifications_off_outlined: (symbol: MiuixSymbols.notificationMuted, weight: _reg),
-  Icons.sd_storage_outlined: (symbol: MiuixSymbols.allSdCardData, weight: _reg),
-  Icons.speaker_rounded: (symbol: MiuixSymbols.speaker, weight: _reg),
-  Icons.speaker_phone_rounded: (symbol: MiuixSymbols.speaker, weight: _reg),
-  Icons.speaker_group_rounded: (symbol: MiuixSymbols.speaker, weight: _reg),
-  Icons.bluetooth_audio_rounded: (symbol: MiuixSymbols.bluetoothHeadphones, weight: _reg),
-  Icons.usb_rounded: (symbol: MiuixSymbols.usb, weight: _reg),
-  Icons.phone_android_rounded: (symbol: MiuixSymbols.phone, weight: _reg),
-  Icons.tv_rounded: (symbol: MiuixSymbols.tv, weight: _reg),
-  Icons.logout_rounded: (symbol: MiuixSymbols.power, weight: _reg),
-  Icons.login_rounded: (symbol: MiuixSymbols.key, weight: _reg),
-  Icons.manage_accounts_rounded: (symbol: MiuixSymbols.accountsSync, weight: _reg),
-  Icons.signal_cellular_alt_rounded: (symbol: MiuixSymbols.signalStrength, weight: _reg),
-  Icons.blur_on_rounded: (symbol: MiuixSymbols.background, weight: _reg),
-  Icons.text_fields_rounded: (symbol: MiuixSymbols.editSubtitle, weight: _reg),
-  Icons.abc_rounded: (symbol: MiuixSymbols.editSubtitle, weight: _reg),
-  Icons.auto_mode_rounded: (symbol: MiuixSymbols.tune, weight: _reg),
-  Icons.unfold_more_rounded: (symbol: MiuixSymbols.sort1, weight: _light),
+  Icons.palette_outlined: _s(MiuixSymbols.background, scale: 0.84),
+  Icons.color_lens_outlined: _s(MiuixSymbols.background, scale: 0.84),
+  Icons.style_outlined: _s(MiuixSymbols.theme, scale: 0.84),
+  Icons.av_timer_rounded: _s(MiuixSymbols.timer, scale: 0.84),
+  Icons.system_update_rounded: _s(MiuixSymbols.update, scale: 0.84),
+  Icons.info_outline_rounded: _s(MiuixSymbols.info, scale: 0.84),
+  Icons.error_outline_rounded: _s(MiuixSymbols.error1, scale: 0.84),
+  Icons.warning_amber_rounded: _s(MiuixSymbols.error1, scale: 0.84),
+  Icons.notifications_active_outlined: _s(MiuixSymbols.notifications, scale: 0.84),
+  Icons.notifications_off_outlined: _s(MiuixSymbols.notificationMuted, scale: 0.84),
+  Icons.sd_storage_outlined: _s(MiuixSymbols.allSdCardData, scale: 0.82),
+  Icons.speaker_rounded: _s(MiuixSymbols.volumeUp, scale: 0.84),
+  Icons.speaker_phone_rounded: _s(MiuixSymbols.stereoSpeaker, scale: 0.84),
+  Icons.speaker_group_rounded: _s(MiuixSymbols.stereoSpeaker, scale: 0.84),
+  Icons.bluetooth_audio_rounded: _s(MiuixSymbols.bluetoothMediaDevice, scale: 0.84),
+  Icons.usb_rounded: _s(MiuixSymbols.usb, scale: 0.84),
+  Icons.phone_android_rounded: _s(MiuixSymbols.myDevice, scale: 0.84),
+  Icons.tv_rounded: _s(MiuixSymbols.tv, scale: 0.84),
+  Icons.logout_rounded: _s(MiuixSymbols.remove1, scale: 0.84),
+  Icons.login_rounded: _s(MiuixSymbols.key, scale: 0.84),
+  Icons.manage_accounts_rounded: _s(MiuixSymbols.contactsCircle, scale: 0.84),
+  Icons.signal_cellular_alt_rounded: _s(MiuixSymbols.signalStrength, scale: 0.82),
+  Icons.text_fields_rounded: _s(MiuixSymbols.editSubtitle, scale: 0.84),
+  Icons.auto_mode_rounded: _s(MiuixSymbols.tune, scale: 0.84),
 };
