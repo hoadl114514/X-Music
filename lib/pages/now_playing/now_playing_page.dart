@@ -111,7 +111,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
 
     final controlsBlock = miuix
         ? Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
             child: _MiuixControlCard(song: song),
           )
         : const Padding(
@@ -272,14 +272,14 @@ class _MiuixControlCard extends StatelessWidget {
       child: ClipPath(
         clipper: ShapeBorderClipper(shape: shape),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               _TitleRow(song: song, large: true),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               const SeekBar(center: _QualityPill()),
-              const SizedBox(height: 14),
+              const SizedBox(height: 18),
               const _Controls(),
             ],
           ),
@@ -794,19 +794,19 @@ class _TitleRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: large ? (miuix ? 20 : 22) : (miuix ? 15.5 : 17),
+                    fontSize: large ? 22 : (miuix ? 15.5 : 17),
                     fontWeight: FontWeight.w700,
                     color: titleColor,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 GestureDetector(
                   onTap: song.artists.isEmpty ? null : () => _openArtist(context),
                   child: Text(
                     song.artist,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: large ? (miuix ? 14 : 16) : 13, color: artistColor),
+                    style: TextStyle(fontSize: large ? (miuix ? 15 : 16) : 13, color: artistColor),
                   ),
                 ),
               ],
@@ -822,8 +822,8 @@ class _TitleRow extends StatelessWidget {
             color: iconColor,
             filled: miuix,
             background: miuix ? subtleBg : null,
-            size: 42,
-            iconSize: 25,
+            size: miuix ? 46 : 42,
+            iconSize: miuix ? 28 : 25,
             onPressed: () => showAddToPlaylistSheet(context, song),
           ),
         ] else ...[
@@ -871,11 +871,11 @@ class _QualityPill extends StatelessWidget {
       child: InkWell(
         onTap: player.qualities.isEmpty ? null : () => showQualitySheet(context),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          padding: EdgeInsets.symmetric(horizontal: m != null ? 11 : 10, vertical: m != null ? 4 : 3),
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: m != null ? 11.5 : 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.5,
               color: m != null ? scheme.primary : Colors.white70,
@@ -924,12 +924,12 @@ class _Controls extends StatelessWidget {
           iconSize: 40,
         );
       }
-      final shape = miuixSquircle(16);
+      final shape = miuixSquircle(18);
       return Tooltip(
         message: tooltip,
         child: PressScale(
           child: SizedBox.square(
-            dimension: 48,
+            dimension: 54,
             child: Material(
               color: skipBg,
               shape: shape,
@@ -937,7 +937,7 @@ class _Controls extends StatelessWidget {
               child: InkWell(
                 onTap: onPressed,
                 customBorder: shape,
-                child: Icon(icon, size: 28, color: primaryIconColor),
+                child: Icon(icon, size: 32, color: primaryIconColor),
               ),
             ),
           ),
@@ -953,8 +953,8 @@ class _Controls extends StatelessWidget {
           onPressed: player.cyclePlayMode,
           tooltip: label,
           color: secondaryColor,
-          size: 44,
-          iconSize: 22,
+          size: miuix ? 48 : 44,
+          iconSize: miuix ? 25 : 22,
         ),
         skipButton(icon: Icons.skip_previous_rounded, onPressed: player.previous, tooltip: '上一首'),
         const PlayPauseButton(size: 76),
@@ -964,8 +964,8 @@ class _Controls extends StatelessWidget {
           onPressed: () => showQueueSheet(context),
           tooltip: '播放列表',
           color: secondaryColor,
-          size: 44,
-          iconSize: 22,
+          size: miuix ? 48 : 44,
+          iconSize: miuix ? 25 : 22,
         ),
       ],
     );

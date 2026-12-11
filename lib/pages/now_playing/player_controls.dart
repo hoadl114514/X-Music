@@ -30,13 +30,13 @@ class _SeekBarState extends State<SeekBar> {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final timeStyle = TextStyle(
-      fontSize: 12,
+      fontSize: m != null ? 12.5 : 12,
       color: m?.summary ?? Colors.white70,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 
     final trackHeight = m != null
-        ? (_dragging == null ? 6.0 : 10.0)
+        ? (_dragging == null ? 7.0 : 11.0)
         : (_dragging == null ? 3.0 : 6.0);
     final activeTrack = m != null ? scheme.primary : Colors.white;
     final inactiveTrack = m != null
@@ -59,14 +59,14 @@ class _SeekBarState extends State<SeekBar> {
             thumbColor: thumbColor,
             overlayColor: overlayColor,
             thumbShape: RoundSliderThumbShape(
-              enabledThumbRadius: _dragging == null ? 0 : (m != null ? 6 : 7),
+              enabledThumbRadius: _dragging == null ? 0 : 7,
               elevation: 0,
             ),
             // 让轨道和下面的时间左右对齐。
             padding: EdgeInsets.zero,
           ),
           child: SizedBox(
-            height: 24,
+            height: m != null ? 28 : 24,
             child: Slider(
               value: value,
               onChanged: (v) => setState(() => _dragging = v),
@@ -77,7 +77,7 @@ class _SeekBarState extends State<SeekBar> {
             ),
           ),
         ),
-        SizedBox(height: widget.center != null ? 4 : 2),
+        SizedBox(height: widget.center != null ? 6 : 2),
         if (widget.center != null)
           Row(
             children: [
@@ -115,13 +115,13 @@ class PlayPauseButton extends StatelessWidget {
     if (m != null) {
       final scheme = Theme.of(context).colorScheme;
       final compact = size < 52;
-      final radius = compact ? 12.0 : 22.0;
+      final radius = compact ? 12.0 : 24.0;
       final shape = miuixSquircle(radius);
       return Tooltip(
         message: playing ? '暂停' : '播放',
         child: PressScale(
           child: SizedBox.square(
-            dimension: compact ? size : 62,
+            dimension: compact ? size : 70,
             child: DecoratedBox(
               decoration: ShapeDecoration(
                 color: scheme.primary,
@@ -131,7 +131,7 @@ class PlayPauseButton extends StatelessWidget {
                     : [
                         BoxShadow(
                           color: scheme.primary.withValues(alpha: 0.34),
-                          blurRadius: 18,
+                          blurRadius: 20,
                           offset: const Offset(0, 8),
                         ),
                       ],
@@ -149,7 +149,7 @@ class PlayPauseButton extends StatelessWidget {
                     child: Icon(
                       playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                       key: ValueKey(playing),
-                      size: compact ? size * 0.56 : 34,
+                      size: compact ? size * 0.56 : 38,
                       color: scheme.onPrimary,
                     ),
                   ),
