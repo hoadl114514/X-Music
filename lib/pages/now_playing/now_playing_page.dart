@@ -278,10 +278,8 @@ class _MiuixControlCard extends StatelessWidget {
             children: [
               _TitleRow(song: song, large: true),
               const SizedBox(height: 12),
-              const SeekBar(),
-              const SizedBox(height: 6),
-              const _QualityPill(),
-              const SizedBox(height: 12),
+              const SeekBar(center: _QualityPill()),
+              const SizedBox(height: 14),
               const _Controls(),
             ],
           ),
@@ -338,7 +336,7 @@ class _MiuixSegmentedTabs extends StatelessWidget {
   final ValueChanged<int> onSelect;
 
   static const _labels = ['百科', '封面', '歌词'];
-  static const _slotWidth = 54.0;
+  static const _slotWidth = 50.0;
   static const _inset = 3.0;
 
   @override
@@ -443,38 +441,50 @@ class _TopBar extends StatelessWidget {
             decoration: BoxDecoration(color: handleColor, borderRadius: BorderRadius.circular(2)),
           ),
           const SizedBox(height: 4),
-          Row(
-            children: [
-              RoundIconButton(
-                icon: Icons.keyboard_arrow_down_rounded,
-                onPressed: Navigator.of(context).maybePop,
-                tooltip: '收起',
-                color: iconColor,
-                iconSize: 28,
-              ),
-              Expanded(
-                child: Center(
-                  child: _MiuixSegmentedTabs(controller: controller, onSelect: onSelectPage),
+          // 用 Stack 保证三段胶囊始终视觉居中，不受左右按钮数量不对称的影响。
+          SizedBox(
+            height: 44,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: RoundIconButton(
+                    icon: Icons.keyboard_arrow_down_rounded,
+                    onPressed: Navigator.of(context).maybePop,
+                    tooltip: '收起',
+                    color: iconColor,
+                    iconSize: 28,
+                  ),
                 ),
-              ),
-              RoundIconButton(
-                icon: Icons.share_outlined,
-                onPressed: () {
-                  final song = PlayerScope.read(context).current;
-                  if (song != null) shareSong(song);
-                },
-                tooltip: '分享',
-                color: iconColor,
-                iconSize: 21,
-              ),
-              RoundIconButton(
-                icon: Icons.more_horiz_rounded,
-                onPressed: () => showSongMenu(context, onWiki: onWiki),
-                tooltip: '更多',
-                color: iconColor,
-                iconSize: 24,
-              ),
-            ],
+                _MiuixSegmentedTabs(controller: controller, onSelect: onSelectPage),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      RoundIconButton(
+                        icon: Icons.share_outlined,
+                        onPressed: () {
+                          final song = PlayerScope.read(context).current;
+                          if (song != null) shareSong(song);
+                        },
+                        tooltip: '分享',
+                        color: iconColor,
+                        iconSize: 21,
+                      ),
+                      RoundIconButton(
+                        icon: Icons.more_horiz_rounded,
+                        onPressed: () => showSongMenu(context, onWiki: onWiki),
+                        tooltip: '更多',
+                        color: iconColor,
+                        iconSize: 24,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           if (queueTitle.isNotEmpty)
             Padding(

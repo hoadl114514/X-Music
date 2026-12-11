@@ -9,7 +9,10 @@ import '../../widgets/motion.dart';
 /// 进度条，时间显示在下方两端。拖动时不跟随播放进度，松手再跳转。
 /// Miuix 风格下为粗胶囊轨道（拖动时加粗）、强调色前景、自适应深浅色时间文字。
 class SeekBar extends StatefulWidget {
-  const SeekBar({super.key});
+  const SeekBar({super.key, this.center});
+
+  /// 可选居中槽位（如 Miuix 播放页的音质胶囊），与左右时间同行显示。
+  final Widget? center;
 
   @override
   State<SeekBar> createState() => _SeekBarState();
@@ -42,6 +45,9 @@ class _SeekBarState extends State<SeekBar> {
     final thumbColor = m != null ? scheme.primary : Colors.white;
     final overlayColor = m != null ? scheme.primary.withValues(alpha: 0.14) : Colors.white12;
 
+    final elapsed = Text(formatDuration(total * value), style: timeStyle);
+    final remaining = Text('-${formatDuration(total * (1 - value))}', style: timeStyle);
+
     return Column(
       children: [
         SliderTheme(
@@ -71,14 +77,24 @@ class _SeekBarState extends State<SeekBar> {
             ),
           ),
         ),
-        const SizedBox(height: 2),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(formatDuration(total * value), style: timeStyle),
-            Text('-${formatDuration(total * (1 - value))}', style: timeStyle),
-          ],
-        ),
+        SizedBox(height: widget.center != null ? 4 : 2),
+        if (widget.center != null)
+          Row(
+            children: [
+              Expanded(
+                child: Align(alignment: Alignment.centerLeft, child: elapsed),
+              ),
+              widget.center!,
+              Expanded(
+                child: Align(alignment: Alignment.centerRight, child: remaining),
+              ),
+            ],
+          )
+        else
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [elapsed, remaining],
+          ),
       ],
     );
   }

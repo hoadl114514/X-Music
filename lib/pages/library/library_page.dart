@@ -142,26 +142,64 @@ class _LibraryPageState extends State<LibraryPage> {
             count: created.length,
             padding: hPad,
             // 「新建」弹出菜单：普通歌单或共建歌单。
-            action: MenuAnchor(
-              alignmentOffset: const Offset(-48, 0),
-              menuChildren: [
-                MenuItemButton(
-                  leadingIcon: const Icon(Icons.queue_music_rounded),
-                  onPressed: () => showCreatePlaylistDialog(context),
-                  child: const Text('歌单'),
-                ),
-                MenuItemButton(
-                  leadingIcon: const Icon(Icons.group_add_rounded),
-                  onPressed: () => showCreatePlaylistDialog(context, shared: true),
-                  child: const Text('共建歌单'),
-                ),
-              ],
-              builder: (context, menu, _) => TextButton.icon(
-                onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-                icon: const Icon(Icons.add_rounded, size: 20),
-                label: const Text('新建'),
-              ),
-            ),
+            action: miuix
+                ? Builder(
+                    builder: (btnContext) => TextButton.icon(
+                      onPressed: () async {
+                        final shared = await showAppMenuAt<bool>(
+                          btnContext,
+                          constraints: const BoxConstraints(minWidth: 150, maxWidth: 220),
+                          items: const [
+                            PopupMenuItem(
+                              value: false,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.queue_music_rounded, size: 20),
+                                  SizedBox(width: 12),
+                                  Text('歌单'),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: true,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.group_add_rounded, size: 20),
+                                  SizedBox(width: 12),
+                                  Text('共建歌单'),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                        if (shared != null && btnContext.mounted) {
+                          await showCreatePlaylistDialog(btnContext, shared: shared);
+                        }
+                      },
+                      icon: const Icon(Icons.add_rounded, size: 20),
+                      label: const Text('新建'),
+                    ),
+                  )
+                : MenuAnchor(
+                    alignmentOffset: const Offset(-48, 0),
+                    menuChildren: [
+                      MenuItemButton(
+                        leadingIcon: const Icon(Icons.queue_music_rounded),
+                        onPressed: () => showCreatePlaylistDialog(context),
+                        child: const Text('歌单'),
+                      ),
+                      MenuItemButton(
+                        leadingIcon: const Icon(Icons.group_add_rounded),
+                        onPressed: () => showCreatePlaylistDialog(context, shared: true),
+                        child: const Text('共建歌单'),
+                      ),
+                    ],
+                    builder: (context, menu, _) => TextButton.icon(
+                      onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+                      icon: const Icon(Icons.add_rounded, size: 20),
+                      label: const Text('新建'),
+                    ),
+                  ),
           ),
           ...playlistSection([
             for (final p in created)

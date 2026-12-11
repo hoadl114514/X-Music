@@ -113,4 +113,57 @@ void main() {
     expect(list.height, greaterThan(300));
     expect(find.text('热搜11').hitTestable(), findsOneWidget);
   });
+
+  testWidgets('system back returns from search results to idle search, then Home', (tester) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = MockClient((r) async {
+      final Object body = r.url.path.endsWith('/hotsearchlist/get')
+          ? {
+              'code': 200,
+              'data': [
+                {'searchWord': '热搜一'},
+              ],
+            }
+          : {'code': 200};
+      return http.Response(
+        jsonEncode(body),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    final f = await fakeServices(client: client);
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    await tester.pump();
+
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await tester.tap(find.byTooltip('搜索').last);
+    await settle();
+    expect(find.text('热搜一'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '晴天');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await settle();
+    expect(find.text('单曲'), findsOneWidget);
+    expect(find.text('热搜一'), findsNothing);
+
+    // 第一次返回手势：退回原始待搜索页，不直接跳回主页。
+    await tester.binding.handlePopRoute();
+    await settle();
+    expect(find.text('单曲'), findsNothing);
+    expect(find.text('热搜一'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+
+    // 在待搜索页再次返回：才切回主页。
+    await tester.binding.handlePopRoute();
+    await settle();
+    expect(find.text('热搜一'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+  });
 }

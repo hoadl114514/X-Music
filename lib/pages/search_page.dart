@@ -46,16 +46,32 @@ class SearchPage extends StatefulWidget {
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SearchPage()));
 
   @override
-  State<SearchPage> createState() => _SearchPageState();
+  State<SearchPage> createState() => SearchPageState();
 }
 
-class _SearchPageState extends State<SearchPage> {
+class SearchPageState extends State<SearchPage> {
   late final _input = TextEditingController(text: widget.keyword);
   final _focus = FocusNode();
   late String _keyword = widget.keyword.trim();
 
   /// true 显示搜索结果，false 显示联想 / 热搜。
   late bool _showResults = _keyword.isNotEmpty;
+
+  /// 当前是否处于搜索结果页或已输入内容（按返回时应先回到原始待搜索页）。
+  bool get _canResetToIdle => _showResults || _input.text.isNotEmpty;
+
+  /// 处理系统返回手势：若当前在搜索结果或联想状态，则清空并退回原始待搜索页，返回 true；
+  /// 已在待搜索页时返回 false，交给外层处理。
+  bool handleBack() {
+    if (!_canResetToIdle) return false;
+    _input.clear();
+    _focus.unfocus();
+    setState(() {
+      _keyword = '';
+      _showResults = false;
+    });
+    return true;
+  }
 
   @override
   void initState() {
@@ -94,7 +110,7 @@ class _SearchPageState extends State<SearchPage> {
       borderRadius: BorderRadius.circular(AppRadius.pill),
       borderSide: BorderSide.none,
     );
-    return Scaffold(
+    final scaffold = Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: !widget.embedded,
         titleSpacing: widget.embedded ? (miuix ? 12 : 16) : 0,
@@ -109,7 +125,11 @@ class _SearchPageState extends State<SearchPage> {
             onSubmitted: _search,
             // 一改输入就回到联想状态。
             onChanged: (_) {
-              if (_showResults) setState(() => _showResults = false);
+              if (_showResults) {
+                setState(() => _showResults = false);
+              } else if (!widget.embedded) {
+                setState(() {});
+              }
             },
             onTap: () {
               if (_showResults && _input.text.trim() != _keyword) {
@@ -171,6 +191,14 @@ class _SearchPageState extends State<SearchPage> {
       extendBody: !widget.embedded,
       bottomNavigationBar: widget.embedded ? null : const FloatingBottomBar(),
     );
+    if (widget.embedded) return scaffold;
+    return PopScope(
+      canPop: !_canResetToIdle,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) handleBack();
+      },
+      child: scaffold,
+    );
   }
 }
 
@@ -183,18 +211,39 @@ class _Results extends StatelessWidget {
   Widget build(BuildContext context) {
     final api = AppScope.of(context).api;
     final k = keyword;
+    final miuix = context.miuix != null;
+    final tabBar = miuix
+        ? const Padding(
+            padding: EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: SizedBox(
+              height: 40,
+              child: TabBar(
+                padding: EdgeInsets.zero,
+                labelPadding: EdgeInsets.zero,
+                labelStyle: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                unselectedLabelStyle: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
+                tabs: [
+                  Tab(text: '单曲'),
+                  Tab(text: '歌单'),
+                  Tab(text: '歌手'),
+                  Tab(text: '专辑'),
+                ],
+              ),
+            ),
+          )
+        : const TabBar(
+            tabs: [
+              Tab(text: '单曲'),
+              Tab(text: '歌单'),
+              Tab(text: '歌手'),
+              Tab(text: '专辑'),
+            ],
+          );
     return DefaultTabController(
       length: 4,
       // 往下翻结果时标签栏收起，往上滑再出现。
       child: ScrollHidingHeader(
-        header: const TabBar(
-          tabs: [
-            Tab(text: '单曲'),
-            Tab(text: '歌单'),
-            Tab(text: '歌手'),
-            Tab(text: '专辑'),
-          ],
-        ),
+        header: tabBar,
         child: TabBarView(
           children: [
             _PagedResults<Song>(
@@ -315,6 +364,7 @@ class _SuggestionsState extends State<_Suggestions> {
   @override
   Widget build(BuildContext context) {
     if (_text.isEmpty) return _hotList(context);
+    final miuix = context.miuix != null;
     final q = _quick;
     // 输入本身也作为第一条，方便直接搜。
     final words = [_text, ..._keywords.where((k) => k != _text)];
@@ -322,87 +372,105 @@ class _SuggestionsState extends State<_Suggestions> {
     final history = AppScope.of(context).settings.searchHistory
         .where((h) => h != _text && h.toLowerCase().contains(lower))
         .take(3);
+    final wordTiles = <Widget>[
+      for (final h in history)
+        ListTile(
+          dense: true,
+          leading: Icon(Icons.history_rounded, size: 20, color: context.colors.textMuted),
+          title: Text(h, maxLines: 1, overflow: TextOverflow.ellipsis),
+          onTap: () => widget.onSearch(h),
+        ),
+      for (final w in words.take(8))
+        ListTile(
+          dense: true,
+          leading: Icon(Icons.search_rounded, size: 20, color: context.colors.textMuted),
+          title: Text(w, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: IconButton(
+            tooltip: '填入',
+            icon: Icon(Icons.north_west_rounded, size: 18, color: context.colors.textMuted),
+            onPressed: () {
+              widget.input.value = TextEditingValue(
+                text: w,
+                selection: TextSelection.collapsed(offset: w.length),
+              );
+            },
+          ),
+          onTap: () => widget.onSearch(w),
+        ),
+    ];
+    final quickTiles = <Widget>[
+      for (final a in q.artists.take(2))
+        ListTile(
+          leading: _thumb(
+            seed: a.id,
+            url: a.avatarUrl,
+            title: a.name,
+            icon: Icons.person_rounded,
+            round: true,
+          ),
+          title: Text(a.name),
+          subtitle: const Text('歌手'),
+          onTap: () => openArtist(context, ArtistRef(a.id, a.name)),
+        ),
+      for (final (i, s) in q.songs.take(4).indexed)
+        ListTile(
+          leading: _thumb(
+            seed: s.id,
+            url: s.coverUrl,
+            title: s.title,
+            icon: Icons.music_note_rounded,
+          ),
+          title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text('单曲 · ${s.artist}', maxLines: 1, overflow: TextOverflow.ellipsis),
+          onTap: () =>
+              PlayerScope.read(context)
+                  .playQueue(q.songs.take(4).toList(), start: i, title: '搜索：$_text'),
+        ),
+      for (final a in q.albums.take(2))
+        ListTile(
+          leading: _thumb(
+            seed: a.id,
+            url: a.coverUrl,
+            title: a.name,
+            icon: Icons.album_rounded,
+          ),
+          title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text('专辑 · ${a.artist}', maxLines: 1, overflow: TextOverflow.ellipsis),
+          onTap: () => openAlbum(context, a.id, name: a.name),
+        ),
+      for (final p in q.playlists.take(2))
+        ListTile(
+          leading: _thumb(
+            seed: p.id,
+            url: p.coverUrl,
+            title: p.name,
+            icon: Icons.queue_music_rounded,
+          ),
+          title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: const Text('歌单'),
+          onTap: () => SubPage.push(context, PlaylistPage(playlist: p)),
+        ),
+    ];
+    if (miuix) {
+      return ListView(
+        padding: EdgeInsets.fromLTRB(12, 8, 12, 16 + floatingBarsInset(context)),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        children: [
+          if (wordTiles.isNotEmpty)
+            MiuixGroupedCard(dividerIndent: 52, dividerEndIndent: 16, children: wordTiles),
+          if (quickTiles.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const MiuixSmallTitle('相关结果', padding: EdgeInsets.fromLTRB(16, 4, 16, 6)),
+            MiuixGroupedCard(dividerIndent: 72, dividerEndIndent: 16, children: quickTiles),
+          ],
+        ],
+      );
+    }
     return ListView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       children: [
-        for (final h in history)
-          ListTile(
-            dense: true,
-            leading: Icon(Icons.history_rounded, size: 20, color: context.colors.textMuted),
-            title: Text(h, maxLines: 1, overflow: TextOverflow.ellipsis),
-            onTap: () => widget.onSearch(h),
-          ),
-        for (final w in words.take(8))
-          ListTile(
-            dense: true,
-            leading: Icon(Icons.search_rounded, size: 20, color: context.colors.textMuted),
-            title: Text(w, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: IconButton(
-              tooltip: '填入',
-              icon: Icon(Icons.north_west_rounded, size: 18, color: context.colors.textMuted),
-              onPressed: () {
-                widget.input.value = TextEditingValue(
-                  text: w,
-                  selection: TextSelection.collapsed(offset: w.length),
-                );
-              },
-            ),
-            onTap: () => widget.onSearch(w),
-          ),
-        if (q.artists.isNotEmpty || q.songs.isNotEmpty || q.albums.isNotEmpty) ...[
-          const Divider(),
-          for (final a in q.artists.take(2))
-            ListTile(
-              leading: _thumb(
-                seed: a.id,
-                url: a.avatarUrl,
-                title: a.name,
-                icon: Icons.person_rounded,
-                round: true,
-              ),
-              title: Text(a.name),
-              subtitle: const Text('歌手'),
-              onTap: () => openArtist(context, ArtistRef(a.id, a.name)),
-            ),
-          for (final (i, s) in q.songs.take(4).indexed)
-            ListTile(
-              leading: _thumb(
-                seed: s.id,
-                url: s.coverUrl,
-                title: s.title,
-                icon: Icons.music_note_rounded,
-              ),
-              title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text('单曲 · ${s.artist}', maxLines: 1, overflow: TextOverflow.ellipsis),
-              onTap: () =>
-                  PlayerScope.read(context)
-                      .playQueue(q.songs.take(4).toList(), start: i, title: '搜索：$_text'),
-            ),
-          for (final a in q.albums.take(2))
-            ListTile(
-              leading: _thumb(
-                seed: a.id,
-                url: a.coverUrl,
-                title: a.name,
-                icon: Icons.album_rounded,
-              ),
-              title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text('专辑 · ${a.artist}', maxLines: 1, overflow: TextOverflow.ellipsis),
-              onTap: () => openAlbum(context, a.id, name: a.name),
-            ),
-          for (final p in q.playlists.take(2))
-            ListTile(
-              leading: _thumb(
-                seed: p.id,
-                url: p.coverUrl,
-                title: p.name,
-                icon: Icons.queue_music_rounded,
-              ),
-              title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: const Text('歌单'),
-              onTap: () => SubPage.push(context, PlaylistPage(playlist: p)),
-            ),
-        ],
+        ...wordTiles,
+        if (quickTiles.isNotEmpty) ...[const Divider(), ...quickTiles],
       ],
     );
   }
