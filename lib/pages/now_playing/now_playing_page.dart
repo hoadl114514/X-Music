@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../app/app.dart';
 import '../../data/models.dart';
 import '../../state/player_controller.dart';
 import '../../theme/app_theme.dart';
