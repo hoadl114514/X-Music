@@ -4,8 +4,10 @@ import '../../app/app.dart';
 import '../../data/format.dart';
 import '../../data/models.dart';
 import '../../state/player_controller.dart';
+import '../../theme/miuix_theme.dart';
 import '../../widgets/app_dialog.dart';
 import '../../widgets/cover_art.dart';
+import '../../widgets/miuix_widgets.dart';
 import '../library/playlist_page.dart';
 import '../music/nav.dart';
 import '../social/social_widgets.dart';
@@ -50,6 +52,8 @@ class _SongWikiViewState extends State<SongWikiView> {
 
   @override
   Widget build(BuildContext context) {
+    final m = context.miuix;
+    final scheme = Theme.of(context).colorScheme;
     return FutureBuilder<SongWiki>(
       future: _future,
       builder: (context, snap) {
@@ -64,10 +68,12 @@ class _SongWikiViewState extends State<SongWikiView> {
         }
         final wiki = snap.data;
         if (wiki == null) {
-          return const Center(child: CircularProgressIndicator(color: Colors.white70));
+          return Center(
+            child: CircularProgressIndicator(color: m != null ? scheme.primary : Colors.white70),
+          );
         }
         return ListView(
-          padding: const EdgeInsets.only(top: 8, bottom: 16),
+          padding: const EdgeInsets.only(top: 8, bottom: 20),
           children: [
             if (wiki.isEmpty)
               const Padding(
@@ -76,7 +82,17 @@ class _SongWikiViewState extends State<SongWikiView> {
               ),
             if (wiki.facts.isNotEmpty) ...[
               const _SectionTitle('音乐百科'),
-              for (final f in wiki.facts) _Fact(label: f.label, values: f.values),
+              if (m != null)
+                MiuixCard(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 2),
+                  child: Column(
+                    children: [
+                      for (final f in wiki.facts) _Fact(label: f.label, values: f.values),
+                    ],
+                  ),
+                )
+              else
+                for (final f in wiki.facts) _Fact(label: f.label, values: f.values),
             ],
             if (wiki.similar.isNotEmpty) ...[
               const SizedBox(height: 16),
@@ -110,11 +126,12 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = context.miuix;
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(text, style: const TextStyle(color: Colors.white60)),
+          Text(text, style: TextStyle(color: m?.summary ?? Colors.white60)),
           ?action,
         ],
       ),
@@ -129,6 +146,9 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.miuix != null) {
+      return MiuixSmallTitle(text, padding: const EdgeInsets.fromLTRB(12, 14, 12, 8));
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 16, bottom: 10),
       child: Text(
@@ -148,6 +168,11 @@ class _Fact extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = context.miuix;
+    final scheme = Theme.of(context).colorScheme;
+    final labelColor = m?.summary ?? Colors.white60;
+    final chipBg = m != null ? scheme.surfaceContainerHigh : Colors.white.withValues(alpha: 0.12);
+    final chipFg = m != null ? scheme.onSurface : Colors.white;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
@@ -157,7 +182,7 @@ class _Fact extends StatelessWidget {
             width: 72,
             child: Padding(
               padding: const EdgeInsets.only(top: 5),
-              child: Text(label, style: const TextStyle(fontSize: 13, color: Colors.white60)),
+              child: Text(label, style: TextStyle(fontSize: 13, color: labelColor)),
             ),
           ),
           Expanded(
@@ -169,10 +194,10 @@ class _Fact extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.12),
+                      color: chipBg,
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: Text(v, style: const TextStyle(fontSize: 13, color: Colors.white)),
+                    child: Text(v, style: TextStyle(fontSize: 13, color: chipFg)),
                   ),
               ],
             ),
@@ -239,109 +264,112 @@ class _SimilarCardState extends State<_SimilarCard> {
 
   @override
   Widget build(BuildContext context) {
+    final m = context.miuix;
+    final scheme = Theme.of(context).colorScheme;
+    final fg = m != null ? scheme.onSurface : Colors.white;
+    final sub = m?.summary ?? Colors.white54;
+    final pillBg = m != null ? scheme.surfaceContainerHigh : Colors.white.withValues(alpha: 0.1);
     final all = widget.songs;
     final shown = _expanded ? all : all.take(_folded).toList();
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '喜欢这首歌的人也爱听',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: fg),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: _busy != null ? null : () => _run('', all, play: false),
+              icon: _busy == ''
+                  ? SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: sub),
+                    )
+                  : const Icon(Icons.playlist_add_rounded, size: 20),
+              label: const Text('插播全部'),
+              style: TextButton.styleFrom(
+                foregroundColor: m != null ? scheme.primary : Colors.white,
+                backgroundColor: m != null ? scheme.primaryContainer : pillBg,
+                shape: const StadiumBorder(),
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (final (i, s) in shown.indexed)
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: _busy != null ? null : () => _run(s.id, [s], play: true),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 28,
+                    child: Text('${i + 1}', style: TextStyle(fontSize: 15, color: sub)),
+                  ),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        text: s.title,
+                        style: TextStyle(fontSize: 15, color: fg),
+                        children: [
+                          if (s.artist.isNotEmpty)
+                            TextSpan(
+                              text: ' - ${s.artist}',
+                              style: TextStyle(fontSize: 12, color: sub),
+                            ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  _busy == s.id
+                      ? Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: sub),
+                          ),
+                        )
+                      : IconButton(
+                          tooltip: '插播',
+                          onPressed: _busy != null ? null : () => _run(s.id, [s], play: false),
+                          icon: Icon(Icons.playlist_add_rounded, color: sub),
+                        ),
+                ],
+              ),
+            ),
+          ),
+        if (all.length > _folded)
+          Center(
+            child: TextButton.icon(
+              onPressed: () => setState(() => _expanded = !_expanded),
+              iconAlignment: IconAlignment.end,
+              icon: Icon(
+                _expanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+              ),
+              label: Text(_expanded ? '收起' : '全部 ${all.length}'),
+              style: TextButton.styleFrom(foregroundColor: sub),
+            ),
+          )
+        else
+          const SizedBox(height: 8),
+      ],
+    );
+    if (m != null) {
+      return MiuixCard(padding: const EdgeInsets.fromLTRB(16, 12, 8, 4), child: content);
+    }
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
       decoration: BoxDecoration(color: _cardColor, borderRadius: BorderRadius.circular(16)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  '喜欢这首歌的人也爱听',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: _busy != null ? null : () => _run('', all, play: false),
-                icon: _busy == ''
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white70),
-                      )
-                    : const Icon(Icons.playlist_add_rounded, size: 20),
-                label: const Text('插播全部'),
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  backgroundColor: Colors.white.withValues(alpha: 0.1),
-                  shape: const StadiumBorder(),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          for (final (i, s) in shown.indexed)
-            InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: _busy != null ? null : () => _run(s.id, [s], play: true),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 28,
-                      child: Text(
-                        '${i + 1}',
-                        style: const TextStyle(fontSize: 16, color: Colors.white54),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text.rich(
-                        TextSpan(
-                          text: s.title,
-                          style: const TextStyle(fontSize: 15, color: Colors.white),
-                          children: [
-                            if (s.artist.isNotEmpty)
-                              TextSpan(
-                                text: ' - ${s.artist}',
-                                style: const TextStyle(fontSize: 12, color: Colors.white54),
-                              ),
-                          ],
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    _busy == s.id
-                        ? const Padding(
-                            padding: EdgeInsets.all(14),
-                            child: SizedBox.square(
-                              dimension: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white70,
-                              ),
-                            ),
-                          )
-                        : IconButton(
-                            tooltip: '插播',
-                            onPressed: _busy != null ? null : () => _run(s.id, [s], play: false),
-                            icon: const Icon(Icons.playlist_add_rounded, color: Colors.white60),
-                          ),
-                  ],
-                ),
-              ),
-            ),
-          if (all.length > _folded)
-            Center(
-              child: TextButton.icon(
-                onPressed: () => setState(() => _expanded = !_expanded),
-                iconAlignment: IconAlignment.end,
-                icon: Icon(
-                  _expanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                ),
-                label: Text(_expanded ? '收起' : '全部 ${all.length}'),
-                style: TextButton.styleFrom(foregroundColor: Colors.white54),
-              ),
-            )
-          else
-            const SizedBox(height: 8),
-        ],
-      ),
+      child: content,
     );
   }
 }
@@ -428,108 +456,111 @@ class _ArtistCardBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = context.miuix;
     final a = profile.artist;
     final fans = profile.fans;
     final album = profile.latestAlbum;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GestureDetector(
+          onTap: () => openArtist(context, ref),
+          child: AspectRatio(
+            aspectRatio: 1.15,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CoverArt(
+                  palette: fallbackPalette(a.id),
+                  seed: a.id,
+                  imageUrl: profile.coverUrl ?? a.avatarUrl,
+                  radius: 0,
+                  icon: Icons.person_rounded,
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x55000000), Color(0x00000000), Color(0xCC000000)],
+                      stops: [0, 0.35, 1],
+                    ),
+                  ),
+                ),
+                const Positioned(
+                  left: 16,
+                  top: 14,
+                  child: Text(
+                    '关于艺人',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 14,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              a.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          FollowButton(
+                            artistId: a.id,
+                            followed: profile.followed,
+                            compact: true,
+                            translucent: true,
+                          ),
+                        ],
+                      ),
+                      if (fans != null && fans > 0)
+                        Text(
+                          '${formatPlayCount(fans)}粉丝',
+                          style: const TextStyle(fontSize: 13, color: Colors.white70),
+                        ),
+                      if (a.description case final desc?) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          desc,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            height: 1.4,
+                            color: Colors.white60,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (album != null) _LatestAlbumRow(album: album),
+      ],
+    );
+    if (m != null) return MiuixCard(child: content);
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(color: _cardColor, borderRadius: BorderRadius.circular(16)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          GestureDetector(
-            onTap: () => openArtist(context, ref),
-            child: AspectRatio(
-              aspectRatio: 1.15,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  CoverArt(
-                    palette: fallbackPalette(a.id),
-                    seed: a.id,
-                    imageUrl: profile.coverUrl ?? a.avatarUrl,
-                    radius: 0,
-                    icon: Icons.person_rounded,
-                  ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0x55000000), Color(0x00000000), Color(0xCC000000)],
-                        stops: [0, 0.35, 1],
-                      ),
-                    ),
-                  ),
-                  const Positioned(
-                    left: 16,
-                    top: 14,
-                    child: Text(
-                      '关于艺人',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 14,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                a.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                            FollowButton(
-                              artistId: a.id,
-                              followed: profile.followed,
-                              compact: true,
-                              translucent: true,
-                            ),
-                          ],
-                        ),
-                        if (fans != null && fans > 0)
-                          Text(
-                            '${formatPlayCount(fans)}粉丝',
-                            style: const TextStyle(fontSize: 13, color: Colors.white70),
-                          ),
-                        if (a.description case final desc?) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            desc,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              height: 1.4,
-                              color: Colors.white60,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (album != null) _LatestAlbumRow(album: album),
-        ],
-      ),
+      child: content,
     );
   }
 }
@@ -544,6 +575,11 @@ class _LatestAlbumRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = context.miuix;
+    final scheme = Theme.of(context).colorScheme;
+    final fg = m != null ? scheme.onSurface : Colors.white;
+    final sub = m?.summary ?? Colors.white54;
+    final tagBg = m != null ? scheme.surfaceContainerHigh : Colors.white.withValues(alpha: 0.12);
     final time = album.publishTime;
     final isNew = time != null && DateTime.now().difference(time) < _newWithin;
     String two(int n) => n.toString().padLeft(2, '0');
@@ -561,7 +597,7 @@ class _LatestAlbumRow extends StatelessWidget {
                 palette: fallbackPalette(album.id),
                 seed: album.id,
                 imageUrl: album.coverUrl,
-                radius: 6,
+                radius: m != null ? 10 : 6,
               ),
             ),
             const SizedBox(width: 12),
@@ -573,25 +609,25 @@ class _LatestAlbumRow extends StatelessWidget {
                     album.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, color: Colors.white),
+                    style: TextStyle(fontSize: 15, color: fg),
                   ),
                   const SizedBox(height: 4),
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(3),
+                          color: tagBg,
+                          borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           isNew ? '新专辑' : '最新专辑',
-                          style: const TextStyle(fontSize: 10, color: Colors.white70),
+                          style: TextStyle(fontSize: 10, color: m != null ? scheme.primary : Colors.white70),
                         ),
                       ),
                       if (date != null) ...[
                         const SizedBox(width: 6),
-                        Text(date, style: const TextStyle(fontSize: 12, color: Colors.white54)),
+                        Text(date, style: TextStyle(fontSize: 12, color: sub)),
                       ],
                     ],
                   ),
@@ -601,8 +637,8 @@ class _LatestAlbumRow extends StatelessWidget {
             TextButton(
               onPressed: open,
               style: TextButton.styleFrom(
-                foregroundColor: Colors.white,
-                backgroundColor: Colors.white.withValues(alpha: 0.1),
+                foregroundColor: m != null ? scheme.primary : Colors.white,
+                backgroundColor: m != null ? scheme.primaryContainer : Colors.white.withValues(alpha: 0.1),
                 shape: const StadiumBorder(),
                 visualDensity: VisualDensity.compact,
               ),
@@ -623,91 +659,99 @@ class _AllArtistsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = context.miuix;
+    final scheme = Theme.of(context).colorScheme;
+    final fg = m != null ? scheme.onSurface : Colors.white;
+    final sub = m?.summary ?? Colors.white54;
     final api = AppScope.of(context).api;
     final faces = artists.take(3).toList();
     const size = 26.0;
+    Future<void> pick() async {
+      final picked = await showAppBottomSheet<ArtistRef>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  '全部艺人',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ),
+              for (final a in artists)
+                ListTile(
+                  leading: SizedBox(
+                    width: 40,
+                    child: CoverArt(
+                      palette: fallbackPalette(a.id),
+                      seed: a.id,
+                      radius: 20,
+                      icon: Icons.person_rounded,
+                      fallbackImage: () => api.artistAvatar(a.id),
+                    ),
+                  ),
+                  title: Text(a.name),
+                  onTap: () => Navigator.of(context).pop(a),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (picked != null && context.mounted) await openArtist(context, picked);
+    }
+
+    final row = Row(
+      children: [
+        Expanded(
+          child: Text(
+            '全部艺人',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: fg),
+          ),
+        ),
+        SizedBox(
+          width: size + (faces.length - 1) * size * 0.6,
+          height: size,
+          child: Stack(
+            children: [
+              for (final (i, a) in faces.indexed)
+                Positioned(
+                  left: i * size * 0.6,
+                  child: SizedBox.square(
+                    dimension: size,
+                    child: CoverArt(
+                      palette: fallbackPalette(a.id),
+                      seed: a.id,
+                      radius: size / 2,
+                      icon: Icons.person_rounded,
+                      fallbackImage: () => api.artistAvatar(a.id),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text('共${artists.length}名', style: TextStyle(fontSize: 13, color: sub)),
+        Icon(Icons.chevron_right_rounded, color: sub),
+      ],
+    );
+    if (m != null) {
+      return MiuixCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        onTap: pick,
+        child: row,
+      );
+    }
     return Material(
       color: _cardColor,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () async {
-          final picked = await showAppBottomSheet<ArtistRef>(
-            context: context,
-            showDragHandle: true,
-            builder: (context) => SafeArea(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Text(
-                      '全部艺人',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  for (final a in artists)
-                    ListTile(
-                      leading: SizedBox(
-                        width: 40,
-                        child: CoverArt(
-                          palette: fallbackPalette(a.id),
-                          seed: a.id,
-                          radius: 20,
-                          icon: Icons.person_rounded,
-                          fallbackImage: () => api.artistAvatar(a.id),
-                        ),
-                      ),
-                      title: Text(a.name),
-                      onTap: () => Navigator.of(context).pop(a),
-                    ),
-                ],
-              ),
-            ),
-          );
-          if (picked != null && context.mounted) await openArtist(context, picked);
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  '全部艺人',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white),
-                ),
-              ),
-              SizedBox(
-                width: size + (faces.length - 1) * size * 0.6,
-                height: size,
-                child: Stack(
-                  children: [
-                    for (final (i, a) in faces.indexed)
-                      Positioned(
-                        left: i * size * 0.6,
-                        child: SizedBox.square(
-                          dimension: size,
-                          child: CoverArt(
-                            palette: fallbackPalette(a.id),
-                            seed: a.id,
-                            radius: size / 2,
-                            icon: Icons.person_rounded,
-                            fallbackImage: () => api.artistAvatar(a.id),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '共${artists.length}名',
-                style: const TextStyle(fontSize: 13, color: Colors.white54),
-              ),
-              const Icon(Icons.chevron_right_rounded, color: Colors.white54),
-            ],
-          ),
-        ),
+        onTap: pick,
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14), child: row),
       ),
     );
   }
@@ -720,6 +764,8 @@ class _PlaylistTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = context.miuix;
+    final scheme = Theme.of(context).colorScheme;
     final p = playlist;
     return GestureDetector(
       onTap: () =>
@@ -734,7 +780,12 @@ class _PlaylistTile extends StatelessWidget {
               children: [
                 SizedBox.square(
                   dimension: 112,
-                  child: CoverArt(palette: p.palette, seed: p.id, imageUrl: p.coverUrl, radius: 10),
+                  child: CoverArt(
+                    palette: p.palette,
+                    seed: p.id,
+                    imageUrl: p.coverUrl,
+                    radius: m != null ? 14 : 10,
+                  ),
                 ),
                 if (p.playCount > 0)
                   Positioned(
@@ -756,7 +807,11 @@ class _PlaylistTile extends StatelessWidget {
               p.name,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: Colors.white70, height: 1.3),
+              style: TextStyle(
+                fontSize: 12,
+                color: m != null ? scheme.onSurface : Colors.white70,
+                height: 1.3,
+              ),
             ),
           ],
         ),

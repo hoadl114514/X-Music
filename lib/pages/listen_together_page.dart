@@ -8,6 +8,7 @@ import '../state/account_controller.dart';
 import '../state/listen_together.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
+import '../theme/miuix_theme.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/retry_image.dart';
 import '../widgets/share.dart';
@@ -309,6 +310,8 @@ class _BarBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = context.miuix;
+    final scheme = Theme.of(context).colorScheme;
     final n = listen.users.length;
     final link = listen.inviteLink;
     final status = listen.struggling
@@ -316,8 +319,10 @@ class _BarBody extends StatelessWidget {
         : listen.isHost
         ? '你是房主'
         : '已加入好友的房间';
+    final fg = m != null ? scheme.onSurface : Colors.white;
+    final sub = m != null ? m.summary : Colors.white60;
     return Material(
-      color: Colors.white.withValues(alpha: 0.14),
+      color: m != null ? m.card : Colors.white.withValues(alpha: 0.14),
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -327,7 +332,12 @@ class _BarBody extends StatelessWidget {
           child: Row(
             children: [
               const SizedBox(width: 12),
-              MemberAvatars(users: listen.users),
+              MemberAvatars(
+                users: listen.users,
+                ring: m?.card ?? Colors.black,
+                background: m != null ? scheme.primaryContainer : Colors.white24,
+                foreground: m != null ? scheme.primary : Colors.white,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -337,11 +347,7 @@ class _BarBody extends StatelessWidget {
                     Text(
                       n > 0 ? '一起听 · $n 人' : '一起听',
                       maxLines: 1,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: fg),
                     ),
                     Text(
                       status,
@@ -349,7 +355,7 @@ class _BarBody extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
-                        color: listen.struggling ? Colors.orangeAccent : Colors.white60,
+                        color: listen.struggling ? Colors.orangeAccent : sub,
                       ),
                     ),
                   ],
@@ -358,7 +364,7 @@ class _BarBody extends StatelessWidget {
               if (listen.isHost && link != null)
                 IconButton(
                   tooltip: '邀请好友',
-                  color: Colors.white,
+                  color: fg,
                   onPressed: () => shareText(
                     '来和我一起听歌吧：$link',
                     subject: '一起听',
@@ -369,7 +375,7 @@ class _BarBody extends StatelessWidget {
                 ),
               IconButton(
                 tooltip: listen.isHost ? '结束房间' : '退出房间',
-                color: Colors.white,
+                color: fg,
                 onPressed: listen.busy ? null : () => _run(context, listen.leave),
                 icon: const Icon(Icons.logout_rounded),
               ),

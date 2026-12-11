@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../data/format.dart';
 import '../../state/player_controller.dart';
+import '../../theme/miuix_theme.dart';
+import '../../widgets/miuix_widgets.dart';
+import '../../widgets/motion.dart';
 
-/// 白色细进度条，时间显示在下方两端。拖动时不跟随播放进度，松手再跳转。
+/// 进度条，时间显示在下方两端。拖动时不跟随播放进度，松手再跳转。
+/// Miuix 风格下为粗胶囊轨道（拖动时加粗）、强调色前景、自适应深浅色时间文字。
 class SeekBar extends StatefulWidget {
   const SeekBar({super.key});
 
@@ -19,24 +23,37 @@ class _SeekBarState extends State<SeekBar> {
     final player = PlayerScope.ticking(context);
     final total = player.duration;
     final value = _dragging ?? player.progress;
-    const timeStyle = TextStyle(
+    final m = context.miuix;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final timeStyle = TextStyle(
       fontSize: 12,
-      color: Colors.white70,
-      fontFeatures: [FontFeature.tabularFigures()],
+      color: m?.summary ?? Colors.white70,
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
+
+    final trackHeight = m != null
+        ? (_dragging == null ? 6.0 : 10.0)
+        : (_dragging == null ? 3.0 : 6.0);
+    final activeTrack = m != null ? scheme.primary : Colors.white;
+    final inactiveTrack = m != null
+        ? scheme.onSurface.withValues(alpha: dark ? 0.14 : 0.08)
+        : Colors.white24;
+    final thumbColor = m != null ? scheme.primary : Colors.white;
+    final overlayColor = m != null ? scheme.primary.withValues(alpha: 0.14) : Colors.white12;
 
     return Column(
       children: [
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
-            trackHeight: _dragging == null ? 3 : 6,
-            activeTrackColor: Colors.white,
-            inactiveTrackColor: Colors.white24,
+            trackHeight: trackHeight,
+            activeTrackColor: activeTrack,
+            inactiveTrackColor: inactiveTrack,
             trackShape: const RoundedRectSliderTrackShape(),
-            thumbColor: Colors.white,
-            overlayColor: Colors.white12,
+            thumbColor: thumbColor,
+            overlayColor: overlayColor,
             thumbShape: RoundSliderThumbShape(
-              enabledThumbRadius: _dragging == null ? 0 : 7,
+              enabledThumbRadius: _dragging == null ? 0 : (m != null ? 6 : 7),
               elevation: 0,
             ),
             // 让轨道和下面的时间左右对齐。
@@ -67,7 +84,8 @@ class _SeekBarState extends State<SeekBar> {
   }
 }
 
-/// 无底色的大播放键，图标切换时带一点缩放。
+/// 播放 / 暂停键，图标切换时带一点缩放。
+/// Miuix 风格下为超椭圆主色实心按钮 + 按压下沉回弹；沉浸模式下为无底色白色大图标。
 class PlayPauseButton extends StatelessWidget {
   const PlayPauseButton({super.key, this.size = 64});
 
@@ -77,6 +95,55 @@ class PlayPauseButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final player = PlayerScope.of(context);
     final playing = player.isPlaying;
+    final m = context.miuix;
+    if (m != null) {
+      final scheme = Theme.of(context).colorScheme;
+      final compact = size < 52;
+      final radius = compact ? 12.0 : 22.0;
+      final shape = miuixSquircle(radius);
+      return Tooltip(
+        message: playing ? '暂停' : '播放',
+        child: PressScale(
+          child: SizedBox.square(
+            dimension: compact ? size : 62,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: scheme.primary,
+                shape: shape,
+                shadows: compact
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: scheme.primary.withValues(alpha: 0.34),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                shape: shape,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: player.toggle,
+                  customBorder: shape,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+                    child: Icon(
+                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      key: ValueKey(playing),
+                      size: compact ? size * 0.56 : 34,
+                      color: scheme.onPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Tooltip(
       message: playing ? '暂停' : '播放',
       child: SizedBox.square(
