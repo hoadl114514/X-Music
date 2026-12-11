@@ -5,7 +5,7 @@ enum Destination {
   forYou('为我推荐', '首页', Icons.home_rounded),
   discover('发现音乐', '发现', Icons.explore_rounded),
   search('搜索', '搜索', Icons.search_rounded),
-  library('音乐库', '音乐库', Icons.library_music_rounded);
+  library('我的', '我的', Icons.library_music_rounded);
 
   const Destination(this.label, this.shortLabel, this.icon);
 

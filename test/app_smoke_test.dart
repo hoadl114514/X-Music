@@ -40,7 +40,7 @@ void main() {
     await pumpApp(tester, withQueue: false);
     expect(find.text('私人 FM'), findsOneWidget);
     expect(find.text('根据你喜爱的歌曲推荐'), findsOneWidget);
-    // 首页不再有「我的歌单」，歌单都在音乐库里。
+    // 首页不再有「我的歌单」，歌单都在「我的」里。
     expect(find.text('我的歌单'), findsNothing);
     await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -600));
     await settle(tester);
@@ -49,16 +49,19 @@ void main() {
     // 没有在放的歌时不显示迷你播放条。
     expect(find.byTooltip('歌词'), findsNothing);
 
-    await tester.tap(find.text('音乐库'));
+    await tester.tap(find.text('我的'));
     await settle(tester);
-    expect(find.text('登录后查看你的音乐库'), findsOneWidget);
+    expect(find.text('登录后查看你的歌单和收藏'), findsOneWidget);
   });
 
-  testWidgets('the more menu offers settings and account; account asks to log in', (tester) async {
+  testWidgets('the more menu offers listen together, settings and account', (tester) async {
     await pumpApp(tester);
     expect(find.byType(Drawer), findsNothing);
+    // 底栏只有页面标签，没有「创建」。
+    expect(find.text('创建'), findsNothing);
     await tester.tap(find.byTooltip('更多'));
     await settle(tester);
+    expect(find.text('一起听'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
     expect(find.text('账户'), findsOneWidget);
 

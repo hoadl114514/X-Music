@@ -17,7 +17,7 @@ import 'followed_artists_page.dart';
 import 'playlist_editor.dart';
 import 'playlist_page.dart';
 
-/// 底部「音乐库」标签：我喜欢的音乐、最近播放、听歌排行和艺人入口、创建的歌单、收藏的歌单，以及歌单管理。
+/// 底部「我的」标签：我喜欢的音乐、最近播放、听歌排行和艺人入口、创建的歌单、收藏的歌单，以及歌单管理。
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key});
 
@@ -62,7 +62,7 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   Widget build(BuildContext context) {
     final account = AccountScope.of(context);
-    if (!account.isLoggedIn) return const LoginPrompt(message: '登录后查看你的音乐库');
+    if (!account.isLoggedIn) return const LoginPrompt(message: '登录后查看你的歌单和收藏');
     final liked = account.likedPlaylist;
     // 共建歌单（自己建的和加入的）单独一栏，不再出现在「创建的」「收藏的」里。
     final shared = account.sharedPlaylists;
