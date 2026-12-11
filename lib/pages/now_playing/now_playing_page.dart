@@ -189,7 +189,7 @@ class _SegmentTabs extends StatelessWidget {
   const _SegmentTabs({required this.controller, required this.onTap});
 
   static const _labels = ['百科', '歌曲', '歌词'];
-  static const _w = 54.0;
+  static const _w = 50.0;
 
   final PageController controller;
   final ValueChanged<int> onTap;
@@ -233,6 +233,9 @@ class _SegmentTabs extends StatelessWidget {
                               child: Center(
                                 child: Text(
                                   label,
+                                  // 段宽是固定的，系统字体调大时最多放大一点，不撑出段外。
+                                  textScaler: MediaQuery.textScalerOf(context)
+                                      .clamp(maxScaleFactor: 1.15),
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -283,8 +286,12 @@ class _TopBar extends StatelessWidget {
           // 和右边两个按钮等宽，让分段切换居中。
           const SizedBox(width: 40),
           Expanded(
+            // 窄屏或系统字体调大时整体缩小，不压到两边的按钮。
             child: Center(
-              child: _SegmentTabs(controller: pages, onTap: onPage),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: _SegmentTabs(controller: pages, onTap: onPage),
+              ),
             ),
           ),
           RoundIconButton(

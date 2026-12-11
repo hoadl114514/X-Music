@@ -130,4 +130,26 @@ void main() {
     expect(paths.any((p) => p.contains('manipulate/tracks')), isTrue);
     expect(f.services.account.isLiked('1'), isTrue);
   });
+
+  testWidgets('窄屏、字体调大时顶部分段切换不压到分享按钮', (tester) async {
+    tester.view.physicalSize = const Size(360, 760);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final f = await fakeServices();
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    await f.services.player.playQueue([song('1')], title: '测试');
+    await f.services.player.pause();
+    await tester.pump();
+    await tester.tap(find.byTooltip('歌词'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final lyrics = tester.getRect(find.text('歌词').last);
+    final share = tester.getRect(find.byTooltip('分享'));
+    final down = tester.getRect(find.byTooltip('收起'));
+    expect(lyrics.right, lessThanOrEqualTo(share.left));
+    expect(tester.getRect(find.text('百科')).left, greaterThanOrEqualTo(down.right));
+  });
 }
