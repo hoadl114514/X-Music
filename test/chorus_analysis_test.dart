@@ -13,7 +13,7 @@ import 'support/fakes.dart';
 
 void main() {
   group('ChorusAnalyzer', () {
-    test('extracts TTML Chorus / Drop sections and ignores PreChorus / Verse', () {
+    test('AMLL source exclusively uses TTML Chorus / Drop tags without mixing NetEase ranges', () {
       const ttml =
           '<tt xmlns:itunes="http://music.apple.com/lyric-ttml-internal">'
           '<body>'
@@ -35,6 +35,11 @@ void main() {
       );
       final ranges = ChorusAnalyzer.analyze(
         lyrics: lyrics,
+        // 即使网易云返回一个偏移的区间，AMLL 有段落标签时也不混入。
+        apiRanges: const [
+          ChorusRange(start: Duration(seconds: 20), end: Duration(seconds: 40)),
+          ChorusRange(start: Duration(seconds: 75), end: Duration(seconds: 95)),
+        ],
         duration: const Duration(seconds: 120),
       );
       expect(
@@ -47,27 +52,30 @@ void main() {
       expect(ChorusAnalyzer.isChorusLine(lyrics.lines[3], ranges), isTrue);
     });
 
-    test('parses NetEase /api/song/chorus and expands repeated chorus stanzas', () {
+    test('non-AMLL uses self-similarity matrix weighted by NetEase /api/song/chorus', () {
+      // 网易云仅标出副歌中段的 12 秒片段，自相似矩阵仍应保留完整副歌行边界并锁定真副歌。
       final parsed = NeteaseApi.parseSongChorus({
         'code': 200,
         'chorus': [
-          {'id': 1, 'startTime': 60000, 'endTime': 80000},
+          {'id': 1, 'startTime': 65000, 'endTime': 77000},
           {'id': 2, 'startTime': 10000, 'endTime': 20000},
         ],
       }, songId: '1');
       expect(
         parsed,
-        const [ChorusRange(start: Duration(seconds: 60), end: Duration(seconds: 80))],
+        const [ChorusRange(start: Duration(seconds: 65), end: Duration(seconds: 77))],
       );
 
       const lrc = '''
 [00:10.00]清晨走过安静的街角
-[00:18.00]微风吹过树梢的露珠
+[00:17.00]微风吹过树梢的露珠
+[00:24.00]阳光洒在古老的石阶
 [01:00.00]让我们向着星空大声歌唱
 [01:07.00]燃烧胸口永不熄灭的光芒
 [01:14.00]穿越漫长黑夜迎接破晓
-[01:30.00]走过四季流转的旅途
-[01:38.00]回忆化作脚下的力量
+[01:30.00]清晨走过安静的街角
+[01:37.00]微风吹过树梢的露珠
+[01:44.00]阳光洒在古老的石阶
 [02:10.00]让我们向着星空大声歌唱
 [02:17.00]燃烧胸口永不熄灭的光芒
 [02:24.00]穿越漫长黑夜迎接破晓
@@ -149,7 +157,7 @@ void main() {
     });
   });
 
-  testWidgets('NowPlaying renders chorus track highlight, jump pill, and respects ThemeSettings', (
+  testWidgets('NowPlaying renders chorus track highlight and respects ThemeSettings toggles', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(400, 860);
@@ -174,23 +182,17 @@ void main() {
     await tester.tap(find.text('歌曲1').last);
     await settle();
 
-    // 进度条采用高潮分段轨道，且高潮颜色与主色不同。
+    // 默认开启进度条高潮分段，高潮胶囊默认关闭。
     SliderTheme sliderTheme() => tester.widget<SliderTheme>(
       find.descendant(of: find.byType(SeekBar), matching: find.byType(SliderTheme)),
     );
     expect(sliderTheme().data.trackShape, isA<ChorusSliderTrackShape>());
     final shape = sliderTheme().data.trackShape as ChorusSliderTrackShape;
     expect(shape.chorusColor, isNot(sliderTheme().data.activeTrackColor));
-    expect(find.text('高潮 01:00'), findsOneWidget);
+    expect(f.services.settings.showChorusPill, isFalse);
+    expect(find.byTooltip('跳至高潮'), findsNothing);
 
-    // 点击高潮胶囊直接跳转到高潮起点，胶囊状态切换为「高潮」。
-    await tester.tap(find.byTooltip('跳至高潮'));
-    await settle();
-    expect(f.services.player.position, const Duration(seconds: 60));
-    expect(f.services.player.isInChorus, isTrue);
-    expect(find.text('高潮'), findsOneWidget);
-
-    // 在主题设置中切换高潮颜色与关闭高潮显示开关。
+    // 在主题设置中打开高潮胶囊并切换高潮颜色。
     await tester.tap(find.byTooltip('收起'));
     await settle();
     await tester.tap(find.byTooltip('更多'));
@@ -210,19 +212,30 @@ void main() {
       scrollable: settingsScroll.last,
     );
     await settle();
+    await tester.tap(find.text('高潮胶囊'));
+    await settle();
+    expect(f.services.settings.showChorusPill, isTrue);
+
     await tester.tap(find.byTooltip('电光紫'));
     await settle();
     expect(f.services.settings.chorusColor, ChorusPalette.violet);
 
-    await tester.tap(find.text('高潮段落显示'));
-    await settle();
-    expect(f.services.settings.showChorusHighlight, isFalse);
-
+    // 回到播放页：高潮胶囊出现，点击直接跳转到高潮起点。
     await tester.pageBack();
     await settle();
     await tester.pageBack();
     await settle();
     await tester.tap(find.text('歌曲1').last);
+    await settle();
+    expect(find.text('高潮 01:00'), findsOneWidget);
+    await tester.tap(find.byTooltip('跳至高潮'));
+    await settle();
+    expect(f.services.player.position, const Duration(seconds: 60));
+    expect(f.services.player.isInChorus, isTrue);
+    expect(find.text('高潮'), findsOneWidget);
+
+    // 关闭高潮段落显示总开关后，进度条高潮分段与高潮胶囊一并隐藏。
+    f.services.settings.showChorusHighlight = false;
     await settle();
     expect(find.byTooltip('跳至高潮'), findsNothing);
     expect(sliderTheme().data.trackShape, isA<RoundedRectSliderTrackShape>());

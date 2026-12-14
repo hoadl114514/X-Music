@@ -337,7 +337,7 @@ class ThemeSettingsPage extends StatelessWidget {
             SwitchListTile(
               secondary: const AppIcon(Icons.graphic_eq_rounded),
               title: const Text('高潮段落显示'),
-              subtitle: const Text('自动分析歌曲副歌 / 高潮区间，在进度条上用不同颜色标出并支持跳转'),
+              subtitle: const Text('自动分析歌曲副歌 / 高潮区间，在进度条上用不同颜色标出'),
               value: settings.showChorusHighlight,
               onChanged: (v) => settings.showChorusHighlight = v,
             ),
@@ -348,6 +348,15 @@ class ThemeSettingsPage extends StatelessWidget {
               value: settings.showChorusHighlight && settings.showChorusLyrics,
               onChanged: settings.showChorusHighlight
                   ? (v) => settings.showChorusLyrics = v
+                  : null,
+            ),
+            SwitchListTile(
+              secondary: const AppIcon(Icons.open_in_new_rounded),
+              title: const Text('高潮胶囊'),
+              subtitle: const Text('在播放页音质标签旁显示高潮状态与一键跳转胶囊'),
+              value: settings.showChorusHighlight && settings.showChorusPill,
+              onChanged: settings.showChorusHighlight
+                  ? (v) => settings.showChorusPill = v
                   : null,
             ),
             ListTile(

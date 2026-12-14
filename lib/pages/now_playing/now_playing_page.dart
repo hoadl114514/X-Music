@@ -1247,12 +1247,12 @@ class _ChorusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = AppScope.maybeOf(context)?.settings;
-    if (settings == null) return _buildPill(context, enabled: true, customColor: null);
+    if (settings == null) return const SizedBox.shrink();
     return ListenableBuilder(
       listenable: settings,
       builder: (context, _) => _buildPill(
         context,
-        enabled: settings.showChorusHighlight,
+        enabled: settings.showChorusHighlight && settings.showChorusPill,
         customColor: settings.chorusColor,
       ),
     );

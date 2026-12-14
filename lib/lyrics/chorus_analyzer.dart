@@ -4,11 +4,12 @@ import '../data/models.dart';
 
 /// 歌曲高潮 / 副歌区间分析器。
 ///
-/// 按优先级融合三类信号，离线或无官方副歌标记时也能自动识别高潮段落：
-/// 1. TTML 歌词里的段落标注（`itunes:songPart="Chorus"` / `"Drop"` 等）。
-/// 2. 网易云 `/api/song/chorus` 下发的官方副歌区间，并结合歌词重复度自动扩展到全曲其余副歌段落。
-/// 3. 纯本地歌词结构与演唱密度分析：过滤制作人员署名行后，通过歌词行自相似矩阵识别跨段重复的副歌块；
-///    无重复结构的曲目按中后段演唱字密、长音与和声分布定位高潮窗口。
+/// 策略：
+/// 1. 歌词来源为 AMLL 且带有 `itunes:songPart="Chorus"` / `"Drop"` 等段落标签时，直接独享 AMLL 标注，
+///    不混入网易云副歌区间，保持人工打轴的干净边界。
+/// 2. 非 AMLL 或无段落标签时：先用歌词行自相似矩阵识别全曲重复段落候选组，并用网易云 `/api/song/chorus`
+///    区间对候选组做重叠度加权（借助官方标记锁定真副歌，同时保留完整的歌词行边界与全部重复副歌段）；
+///    若无重复段落结构，则回退采用网易云区间，最后才退回演唱密度峰值分析。
 abstract final class ChorusAnalyzer {
   static const _mergeGap = Duration(milliseconds: 3500);
   static const _minRange = Duration(seconds: 5);
@@ -36,35 +37,42 @@ abstract final class ChorusAnalyzer {
       }
     }
 
-    // 1. TTML 显式标注了 Chorus / Drop 等段落时直接采纳，并合并官方副歌区间。
-    final tagged = _fromSongParts(lyrics);
-    if (tagged.isNotEmpty) {
-      return _normalize([...tagged, ...validApi], songSpan);
+    // 1. AMLL 来源且显式标注了 Chorus / Drop 等段落时，直接只采纳 AMLL 标注。
+    if (lyrics.source == LyricSource.amll) {
+      final tagged = _fromSongParts(lyrics);
+      if (tagged.isNotEmpty) {
+        return _normalize(tagged, songSpan);
+      }
     }
 
+    // 2. 非 AMLL 或无段落标签：自相似矩阵为主 + 网易云官方区间辅助加权。
     final content = _extractContentLines(lyrics);
+    final hasEnoughLyrics =
+        content.length >= 6 && {for (final l in content) l.norm}.length >= 3;
 
-    // 2. 有官方副歌区间时：保留官方区间，并用对应歌词模板匹配全曲其余重复副歌段。
+    if (hasEnoughLyrics) {
+      final repeated = _detectRepeatedChorus(
+        content,
+        lyrics.wordSynced,
+        songSpan,
+        apiRanges: validApi,
+      );
+      if (repeated.isNotEmpty) {
+        return _normalize(repeated, songSpan);
+      }
+    }
+
+    // 3. 无重复歌词结构（纯音乐、贯穿式曲目等）时回退采用网易云官方区间。
     if (validApi.isNotEmpty) {
-      final expanded = content.length >= 6
-          ? _expandFromApi(validApi, content)
-          : const <ChorusRange>[];
-      return _normalize([...validApi, ...expanded], songSpan);
+      return _normalize(validApi, songSpan);
     }
 
-    // 3. 本地歌词结构与演唱密度分析。
-    if (content.length < 6) return const [];
-    final uniqueNorms = {for (final l in content) l.norm};
-    if (uniqueNorms.length < 3) return const [];
-
-    final repeated = _detectRepeatedChorus(content, lyrics.wordSynced, songSpan);
-    if (repeated.isNotEmpty) {
-      return _normalize(repeated, songSpan);
-    }
-
-    final peak = _detectDensityPeak(content, lyrics.wordSynced, songSpan);
-    if (peak != null) {
-      return _normalize([peak], songSpan);
+    // 4. 既无官方区间也无重复结构时，按演唱字密 / 长音 / 和声分布定位高潮窗口。
+    if (hasEnoughLyrics) {
+      final peak = _detectDensityPeak(content, lyrics.wordSynced, songSpan);
+      if (peak != null) {
+        return _normalize([peak], songSpan);
+      }
     }
     return const [];
   }
@@ -143,60 +151,14 @@ abstract final class ChorusAnalyzer {
     return out;
   }
 
-  // ---------------------------------------------------------------- 官方区间扩展
-
-  static List<ChorusRange> _expandFromApi(
-    List<ChorusRange> apiRanges,
-    List<_ContentLine> content,
-  ) {
-    final extra = <ChorusRange>[];
-    for (final seed in apiRanges) {
-      final padStart = seed.start - const Duration(milliseconds: 800);
-      final padEnd = seed.end + const Duration(milliseconds: 800);
-      int? first;
-      int? last;
-      for (var i = 0; i < content.length; i++) {
-        final l = content[i];
-        final mid = l.start + (l.end - l.start) ~/ 2;
-        final len = (l.end - l.start).inMilliseconds;
-        final s = l.start > seed.start ? l.start : seed.start;
-        final e = l.end < seed.end ? l.end : seed.end;
-        final overlap = e > s ? (e - s).inMilliseconds : 0;
-        if ((mid >= padStart && mid <= padEnd) || (len > 0 && overlap * 2 >= len)) {
-          first ??= i;
-          last = i;
-        }
-      }
-      if (first == null || last == null) continue;
-      final k = last - first + 1;
-      if (k < 2 || k > 12) continue;
-      final template = content.sublist(first, last + 1);
-      if ({for (final l in template) l.norm}.length < 2) continue;
-
-      var p = 0;
-      while (p <= content.length - k) {
-        if (p + k - 1 >= first && p <= last) {
-          p = last + 1;
-          continue;
-        }
-        if (_matchesTemplate(content, p, template, minAvg: 0.78)) {
-          extra.add(ChorusRange(start: content[p].start, end: content[p + k - 1].end));
-          p += k;
-        } else {
-          p++;
-        }
-      }
-    }
-    return extra;
-  }
-
-  // ---------------------------------------------------------------- 重复副歌识别
+  // ---------------------------------------------------------------- 自相似矩阵 + 网易云辅助加权
 
   static List<ChorusRange> _detectRepeatedChorus(
     List<_ContentLine> content,
     bool wordSynced,
-    Duration songSpan,
-  ) {
+    Duration songSpan, {
+    List<ChorusRange> apiRanges = const [],
+  }) {
     final n = content.length;
     final sim = List.generate(n, (_) => List<double>.filled(n, 0));
     for (var i = 0; i < n; i++) {
@@ -273,7 +235,16 @@ abstract final class ChorusAnalyzer {
         }
         final densityScore = densitySum / occs.length;
         final posScore = (posHits / occs.length) * 0.85;
-        final score = repeatScore + lengthScore + lineScore + densityScore + bgBonus + sustainBonus + posScore;
+        final apiBonus = _apiAlignmentBonus(occs, content, apiRanges);
+        final score =
+            repeatScore +
+            lengthScore +
+            lineScore +
+            densityScore +
+            bgBonus +
+            sustainBonus +
+            posScore +
+            apiBonus;
 
         if (score > bestScore) {
           bestScore = score;
@@ -285,6 +256,36 @@ abstract final class ChorusAnalyzer {
       }
     }
     return bestRanges;
+  }
+
+  /// 网易云 `/api/song/chorus` 辅助加权：候选重复段落组若与官方副歌区间高度重叠，
+  /// 给予显著加分以区分真副歌与重复主歌 / 尾声循环，同时保留自相似矩阵对齐歌词行的完整边界。
+  static double _apiAlignmentBonus(
+    List<(int, int)> occs,
+    List<_ContentLine> content,
+    List<ChorusRange> apiRanges,
+  ) {
+    if (apiRanges.isEmpty) return 0;
+    var best = 0.0;
+    for (final api in apiRanges) {
+      final apiMs = api.length.inMilliseconds;
+      if (apiMs <= 0) continue;
+      for (final (sIdx, eIdx) in occs) {
+        final occStart = content[sIdx].start;
+        final occEnd = content[eIdx].end;
+        final occMs = (occEnd - occStart).inMilliseconds;
+        if (occMs <= 0) continue;
+        final s = occStart > api.start ? occStart : api.start;
+        final e = occEnd < api.end ? occEnd : api.end;
+        if (e <= s) continue;
+        final overlapMs = (e - s).inMilliseconds;
+        final apiCoverage = overlapMs / apiMs;
+        final occCoverage = overlapMs / occMs;
+        final align = apiCoverage * 0.7 + occCoverage * 0.3;
+        if (align > best) best = align;
+      }
+    }
+    return best >= 0.35 ? best * 4.5 : 0;
   }
 
   static bool _validBlock(List<_ContentLine> content, int start, int k) {
@@ -306,24 +307,6 @@ abstract final class ChorusAnalyzer {
       if (s >= 0.72) matched++;
     }
     return sum / k >= minAvg && matched >= (k * 0.75).ceil();
-  }
-
-  static bool _matchesTemplate(
-    List<_ContentLine> content,
-    int start,
-    List<_ContentLine> template, {
-    required double minAvg,
-  }) {
-    final k = template.length;
-    if (!_validBlock(content, start, k)) return false;
-    var sum = 0.0;
-    var matched = 0;
-    for (var t = 0; t < k; t++) {
-      final s = _similarity(content[start + t].norm, template[t].norm);
-      sum += s;
-      if (s >= 0.72) matched++;
-    }
-    return sum / k >= minAvg && matched >= (k * 0.7).ceil();
   }
 
   // ---------------------------------------------------------------- 演唱密度峰值回退

@@ -52,6 +52,7 @@ class AppSettings extends ChangeNotifier {
   static const _kSharedPlaylists = 'shared_playlists';
   static const _kChorusHighlight = 'show_chorus_highlight';
   static const _kChorusLyrics = 'show_chorus_lyrics';
+  static const _kChorusPill = 'show_chorus_pill';
   static const _kChorusColor = 'chorus_color';
 
   /// 搜索历史最多保留几条。
@@ -251,6 +252,10 @@ class AppSettings extends ChangeNotifier {
   /// 开启高潮显示时，歌词页中的高潮段落是否同步使用高潮颜色高亮，默认开启。
   bool get showChorusLyrics => _prefs.getBool(_kChorusLyrics) ?? true;
   set showChorusLyrics(bool v) => _set(() => _prefs.setBool(_kChorusLyrics, v));
+
+  /// 开启高潮显示时，是否在播放页显示高潮状态 / 一键跳转胶囊，默认关闭。
+  bool get showChorusPill => _prefs.getBool(_kChorusPill) ?? false;
+  set showChorusPill(bool v) => _set(() => _prefs.setBool(_kChorusPill, v));
 
   /// 自定义高潮段落颜色；为 null 时按当前主题主色自动选择对比色。
   Color? get chorusColor => switch (_prefs.getInt(_kChorusColor)) {
