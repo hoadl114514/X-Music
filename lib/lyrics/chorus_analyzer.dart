@@ -306,7 +306,8 @@ abstract final class ChorusAnalyzer {
     if (dur < const Duration(seconds: 40) || !energy.isValid) return null;
     final n = energy.bins.length;
     final mean = energy.meanEnergy;
-    final targetBins = (n * 0.16).round().clamp(4, math.max(4, n ~/ 3));
+    final maxBins = math.max(4, n ~/ 3);
+    final targetBins = (n * 0.16).round().clamp(4, maxBins);
     final minStart = (n * 0.18).floor().clamp(0, n - targetBins);
     final maxStart = ((n * 0.90).ceil() - targetBins).clamp(minStart, n - targetBins);
 
