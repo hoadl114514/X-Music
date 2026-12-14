@@ -110,6 +110,9 @@ class AppScope extends InheritedWidget {
   static AppServices of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<AppScope>()!.services;
 
+  static AppServices? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppScope>()?.services;
+
   /// 在任意位置弹一条提示（包括播放页这种盖在主框架上面的路由）。
   static void toast(String message) {
     final m = messengerKey.currentState;

@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 
 import '../../app/app.dart';
 import '../../data/models.dart';
+import '../../lyrics/chorus_analyzer.dart';
 import '../../state/player_controller.dart';
 import '../../theme/miuix_theme.dart';
 import 'karaoke_text.dart';
@@ -153,6 +154,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
 
     final m = context.miuix;
     final scheme = Theme.of(context).colorScheme;
+    final brightness = Theme.of(context).brightness;
     final dotColor = m != null ? scheme.primary : Colors.white;
 
     if (lines.isEmpty) {
@@ -166,6 +168,21 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
     final showTranslation = settings.showTranslation;
     final showRomaji = settings.showRomaji;
     final mask = settings.obsceneMask;
+    final chorusRanges =
+        settings.showChorusHighlight && settings.showChorusLyrics ? player.chorusRanges : const <ChorusRange>[];
+    final chorusColor = chorusRanges.isEmpty
+        ? null
+        : ChorusPalette.resolve(
+            custom: settings.chorusColor,
+            primary: dotColor,
+            brightness: m != null ? brightness : Brightness.dark,
+          );
+    bool lineIsChorus(int index) =>
+        chorusColor != null &&
+        index >= 0 &&
+        index < lines.length &&
+        ChorusAnalyzer.isChorusLine(lines[index], chorusRanges);
+
     final dotsAfter = {for (final x in _interludes) x.after: x};
     Widget dots(LyricInterlude x) => _InterludeDots(
       interlude: x,
@@ -173,7 +190,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
       clock: _clock,
       size: widget.fontSize,
       right: x.after + 1 < lines.length && lines[x.after + 1].duet,
-      color: dotColor,
+      color: lineIsChorus(x.after + 1) ? chorusColor! : dotColor,
     );
     final browsing = DateTime.now().difference(_userScrolledAt) < _followPause;
     final depth = widget.depth && !browsing && active >= 0;
@@ -214,6 +231,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
                   showTranslation: showTranslation,
                   showRomaji: showRomaji,
                   fade: depth ? _fadeFor((i - focus).abs()) : 1,
+                  chorusColor: lineIsChorus(i) ? chorusColor : null,
                   onTap: widget.interactive
                       ? () {
                           player.seek(
@@ -293,6 +311,7 @@ class _LyricLine extends StatelessWidget {
     required this.showRomaji,
     required this.fade,
     required this.onTap,
+    this.chorusColor,
     this.onLongPress,
     this.mask = ObsceneMask.off,
   });
@@ -310,6 +329,9 @@ class _LyricLine extends StatelessWidget {
   final bool showTranslation;
   final bool showRomaji;
   final double fade;
+
+  /// 非 null 表示该行属于高潮段落：唱到时以此颜色高亮，未唱时也带一层柔和染色。
+  final Color? chorusColor;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -321,9 +343,16 @@ class _LyricLine extends StatelessWidget {
     final m = context.miuix;
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final sung = m != null ? scheme.primary : _sung;
-    final dim = m != null ? scheme.onSurface.withValues(alpha: dark ? 0.36 : 0.34) : _dim;
-    final subActive = m != null ? scheme.onSurface.withValues(alpha: 0.78) : _sung.withValues(alpha: 0.8);
+    final baseSung = m != null ? scheme.primary : _sung;
+    final baseDim = m != null ? scheme.onSurface.withValues(alpha: dark ? 0.36 : 0.34) : _dim;
+    final c = chorusColor;
+    final sung = c ?? baseSung;
+    final dim = c == null
+        ? baseDim
+        : Color.lerp(baseDim, c.withValues(alpha: (baseDim.a * 1.15).clamp(0.0, 1.0)), 0.55)!;
+    final subActive = c != null
+        ? c.withValues(alpha: 0.84)
+        : (m != null ? scheme.onSurface.withValues(alpha: 0.78) : _sung.withValues(alpha: 0.8));
     // 距离淡出直接乘进文字颜色，不建离屏层；用补间让切行时平滑过渡。
     return TweenAnimationBuilder<double>(
       tween: Tween(end: fade),

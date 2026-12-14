@@ -147,6 +147,46 @@ class MiuixOptions {
   final bool slideTransition;
 }
 
+/// 歌曲高潮 / 副歌高亮配色：支持「自动对比色」或用户在主题设置中手动指定预设色。
+abstract final class ChorusPalette {
+  static const gold = Color(0xFFF08C1A);
+  static const crimson = Color(0xFFE94634);
+  static const violet = Color(0xFF7B61FF);
+  static const cyan = Color(0xFF1AA3B8);
+  static const emerald = Color(0xFF2DB46D);
+  static const crystalBlue = Color(0xFF3482FF);
+  static const rose = Color(0xFFF06A9B);
+
+  static const presets = <(String, Color)>[
+    ('鎏金橙', gold),
+    ('绯红', crimson),
+    ('电光紫', violet),
+    ('流光青', cyan),
+    ('翡绿', emerald),
+    ('冰晶蓝', crystalBlue),
+    ('樱霜粉', rose),
+  ];
+
+  /// 解析当前主题下实际渲染的高潮颜色：
+  /// [custom] 为 null（自动）时默认用鎏金橙；若当前主色 [primary] 本身偏红 / 橙，自动切换为电光紫。
+  static Color resolve({
+    required Color? custom,
+    required Color primary,
+    required Brightness brightness,
+  }) {
+    final dark = brightness == Brightness.dark;
+    if (custom != null) {
+      return dark ? Color.lerp(custom, Colors.white, 0.14)! : custom;
+    }
+    final hsv = HSVColor.fromColor(primary);
+    final warmPrimary = hsv.saturation > 0.25 && (hsv.hue <= 58 || hsv.hue >= 345);
+    if (warmPrimary) {
+      return dark ? const Color(0xFFA590FF) : violet;
+    }
+    return dark ? const Color(0xFFFFB02E) : gold;
+  }
+}
+
 /// 仿 compose-miuix-ui/miuix 的主题：樱花粉主色、浅灰页面底色、白色圆角卡片、大标题、
 /// iOS 式的开关和侧滑转场。
 ///

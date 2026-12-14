@@ -331,8 +331,117 @@ class ThemeSettingsPage extends StatelessWidget {
                 ),
               ],
             ),
+        _Section(
+          title: '高潮显示',
+          children: [
+            SwitchListTile(
+              secondary: const AppIcon(Icons.graphic_eq_rounded),
+              title: const Text('高潮段落显示'),
+              subtitle: const Text('自动分析歌曲副歌 / 高潮区间，在进度条上用不同颜色标出并支持跳转'),
+              value: settings.showChorusHighlight,
+              onChanged: (v) => settings.showChorusHighlight = v,
+            ),
+            SwitchListTile(
+              secondary: const AppIcon(Icons.text_fields_rounded),
+              title: const Text('歌词高潮变色'),
+              subtitle: const Text('歌词页中的高潮段落同步使用高潮颜色高亮显示'),
+              value: settings.showChorusHighlight && settings.showChorusLyrics,
+              onChanged: settings.showChorusHighlight
+                  ? (v) => settings.showChorusLyrics = v
+                  : null,
+            ),
+            ListTile(
+              enabled: settings.showChorusHighlight,
+              leading: const AppIcon(Icons.color_lens_outlined),
+              title: const Text('高潮颜色'),
+              subtitle: swatches([
+                _AutoChorusDot(
+                  selected: settings.chorusColor == null,
+                  enabled: settings.showChorusHighlight,
+                  onTap: () => settings.chorusColor = null,
+                  ring: ring,
+                ),
+                for (final (name, color) in ChorusPalette.presets)
+                  _AccentDot(
+                    name: name,
+                    color: color,
+                    selected: settings.chorusColor == color,
+                    enabled: settings.showChorusHighlight,
+                    onTap: () => settings.chorusColor = color,
+                    ring: ring,
+                  ),
+              ]),
+            ),
+          ],
+        ),
         const SizedBox(height: 24),
       ],
+    );
+  }
+}
+
+/// 高潮颜色里的「自动对比色」圆点：金紫双色渐变圆环，自动避开当前主色色相。
+class _AutoChorusDot extends StatelessWidget {
+  const _AutoChorusDot({
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+    required this.ring,
+  });
+
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+  final Color ring;
+
+  @override
+  Widget build(BuildContext context) {
+    const label = '自动对比色';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: InkResponse(
+          onTap: enabled ? onTap : null,
+          radius: 26,
+          child: Opacity(
+            opacity: enabled ? 1 : 0.38,
+            child: Container(
+              width: 44,
+              height: 44,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: selected ? ring : Colors.transparent, width: 2),
+              ),
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [ChorusPalette.gold, ChorusPalette.violet],
+                  ),
+                ),
+                child: Center(
+                  child: selected
+                      ? const AppIcon(Icons.check_rounded, color: Colors.white, size: 20)
+                      : const Text(
+                          '自动',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

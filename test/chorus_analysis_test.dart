@@ -1,0 +1,230 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:netease_client/api/netease_api.dart';
+import 'package:netease_client/app/app.dart';
+import 'package:netease_client/data/models.dart';
+import 'package:netease_client/lyrics/chorus_analyzer.dart';
+import 'package:netease_client/lyrics/lyric_parser.dart';
+import 'package:netease_client/lyrics/ttml_parser.dart';
+import 'package:netease_client/pages/now_playing/player_controls.dart';
+import 'package:netease_client/theme/miuix_theme.dart';
+
+import 'support/fakes.dart';
+
+void main() {
+  group('ChorusAnalyzer', () {
+    test('extracts TTML Chorus / Drop sections and ignores PreChorus / Verse', () {
+      const ttml =
+          '<tt xmlns:itunes="http://music.apple.com/lyric-ttml-internal">'
+          '<body>'
+          '<div itunes:songPart="Verse">'
+          '<p begin="0:10.000" end="0:18.000"><span begin="0:10.000" end="0:18.000">主歌第一句</span></p>'
+          '</div>'
+          '<div itunes:songPart="PreChorus">'
+          '<p begin="0:19.000" end="0:26.000"><span begin="0:19.000" end="0:26.000">导歌过渡句</span></p>'
+          '</div>'
+          '<div itunes:songPart="Chorus">'
+          '<p begin="0:27.000" end="0:36.000"><span begin="0:27.000" end="0:36.000">高潮副歌第一句</span></p>'
+          '<p begin="0:37.000" end="0:48.000"><span begin="0:37.000" end="0:48.000">高潮副歌第二句</span></p>'
+          '</div>'
+          '</body></tt>';
+      final lyrics = TtmlParser.parse(
+        ttml,
+        source: LyricSource.amll,
+        duration: const Duration(seconds: 120),
+      );
+      final ranges = ChorusAnalyzer.analyze(
+        lyrics: lyrics,
+        duration: const Duration(seconds: 120),
+      );
+      expect(
+        ranges,
+        const [ChorusRange(start: Duration(seconds: 27), end: Duration(seconds: 48))],
+      );
+      expect(ChorusAnalyzer.isChorusLine(lyrics.lines[0], ranges), isFalse);
+      expect(ChorusAnalyzer.isChorusLine(lyrics.lines[1], ranges), isFalse);
+      expect(ChorusAnalyzer.isChorusLine(lyrics.lines[2], ranges), isTrue);
+      expect(ChorusAnalyzer.isChorusLine(lyrics.lines[3], ranges), isTrue);
+    });
+
+    test('parses NetEase /api/song/chorus and expands repeated chorus stanzas', () {
+      final parsed = NeteaseApi.parseSongChorus({
+        'code': 200,
+        'chorus': [
+          {'id': 1, 'startTime': 60000, 'endTime': 80000},
+          {'id': 2, 'startTime': 10000, 'endTime': 20000},
+        ],
+      }, songId: '1');
+      expect(
+        parsed,
+        const [ChorusRange(start: Duration(seconds: 60), end: Duration(seconds: 80))],
+      );
+
+      const lrc = '''
+[00:10.00]清晨走过安静的街角
+[00:18.00]微风吹过树梢的露珠
+[01:00.00]让我们向着星空大声歌唱
+[01:07.00]燃烧胸口永不熄灭的光芒
+[01:14.00]穿越漫长黑夜迎接破晓
+[01:30.00]走过四季流转的旅途
+[01:38.00]回忆化作脚下的力量
+[02:10.00]让我们向着星空大声歌唱
+[02:17.00]燃烧胸口永不熄灭的光芒
+[02:24.00]穿越漫长黑夜迎接破晓
+''';
+      final lyrics = LyricParser.build(
+        main: lrc,
+        source: LyricSource.netease,
+        duration: const Duration(seconds: 180),
+      );
+      final ranges = ChorusAnalyzer.analyze(
+        lyrics: lyrics,
+        apiRanges: parsed,
+        duration: const Duration(seconds: 180),
+      );
+      expect(ranges.length, 2);
+      expect(ranges.first.start, const Duration(seconds: 60));
+      expect(ranges.last.start, const Duration(seconds: 130));
+    });
+
+    test('detects repeated chorus offline from lyrics and ignores credits or dummy loops', () {
+      const lrc = '''
+[00:00.00]作词 : 某某
+[00:02.00]作曲 : 某某
+[00:12.00]窗外雨滴落在旧屋檐
+[00:20.00]翻开日记写下昨日思念
+[00:45.00]飞向那片辽阔无垠的蓝天
+[00:52.00]拥抱每一道自由炽热的火焰
+[00:59.00]就算逆风也绝不退却半步
+[01:18.00]独自穿过霓虹闪烁的长街
+[01:26.00]听见远方海浪拍打着海岸
+[01:50.00]飞向那片辽阔无垠的蓝天
+[01:57.00]拥抱每一道自由炽热的火焰
+[02:04.00]就算逆风也绝不退却半步
+''';
+      final lyrics = LyricParser.build(
+        main: lrc,
+        source: LyricSource.netease,
+        duration: const Duration(seconds: 160),
+      );
+      final ranges = ChorusAnalyzer.analyze(
+        lyrics: lyrics,
+        duration: const Duration(seconds: 160),
+      );
+      expect(ranges.length, 2);
+      expect(ranges[0].start, const Duration(seconds: 45));
+      expect(ranges[1].start, const Duration(seconds: 110));
+
+      // 所有行完全相同时（如冒烟测试的假逐字歌词），不当作全曲高潮。
+      expect(
+        ChorusAnalyzer.analyze(
+          lyrics: karaoke(),
+          duration: const Duration(seconds: 200),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('ChorusPalette.resolve avoids warm primary clashes and honors custom colors', () {
+      final onSakura = ChorusPalette.resolve(
+        custom: null,
+        primary: MiuixTheme.sakura,
+        brightness: Brightness.light,
+      );
+      expect(onSakura, ChorusPalette.gold);
+
+      final onOrange = ChorusPalette.resolve(
+        custom: null,
+        primary: const Color(0xFFF08C1A),
+        brightness: Brightness.light,
+      );
+      expect(onOrange, ChorusPalette.violet);
+
+      final custom = ChorusPalette.resolve(
+        custom: ChorusPalette.cyan,
+        primary: MiuixTheme.sakura,
+        brightness: Brightness.light,
+      );
+      expect(custom, ChorusPalette.cyan);
+    });
+  });
+
+  testWidgets('NowPlaying renders chorus track highlight, jump pill, and respects ThemeSettings', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final f = await fakeServices();
+    f.backend.chorusMap['1'] = const [
+      ChorusRange(start: Duration(seconds: 60), end: Duration(seconds: 90)),
+    ];
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    await f.services.player.playQueue([song('1', seconds: 200)], title: '测试');
+    await f.services.player.pause();
+    await tester.pump();
+
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await tester.tap(find.text('歌曲1').last);
+    await settle();
+
+    // 进度条采用高潮分段轨道，且高潮颜色与主色不同。
+    SliderTheme sliderTheme() => tester.widget<SliderTheme>(
+      find.descendant(of: find.byType(SeekBar), matching: find.byType(SliderTheme)),
+    );
+    expect(sliderTheme().data.trackShape, isA<ChorusSliderTrackShape>());
+    final shape = sliderTheme().data.trackShape as ChorusSliderTrackShape;
+    expect(shape.chorusColor, isNot(sliderTheme().data.activeTrackColor));
+    expect(find.text('高潮 01:00'), findsOneWidget);
+
+    // 点击高潮胶囊直接跳转到高潮起点，胶囊状态切换为「高潮」。
+    await tester.tap(find.byTooltip('跳至高潮'));
+    await settle();
+    expect(f.services.player.position, const Duration(seconds: 60));
+    expect(f.services.player.isInChorus, isTrue);
+    expect(find.text('高潮'), findsOneWidget);
+
+    // 在主题设置中切换高潮颜色与关闭高潮显示开关。
+    await tester.tap(find.byTooltip('收起'));
+    await settle();
+    await tester.tap(find.byTooltip('更多'));
+    await settle();
+    await tester.tap(find.text('设置'));
+    await settle();
+    await tester.tap(find.text('主题设置'));
+    await settle();
+
+    final settingsScroll = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(
+      find.byTooltip('电光紫'),
+      200,
+      scrollable: settingsScroll.last,
+    );
+    await settle();
+    await tester.tap(find.byTooltip('电光紫'));
+    await settle();
+    expect(f.services.settings.chorusColor, ChorusPalette.violet);
+
+    await tester.tap(find.text('高潮段落显示'));
+    await settle();
+    expect(f.services.settings.showChorusHighlight, isFalse);
+
+    await tester.pageBack();
+    await settle();
+    await tester.pageBack();
+    await settle();
+    await tester.tap(find.text('歌曲1').last);
+    await settle();
+    expect(find.byTooltip('跳至高潮'), findsNothing);
+    expect(sliderTheme().data.trackShape, isA<RoundedRectSliderTrackShape>());
+  });
+}
