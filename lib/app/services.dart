@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart';
 import '../api/cookies.dart';
 import '../api/netease_api.dart';
 import '../audio/audio_cache.dart';
+import '../audio/audio_energy.dart';
 import '../audio/audio_engine.dart';
 import '../audio/audio_output.dart';
 import '../audio/listen_cache.dart';
@@ -67,6 +68,7 @@ class AppServices {
       cache: audioCache,
       data: data,
       output: const AudioOutput(),
+      energy: const AudioEnergyExtractor(),
     );
     // 播放器建好前先把输出设置（设备、位深、采样率、USB 独占）告诉原生端。
     unawaited(player.applyOutput());

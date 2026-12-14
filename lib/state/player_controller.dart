@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../api/netease_api.dart';
 import '../audio/audio_cache.dart';
+import '../audio/audio_energy.dart';
 import '../audio/audio_engine.dart';
 import '../audio/audio_output.dart';
 import '../audio/flac_probe.dart';
@@ -107,6 +108,7 @@ class PlayerController extends ChangeNotifier {
     this.cache,
     this.data,
     this.output,
+    this.energy,
     this.retryDelays = defaultRetryDelays,
   }) {
     _applyMode(_savedMode);
@@ -115,6 +117,7 @@ class PlayerController extends ChangeNotifier {
       _engine.errors.listen(_onEngineError),
       _engine.playingChanges.listen(_onEnginePlaying),
     ];
+    cache?.addListener(_onAudioCacheChanged);
   }
 
   /// 听歌缓存。为 null 时不缓存（测试）。
@@ -122,6 +125,9 @@ class PlayerController extends ChangeNotifier {
 
   /// 音质列表、位深的本地缓存（也算在听歌缓存里）。为 null 时不缓存。
   final DataCache? data;
+
+  /// 本地音频能量提取器（多模态高潮分析用）。为 null 时仅使用歌词与服务端标记。
+  final AudioEnergyExtractor? energy;
 
   /// 取音质列表：有缓存先用缓存，同时后台取最新的写回缓存。
   Future<List<QualityInfo>> _fetchQualities(String songId) async {
@@ -257,6 +263,9 @@ class PlayerController extends ChangeNotifier {
   List<ChorusRange> _apiChorus = const [];
   List<ChorusRange> _chorusRanges = const [];
   int _chorusRequest = 0;
+  AudioEnergyProfile? _audioEnergy;
+  int _energyRequest = 0;
+  bool _energyExtracting = false;
   List<Color>? _coverPalette;
 
   Timer? _timer;
@@ -844,7 +853,10 @@ class PlayerController extends ChangeNotifier {
       _coverPalette = null;
       _apiChorus = const [];
       _chorusRanges = const [];
+      _audioEnergy = null;
+      _energyExtracting = false;
       unawaited(_loadChorus(song));
+      unawaited(_loadAudioEnergy(song));
       if (song.coverUrl case final url?) {
         unawaited(
           CoverPalette.of(url).then((p) {
@@ -996,8 +1008,48 @@ class PlayerController extends ChangeNotifier {
     _chorusRanges = ChorusAnalyzer.analyze(
       lyrics: _lyrics,
       apiRanges: _apiChorus,
+      energy: _audioEnergy,
       duration: _fullSongDuration,
     );
+  }
+
+  void _onAudioCacheChanged() {
+    final song = current;
+    if (song == null || _audioEnergy != null || _energyExtracting || energy == null) return;
+    unawaited(_loadAudioEnergy(song));
+  }
+
+  Future<void> _loadAudioEnergy(Song song) async {
+    final extractor = energy;
+    final data = this.data;
+    if (extractor == null && data == null) return;
+    final request = ++_energyRequest;
+    bool stale() => request != _energyRequest || current?.id != song.id;
+    final key = 'energy_${song.id}';
+    _energyExtracting = true;
+    try {
+      final cached = await data?.read(key, AudioEnergyProfile.fromJson);
+      if (stale()) return;
+      if (cached != null) {
+        _audioEnergy = cached;
+        _recomputeChorus();
+        notifyListeners();
+        return;
+      }
+      if (extractor == null) return;
+      final local = await cache?.best(song.id);
+      if (stale() || local == null) return;
+      final profile = await extractor.extract(local.file.path);
+      if (stale() || profile == null) return;
+      unawaited(data?.write(key, profile.toJson()));
+      _audioEnergy = profile;
+      _recomputeChorus();
+      notifyListeners();
+    } catch (_) {
+      // 能量提取失败时静默退回歌词与服务端标记。
+    } finally {
+      if (request == _energyRequest) _energyExtracting = false;
+    }
   }
 
   Future<void> _loadChorus(Song song) async {
@@ -1251,6 +1303,7 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    cache?.removeListener(_onAudioCacheChanged);
     _stopTicker();
     _ticks.dispose();
     _retryTimer?.cancel();

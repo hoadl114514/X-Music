@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../audio/audio_energy.dart';
 import '../data/models.dart';
 
 /// 歌曲高潮 / 副歌区间分析器。
@@ -7,9 +8,11 @@ import '../data/models.dart';
 /// 策略：
 /// 1. 歌词来源为 AMLL 且带有 `itunes:songPart="Chorus"` / `"Drop"` 等段落标签时，直接独享 AMLL 标注，
 ///    不混入网易云副歌区间，保持人工打轴的干净边界。
-/// 2. 非 AMLL 或无段落标签时：先用歌词行自相似矩阵识别全曲重复段落候选组，并用网易云 `/api/song/chorus`
-///    区间对候选组做重叠度加权（借助官方标记锁定真副歌，同时保留完整的歌词行边界与全部重复副歌段）；
-///    若无重复段落结构，则回退采用网易云区间，最后才退回演唱密度峰值分析。
+/// 2. 非 AMLL 或无段落标签时：采用音频 + 歌词多模态融合——以歌词行自相似矩阵识别全曲重复段落候选组，
+///    同时叠加网易云 `/api/song/chorus` 区间对齐加权与本地音频 RMS 能量特征加权，锁定真正的高潮副歌
+///    并保留完整的歌词行边界。
+/// 3. 无重复段落结构（纯音乐、电音 Drop、贯穿式曲目等）时，依次回退采用网易云区间、音频能量峰值窗口，
+///    最后才退回歌词演唱密度峰值分析。
 abstract final class ChorusAnalyzer {
   static const _mergeGap = Duration(milliseconds: 3500);
   static const _minRange = Duration(seconds: 5);
@@ -20,18 +23,23 @@ abstract final class ChorusAnalyzer {
   static List<ChorusRange> analyze({
     required Lyrics lyrics,
     List<ChorusRange> apiRanges = const [],
+    AudioEnergyProfile? energy,
     Duration duration = Duration.zero,
   }) {
     final validApi = [
       for (final r in apiRanges)
         if (r.start >= Duration.zero && r.end > r.start) r,
     ];
+    final validEnergy = energy != null && energy.isValid ? energy : null;
     final lastLyricEnd = lyrics.lines.isEmpty
         ? Duration.zero
         : _effectiveEnd(lyrics.lines.last, lyrics.wordSynced);
     var songSpan = duration;
     if (songSpan <= Duration.zero) {
       songSpan = lastLyricEnd;
+      if (validEnergy != null && validEnergy.duration > songSpan) {
+        songSpan = validEnergy.duration;
+      }
       for (final r in validApi) {
         if (r.end > songSpan) songSpan = r.end;
       }
@@ -45,7 +53,7 @@ abstract final class ChorusAnalyzer {
       }
     }
 
-    // 2. 非 AMLL 或无段落标签：自相似矩阵为主 + 网易云官方区间辅助加权。
+    // 2. 非 AMLL 或无段落标签：歌词自相似矩阵 + 网易云区间 + 音频能量多模态加权融合。
     final content = _extractContentLines(lyrics);
     final hasEnoughLyrics =
         content.length >= 6 && {for (final l in content) l.norm}.length >= 3;
@@ -56,18 +64,27 @@ abstract final class ChorusAnalyzer {
         lyrics.wordSynced,
         songSpan,
         apiRanges: validApi,
+        energy: validEnergy,
       );
       if (repeated.isNotEmpty) {
         return _normalize(repeated, songSpan);
       }
     }
 
-    // 3. 无重复歌词结构（纯音乐、贯穿式曲目等）时回退采用网易云官方区间。
+    // 3. 无重复歌词结构（纯音乐、贯穿式曲目等）时优先回退采用网易云官方区间。
     if (validApi.isNotEmpty) {
       return _normalize(validApi, songSpan);
     }
 
-    // 4. 既无官方区间也无重复结构时，按演唱字密 / 长音 / 和声分布定位高潮窗口。
+    // 4. 有本地音频能量包络时，定位能量持续高于基线的音频高潮段（纯音乐 / 电音 Drop 同样有效）。
+    if (validEnergy != null) {
+      final energyPeak = _detectEnergyPeak(validEnergy, songSpan);
+      if (energyPeak != null) {
+        return _normalize([energyPeak], songSpan);
+      }
+    }
+
+    // 5. 兜底：按演唱字密 / 长音 / 和声分布定位高潮窗口。
     if (hasEnoughLyrics) {
       final peak = _detectDensityPeak(content, lyrics.wordSynced, songSpan);
       if (peak != null) {
@@ -158,6 +175,7 @@ abstract final class ChorusAnalyzer {
     bool wordSynced,
     Duration songSpan, {
     List<ChorusRange> apiRanges = const [],
+    AudioEnergyProfile? energy,
   }) {
     final n = content.length;
     final sim = List.generate(n, (_) => List<double>.filled(n, 0));
@@ -236,6 +254,7 @@ abstract final class ChorusAnalyzer {
         final densityScore = densitySum / occs.length;
         final posScore = (posHits / occs.length) * 0.85;
         final apiBonus = _apiAlignmentBonus(occs, content, apiRanges);
+        final energyBonus = _energyBonus(occs, content, energy);
         final score =
             repeatScore +
             lengthScore +
@@ -244,7 +263,8 @@ abstract final class ChorusAnalyzer {
             bgBonus +
             sustainBonus +
             posScore +
-            apiBonus;
+            apiBonus +
+            energyBonus;
 
         if (score > bestScore) {
           bestScore = score;
@@ -256,6 +276,61 @@ abstract final class ChorusAnalyzer {
       }
     }
     return bestRanges;
+  }
+
+  /// 音频能量特征加权：副歌段的平均 RMS 能量通常显著高于全曲均值，
+  /// 安静的重复前奏 / 间奏 / 桥段能量低于均值，据此与歌词重复度加权融合。
+  static double _energyBonus(
+    List<(int, int)> occs,
+    List<_ContentLine> content,
+    AudioEnergyProfile? energy,
+  ) {
+    if (energy == null || !energy.isValid || occs.isEmpty) return 0;
+    final mean = energy.meanEnergy;
+    var sum = 0.0;
+    for (final (sIdx, eIdx) in occs) {
+      sum += energy.averageEnergy(content[sIdx].start, content[eIdx].end);
+    }
+    final avg = sum / occs.length;
+    final delta = avg - mean;
+    if (delta >= 0) {
+      return (delta * 5.0).clamp(0.0, 2.2);
+    }
+    return (delta * 2.5).clamp(-0.8, 0.0);
+  }
+
+  /// 纯音频能量高潮窗口（用于纯音乐 / 电音 Drop / 无重复歌词曲目）：
+  /// 在歌曲 18%~90% 区间内滑窗寻找能量持续显著高于全曲均值的 16~32 秒峰值段。
+  static ChorusRange? _detectEnergyPeak(AudioEnergyProfile energy, Duration songSpan) {
+    final dur = songSpan > Duration.zero ? songSpan : energy.duration;
+    if (dur < const Duration(seconds: 40) || !energy.isValid) return null;
+    final n = energy.bins.length;
+    final mean = energy.meanEnergy;
+    final targetBins = (n * 0.16).round().clamp(4, math.max(4, n ~/ 3));
+    final minStart = (n * 0.18).floor().clamp(0, n - targetBins);
+    final maxStart = ((n * 0.90).ceil() - targetBins).clamp(minStart, n - targetBins);
+
+    var bestStart = -1;
+    var bestAvg = -1.0;
+    for (var i = minStart; i <= maxStart; i++) {
+      var sum = 0.0;
+      for (var j = i; j < i + targetBins; j++) {
+        sum += energy.bins[j];
+      }
+      final avg = sum / targetBins;
+      if (avg > bestAvg) {
+        bestAvg = avg;
+        bestStart = i;
+      }
+    }
+    if (bestStart < 0 || bestAvg - mean < 0.08) return null;
+
+    final startMs = (bestStart * dur.inMilliseconds / n).round();
+    final endMs = ((bestStart + targetBins) * dur.inMilliseconds / n).round();
+    return ChorusRange(
+      start: Duration(milliseconds: startMs),
+      end: Duration(milliseconds: endMs),
+    );
   }
 
   /// 网易云 `/api/song/chorus` 辅助加权：候选重复段落组若与官方副歌区间高度重叠，

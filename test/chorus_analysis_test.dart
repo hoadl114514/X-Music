@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/app/app.dart';
+import 'package:netease_client/audio/audio_energy.dart';
 import 'package:netease_client/data/models.dart';
 import 'package:netease_client/lyrics/chorus_analyzer.dart';
 import 'package:netease_client/lyrics/lyric_parser.dart';
@@ -93,6 +94,56 @@ void main() {
       expect(ranges.length, 2);
       expect(ranges.first.start, const Duration(seconds: 60));
       expect(ranges.last.start, const Duration(seconds: 130));
+    });
+
+    test('audio energy fuses with lyric similarity to pick loud chorus over quiet repeated verse', () {
+      const lrc = '''
+[00:35.00]清晨走过安静的街角
+[00:42.00]微风吹过树梢的露珠
+[00:49.00]阳光洒在古老的石阶
+[01:05.00]向着星空大声地歌唱
+[01:12.00]燃烧心中不灭的光芒
+[01:19.00]穿越黑夜迎接那破晓
+[01:40.00]清晨走过安静的街角
+[01:47.00]微风吹过树梢的露珠
+[01:54.00]阳光洒在古老的石阶
+[02:10.00]向着星空大声地歌唱
+[02:17.00]燃烧心中不灭的光芒
+[02:24.00]穿越黑夜迎接那破晓
+''';
+      final lyrics = LyricParser.build(
+        main: lrc,
+        source: LyricSource.netease,
+        duration: const Duration(seconds: 180),
+      );
+      // 90 桶，每桶 2 秒：副歌区间 [65..88s] 与 [130..153s] 能量高，其余安静。
+      final bins = List<double>.generate(90, (i) {
+        final sec = i * 2;
+        final loud = (sec >= 64 && sec <= 88) || (sec >= 130 && sec <= 154);
+        return loud ? 0.92 : 0.25;
+      });
+      final energy = AudioEnergyProfile(duration: const Duration(seconds: 180), bins: bins);
+      final restored = AudioEnergyProfile.fromJson(energy.toJson())!;
+      expect(restored.bins.length, 90);
+
+      final ranges = ChorusAnalyzer.analyze(
+        lyrics: lyrics,
+        energy: restored,
+        duration: const Duration(seconds: 180),
+      );
+      expect(ranges.length, 2);
+      expect(ranges.first.start, const Duration(seconds: 65));
+      expect(ranges.last.start, const Duration(seconds: 130));
+
+      // 纯音乐（无歌词、无网易云标记）也能凭音频能量包络定位高潮段。
+      final instBins = List<double>.generate(100, (i) => (i >= 52 && i < 68) ? 0.95 : 0.20);
+      final instRanges = ChorusAnalyzer.analyze(
+        lyrics: Lyrics.empty,
+        energy: AudioEnergyProfile(duration: const Duration(seconds: 200), bins: instBins),
+        duration: const Duration(seconds: 200),
+      );
+      expect(instRanges.length, 1);
+      expect(instRanges.single.start.inSeconds, inInclusiveRange(96, 110));
     });
 
     test('detects repeated chorus offline from lyrics and ignores credits or dummy loops', () {
