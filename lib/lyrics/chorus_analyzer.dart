@@ -5,16 +5,16 @@ import '../data/models.dart';
 
 /// 歌曲高潮 / 副歌区间分析器。
 ///
-/// 策略（主：自相似矩阵 + 音频歌词多模态；辅：网易云加权）：
+/// 策略（主：自相似矩阵 + 音频歌词多模态互助融合；辅：网易云加权裁判）：
 /// 1. 歌词来源为 AMLL 且带有 `itunes:songPart="Chorus"` / `"Drop"` 等段落标签时，直接独享 AMLL 标注，
 ///    不混入网易云副歌区间，保持人工打轴的干净边界。
-/// 2. 非 AMLL 或无段落标签时：
-///    - 优先通过「歌词 + 音频多模态自相似矩阵」识别全曲重复副歌候选组，结合多频段音频响度、
-///      频谱丰满度、副歌入口能量跃升（onset lift）、音频跨段自相似度与歌词字密 / 和声 / 长音评分，
-///      并以网易云 `/api/song/chorus` 作为辅助加权（不主导结果）。
-///    - 无重复歌词结构（纯音乐、电音 Drop、每段词不同的副歌等）且有本地音频特征时，
-///      使用「音频自相似矩阵 + 音频/歌词多模态能量」定位重复高潮段或主高潮窗口，同样辅以网易云加权。
-/// 3. 既无重复歌词又无本地音频特征时，按歌词演唱密度多模态峰值（辅以网易云加权）或网易云区间兜底。
+/// 2. 非 AMLL 或无段落标签时，让「歌词-音频多模态自相似矩阵」与「音频自相似矩阵 / 多模态能量峰值」
+///    共同进入统一候选池，双向互助：
+///    - 音频帮歌词 SSM 识别并避开安静导歌（PreChorus）/ 尾声边界，并补全改词或器乐化的漏选高潮段；
+///    - 歌词帮音频 SSM / 能量峰值对齐完整唱句边界；
+///    - 两者意见一致时叠加共识增强；意见不一致时（例如安静重复主歌 vs 爆发电音 Drop），
+///      在统一评分池内综合重复结构、多模态高潮强度与网易云 `/api/song/chorus` 辅助加权仲裁最优解。
+/// 3. 既无重复歌词又无本地音频特征时，依次按网易云区间与歌词演唱密度峰值兜底。
 abstract final class ChorusAnalyzer {
   static const _mergeGap = Duration(milliseconds: 3500);
   static const _minRange = Duration(seconds: 5);
@@ -55,54 +55,54 @@ abstract final class ChorusAnalyzer {
       }
     }
 
-    // 2. 主路径 A：歌词 + 音频多模态自相似矩阵，辅以网易云加权。
+    // 2. 主路径：歌词 SSM 与音频-歌词多模态共同生成候选，在统一候选池中互助融合与仲裁。
     final content = _extractContentLines(lyrics);
     final hasEnoughLyrics =
         content.length >= 6 && {for (final l in content) l.norm}.length >= 3;
 
-    if (hasEnoughLyrics) {
-      final repeated = _detectRepeatedChorus(
-        content,
-        lyrics.wordSynced,
-        songSpan,
-        apiRanges: validApi,
-        energy: validEnergy,
-      );
-      if (repeated.isNotEmpty) {
-        return _normalize(repeated, songSpan);
-      }
-    }
+    final lyricCand = hasEnoughLyrics
+        ? _detectRepeatedChorusCandidate(
+            content,
+            lyrics.wordSynced,
+            songSpan,
+            apiRanges: validApi,
+            energy: validEnergy,
+          )
+        : null;
 
-    // 3. 主路径 B：无重复歌词结构时，若有本地音频特征，优先以音频自相似矩阵 + 多模态能量定位
-    //    （纯音乐、电音双 Drop、每段副歌歌词不同的曲目均适用），辅以网易云加权。
+    _ChorusCandidate? audioCand;
     if (validEnergy != null) {
-      final audioRepeated = _detectAudioRepeatedChorus(
-        validEnergy,
-        content,
-        lyrics.wordSynced,
-        songSpan,
-        apiRanges: validApi,
-      );
-      if (audioRepeated.isNotEmpty) {
-        return _normalize(audioRepeated, songSpan);
-      }
-      final energyPeak = _detectEnergyPeak(
-        validEnergy,
-        content,
-        songSpan,
-        apiRanges: validApi,
-      );
-      if (energyPeak != null) {
-        return _normalize([energyPeak], songSpan);
-      }
+      audioCand =
+          _detectAudioRepeatedCandidate(
+            validEnergy,
+            content,
+            lyrics.wordSynced,
+            songSpan,
+            apiRanges: validApi,
+          ) ??
+          _detectEnergyPeakCandidate(
+            validEnergy,
+            content,
+            songSpan,
+            apiRanges: validApi,
+          );
     }
 
-    // 4. 兜底 A：无音频特征且无重复歌词时，优先结合网易云加权的演唱密度峰值或直接采纳网易云区间。
+    final fused = _fuseCandidates(
+      lyricCand: lyricCand,
+      audioCand: audioCand,
+      energy: validEnergy,
+    );
+    if (fused.isNotEmpty) {
+      return _normalize(fused, songSpan);
+    }
+
+    // 3. 兜底 A：无音频特征且无重复歌词时，采用网易云区间。
     if (validApi.isNotEmpty) {
       return _normalize(validApi, songSpan);
     }
 
-    // 5. 兜底 B：纯离线无音频特征时按演唱字密 / 长音 / 和声分布定位高潮窗口。
+    // 4. 兜底 B：纯离线无音频特征时按演唱字密 / 长音 / 和声分布定位高潮窗口。
     if (hasEnoughLyrics) {
       final peak = _detectDensityPeak(content, lyrics.wordSynced, songSpan);
       if (peak != null) {
@@ -193,7 +193,7 @@ abstract final class ChorusAnalyzer {
 
   // ---------------------------------------------------------------- 多模态自相似矩阵 + 网易云辅助加权
 
-  static List<ChorusRange> _detectRepeatedChorus(
+  static _ChorusCandidate? _detectRepeatedChorusCandidate(
     List<_ContentLine> content,
     bool wordSynced,
     Duration songSpan, {
@@ -225,6 +225,7 @@ abstract final class ChorusAnalyzer {
     final maxK = math.min(12, n ~/ 2);
     final spanMs = songSpan.inMilliseconds;
     var bestScore = -1e9;
+    var bestAudioDelta = 0.0;
     List<ChorusRange> bestRanges = const [];
 
     for (var k = 2; k <= maxK; k++) {
@@ -291,12 +292,12 @@ abstract final class ChorusAnalyzer {
         }
         final densityScore = densitySum / occs.length;
         final posScore = (posHits / occs.length) * 0.85;
-        final audioBonus = _audioMultimodalBonus(occs, content, energy);
-        final apiBonus = _apiAlignmentBonus(
-          [for (final (sIdx, eIdx) in occs) ChorusRange(start: content[sIdx].start, end: content[eIdx].end)],
-          apiRanges,
-          maxWeight: 2.0,
-        );
+        final (:bonus, :rmsDelta) = _audioMultimodalBonus(occs, content, energy);
+        final ranges = [
+          for (final (sIdx, eIdx) in occs)
+            ChorusRange(start: content[sIdx].start, end: content[eIdx].end),
+        ];
+        final apiBonus = _apiAlignmentBonus(ranges, apiRanges, maxWeight: 2.0);
         final score =
             repeatScore +
             coherenceScore +
@@ -306,19 +307,23 @@ abstract final class ChorusAnalyzer {
             bgBonus +
             sustainBonus +
             posScore +
-            audioBonus +
+            bonus +
             apiBonus;
 
         if (score > bestScore) {
           bestScore = score;
-          bestRanges = [
-            for (final (sIdx, eIdx) in occs)
-              ChorusRange(start: content[sIdx].start, end: content[eIdx].end),
-          ];
+          bestAudioDelta = rmsDelta;
+          bestRanges = ranges;
         }
       }
     }
-    return bestRanges;
+    if (bestRanges.isEmpty) return null;
+    return _ChorusCandidate(
+      ranges: bestRanges,
+      score: bestScore,
+      fromLyricSsm: true,
+      avgAudioDelta: bestAudioDelta,
+    );
   }
 
   /// 衡量重复候选块在自相似矩阵中的内部一致性（0..1）。
@@ -339,28 +344,40 @@ abstract final class ChorusAnalyzer {
     return pairs == 0 ? 0 : sum / pairs;
   }
 
-  /// 多模态音频特征加权（主权重之一）：
+  /// 多模态音频特征加权（主权重之一，同时帮助 SSM 校准副歌起止边界）：
   /// 1. RMS 相对响度：副歌平均能量通常显著高于全曲均值，安静的重复主歌 / 尾声会被扣分；
   /// 2. 频谱丰满度：多频段（中频人声 + 高频打击乐 / 明亮度）高于均值时额外加分；
   /// 3. 入口跃升（onset lift）：进入副歌时的能量抬升明显区别于平缓段落；
-  /// 4. 音频跨段自相似：同一首歌的真副歌在音频轮廓上高度一致。
-  static double _audioMultimodalBonus(
+  /// 4. 音频跨段自相似：同一首歌的真副歌在音频轮廓上高度一致；
+  /// 5. 边缘安静惩罚：首行或末行明显比块内核心更安静时（如把安静导歌 PreChorus 误并入副歌），
+  ///    给予扣分引导自相似矩阵自动收敛到真正高潮爆发的起止行。
+  static ({double bonus, double rmsDelta}) _audioMultimodalBonus(
     List<(int, int)> occs,
     List<_ContentLine> content,
     AudioEnergyProfile? energy,
   ) {
-    if (energy == null || !energy.isValid || occs.isEmpty) return 0;
+    if (energy == null || !energy.isValid || occs.isEmpty) {
+      return (bonus: 0, rmsDelta: 0);
+    }
     final meanRms = energy.meanEnergy;
     final meanFull = energy.meanFullness;
     var rmsSum = 0.0;
     var fullSum = 0.0;
     var liftSum = 0.0;
+    var firstFullSum = 0.0;
+    var lastFullSum = 0.0;
+    var edgeCount = 0;
     for (final (sIdx, eIdx) in occs) {
       final start = content[sIdx].start;
       final end = content[eIdx].end;
       rmsSum += energy.averageEnergy(start, end);
       fullSum += energy.spectralFullness(start, end);
       liftSum += energy.onsetLift(start, end);
+      if (eIdx - sIdx >= 2) {
+        firstFullSum += energy.spectralFullness(content[sIdx].start, content[sIdx].end);
+        lastFullSum += energy.spectralFullness(content[eIdx].start, content[eIdx].end);
+        edgeCount++;
+      }
     }
     final avgRms = rmsSum / occs.length;
     final avgFull = fullSum / occs.length;
@@ -371,11 +388,21 @@ abstract final class ChorusAnalyzer {
         ? (rmsDelta * 5.2).clamp(0.0, 2.6)
         : (rmsDelta * 3.0).clamp(-1.0, 0.0);
 
-    final fullBonus = energy.hasBands
-        ? ((avgFull - meanFull) * 2.4).clamp(-0.5, 1.1)
-        : 0.0;
+    final fullBonus = energy.hasBands ? ((avgFull - meanFull) * 2.4).clamp(-0.5, 1.1) : 0.0;
 
     final liftBonus = (avgLift * 2.8).clamp(-0.4, 1.4);
+
+    var edgePenalty = 0.0;
+    if (edgeCount > 0) {
+      final avgFirst = firstFullSum / edgeCount;
+      final avgLast = lastFullSum / edgeCount;
+      if (avgFirst < avgFull - 0.18 && avgFirst < meanFull + 0.08) {
+        edgePenalty -= 0.95;
+      }
+      if (avgLast < avgFull - 0.20 && avgLast < meanFull + 0.08) {
+        edgePenalty -= 0.60;
+      }
+    }
 
     var audioSimBonus = 0.0;
     if (occs.length >= 2) {
@@ -400,14 +427,102 @@ abstract final class ChorusAnalyzer {
       }
     }
 
-    return rmsBonus + fullBonus + liftBonus + audioSimBonus;
+    return (
+      bonus: rmsBonus + fullBonus + liftBonus + audioSimBonus + edgePenalty,
+      rmsDelta: rmsDelta,
+    );
+  }
+
+  /// 歌词 SSM 与音频-歌词多模态的双向互助融合与仲裁：
+  /// 1. 两者达成共识（时间区间明显重叠）时：保留歌词 SSM 对齐的完整唱句边界，
+  ///    并由音频 SSM 补全歌词改写或器乐爆发导致的漏选高潮段；
+  /// 2. 两者意见不一致时（例如歌词 SSM 抓到安静重复主歌，而音频多模态抓到爆发电音 Drop）：
+  ///    对低于全曲均值的安静重复段施加跨模态惩罚，按统一评分池（含网易云辅助裁判加权）择优。
+  static List<ChorusRange> _fuseCandidates({
+    required _ChorusCandidate? lyricCand,
+    required _ChorusCandidate? audioCand,
+    required AudioEnergyProfile? energy,
+  }) {
+    if (lyricCand == null && audioCand == null) return const [];
+    if (lyricCand == null) return audioCand!.ranges;
+    if (audioCand == null) return lyricCand.ranges;
+
+    final agreement = _rangeGroupOverlap(lyricCand.ranges, audioCand.ranges);
+    if (agreement >= 0.35) {
+      // 达成共识：以歌词 SSM 的完整唱句边界为基底，用音频 SSM 补全可能漏掉的高潮段。
+      if (energy != null && audioCand.ranges.length >= 2) {
+        final merged = List<ChorusRange>.of(lyricCand.ranges);
+        for (final cand in audioCand.ranges) {
+          final alreadyCovered = merged.any((r) => _pairOverlap(cand, r) >= 0.20);
+          if (alreadyCovered) continue;
+          final candEnergy = energy.averageEnergy(cand.start, cand.end);
+          if (candEnergy < energy.meanEnergy + 0.12) continue;
+          var maxSim = 0.0;
+          for (final base in lyricCand.ranges) {
+            final s = energy.rangeSimilarity(cand.start, cand.end, base.start, base.end);
+            if (s > maxSim) maxSim = s;
+          }
+          if (maxSim >= 0.76) {
+            merged.add(cand);
+          }
+        }
+        return merged;
+      }
+      return lyricCand.ranges;
+    }
+
+    // 意见不一致：统一评分仲裁。
+    // 若歌词 SSM 抓到的是低于全曲均值的安静重复段（如重复主歌 / 前奏），而音频多模态抓到了显著高能段，
+    // 施加跨模态失配惩罚让真正的高潮胜出。
+    var lyricScore = lyricCand.score;
+    if (lyricCand.avgAudioDelta < 0.0 && audioCand.avgAudioDelta >= 0.18) {
+      lyricScore += (lyricCand.avgAudioDelta * 5.0).clamp(-2.5, 0.0);
+    }
+    return audioCand.score > lyricScore ? audioCand.ranges : lyricCand.ranges;
+  }
+
+  /// 计算两组高潮区间之间的时间重叠度（0..1，取双向覆盖率均值）。
+  static double _rangeGroupOverlap(List<ChorusRange> a, List<ChorusRange> b) {
+    if (a.isEmpty || b.isEmpty) return 0;
+    int coveredMs(List<ChorusRange> src, List<ChorusRange> ref) {
+      var sum = 0;
+      for (final x in src) {
+        var best = 0;
+        for (final y in ref) {
+          final s = x.start > y.start ? x.start : y.start;
+          final e = x.end < y.end ? x.end : y.end;
+          if (e > s) {
+            final ov = (e - s).inMilliseconds;
+            if (ov > best) best = ov;
+          }
+        }
+        sum += best;
+      }
+      return sum;
+    }
+
+    final totalA = a.fold<int>(0, (s, r) => s + r.length.inMilliseconds);
+    final totalB = b.fold<int>(0, (s, r) => s + r.length.inMilliseconds);
+    if (totalA <= 0 || totalB <= 0) return 0;
+    final covA = coveredMs(a, b) / totalA;
+    final covB = coveredMs(b, a) / totalB;
+    return (covA + covB) * 0.5;
+  }
+
+  static double _pairOverlap(ChorusRange a, ChorusRange b) {
+    final s = a.start > b.start ? a.start : b.start;
+    final e = a.end < b.end ? a.end : b.end;
+    if (e <= s) return 0;
+    final ov = (e - s).inMilliseconds;
+    final minLen = math.min(a.length.inMilliseconds, b.length.inMilliseconds);
+    return minLen <= 0 ? 0 : ov / minLen;
   }
 
   // ---------------------------------------------------------------- 音频自相似矩阵 + 多模态能量定位
 
   /// 基于音频多频段包络自相似矩阵识别全曲重复高潮 / Drop 段落
   /// （适用于纯音乐、电音双 Drop、每段副歌歌词不重复的曲目），辅以歌词密度与网易云加权。
-  static List<ChorusRange> _detectAudioRepeatedChorus(
+  static _ChorusCandidate? _detectAudioRepeatedCandidate(
     AudioEnergyProfile energy,
     List<_ContentLine> content,
     bool wordSynced,
@@ -415,7 +530,7 @@ abstract final class ChorusAnalyzer {
     List<ChorusRange> apiRanges = const [],
   }) {
     final dur = songSpan > Duration.zero ? songSpan : energy.duration;
-    if (dur < const Duration(seconds: 55) || !energy.isValid) return const [];
+    if (dur < const Duration(seconds: 55) || !energy.isValid) return null;
     final n = energy.bins.length;
     final meanRms = energy.meanEnergy;
     final meanFull = energy.meanFullness;
@@ -433,6 +548,7 @@ abstract final class ChorusAnalyzer {
     final step = math.max(1, n ~/ 48);
 
     var bestScore = -1e9;
+    var bestAudioDelta = 0.0;
     List<ChorusRange> bestRanges = const [];
 
     for (final win in winSizes) {
@@ -479,7 +595,8 @@ abstract final class ChorusAnalyzer {
         final avgFull = fullSum / ranges.length;
         final avgLift = liftSum / ranges.length;
         final avgLyric = lyricSum / ranges.length;
-        if (avgRms - meanRms < 0.08) continue;
+        final rmsDelta = avgRms - meanRms;
+        if (rmsDelta < 0.08) continue;
 
         var simSum = 0.0;
         var pairs = 0;
@@ -491,27 +608,34 @@ abstract final class ChorusAnalyzer {
         }
         final avgSim = pairs == 0 ? 0.0 : simSum / pairs;
 
-        final repeatScore = math.min(ranges.length, 4) * 1.2;
+        final repeatScore = math.min(ranges.length, 4) * 1.25;
         final simScore = avgSim * 1.6;
         final energyScore =
-            ((avgRms - meanRms) * 5.0).clamp(0.0, 2.8) +
+            (rmsDelta * 5.2).clamp(0.0, 2.8) +
             (energy.hasBands ? ((avgFull - meanFull) * 2.2).clamp(-0.4, 1.1) : 0.0) +
-            (avgLift * 2.5).clamp(-0.3, 1.3);
-        final apiBonus = _apiAlignmentBonus(ranges, apiRanges, maxWeight: 1.8);
+            (avgLift * 2.6).clamp(-0.3, 1.3);
+        final apiBonus = _apiAlignmentBonus(ranges, apiRanges, maxWeight: 2.0);
         final score = repeatScore + simScore + energyScore + avgLyric + apiBonus;
 
         if (score > bestScore) {
           bestScore = score;
+          bestAudioDelta = rmsDelta;
           bestRanges = ranges;
         }
       }
     }
-    return bestRanges;
+    if (bestRanges.isEmpty) return null;
+    return _ChorusCandidate(
+      ranges: bestRanges,
+      score: bestScore,
+      fromLyricSsm: false,
+      avgAudioDelta: bestAudioDelta,
+    );
   }
 
-  /// 多模态音频能量峰值窗口（无重复结构时的主定位器）：
+  /// 多模态音频能量峰值窗口（单高潮 / 无重复结构时的主定位器）：
   /// 在歌曲 16%~90% 区间内滑窗，融合 RMS 能量、频谱丰满度、入口能量跃升、歌词活跃度与网易云辅助加权。
-  static ChorusRange? _detectEnergyPeak(
+  static _ChorusCandidate? _detectEnergyPeakCandidate(
     AudioEnergyProfile energy,
     List<_ContentLine> content,
     Duration songSpan, {
@@ -524,9 +648,9 @@ abstract final class ChorusAnalyzer {
     final meanFull = energy.meanFullness;
     final durMs = dur.inMilliseconds;
     final maxBins = math.max(4, n ~/ 3);
-    final targetBins = (n * 0.16).round().clamp(4, maxBins);
-    final minStart = (n * 0.16).floor().clamp(0, n - targetBins);
-    final maxStart = ((n * 0.90).ceil() - targetBins).clamp(minStart, n - targetBins);
+    final targetBins = (n * 0.16).round().clamp(4, maxBins).toInt();
+    final minStart = (n * 0.16).floor().clamp(0, n - targetBins).toInt();
+    final maxStart = ((n * 0.90).ceil() - targetBins).clamp(minStart, n - targetBins).toInt();
 
     var bestStart = -1;
     var bestAvg = -1.0;
@@ -536,12 +660,13 @@ abstract final class ChorusAnalyzer {
       final avg = energy.averageEnergy(range.start, range.end);
       final full = energy.spectralFullness(range.start, range.end);
       final lift = energy.onsetLift(range.start, range.end);
-      final lyricBonus = content.isEmpty ? 0.0 : _lyricActivityScore(content, false, range) * 0.25;
-      final apiBonus = _apiAlignmentBonus([range], apiRanges, maxWeight: 0.45);
+      final lyricBonus = content.isEmpty ? 0.0 : _lyricActivityScore(content, false, range);
+      final apiBonus = _apiAlignmentBonus([range], apiRanges, maxWeight: 2.0);
       final score =
-          (avg - mean) * 1.4 +
-          (energy.hasBands ? (full - meanFull) * 0.6 : 0.0) +
-          lift * 0.55 +
+          1.6 +
+          ((avg - mean) * 6.5).clamp(-1.0, 3.6) +
+          (energy.hasBands ? ((full - meanFull) * 2.5).clamp(-0.5, 1.3) : 0.0) +
+          (lift * 3.0).clamp(-0.4, 1.6) +
           lyricBonus +
           apiBonus;
       if (score > bestScore) {
@@ -553,7 +678,12 @@ abstract final class ChorusAnalyzer {
     if (bestStart < 0 || bestAvg - mean < 0.08) return null;
 
     final raw = _binsToRange(bestStart, bestStart + targetBins, n, durMs);
-    return _snapToLyrics(raw, content);
+    return _ChorusCandidate(
+      ranges: [_snapToLyrics(raw, content)],
+      score: bestScore,
+      fromLyricSsm: false,
+      avgAudioDelta: bestAvg - mean,
+    );
   }
 
   static ChorusRange _binsToRange(int startBin, int endBin, int totalBins, int durMs) =>
@@ -794,4 +924,18 @@ class _ContentLine {
   final String norm;
   final Duration start;
   final Duration end;
+}
+
+class _ChorusCandidate {
+  const _ChorusCandidate({
+    required this.ranges,
+    required this.score,
+    required this.fromLyricSsm,
+    this.avgAudioDelta = 0,
+  });
+
+  final List<ChorusRange> ranges;
+  final double score;
+  final bool fromLyricSsm;
+  final double avgAudioDelta;
 }
