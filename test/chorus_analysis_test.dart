@@ -388,6 +388,113 @@ void main() {
       expect(threeRes[1].start, const Duration(seconds: 88));
       expect(threeRes[2].start.inSeconds, inInclusiveRange(136, 144));
     });
+
+    test('fixes late onset on non-repeating J-pop (518088846) and early/unmarked hook (3462528212)', () {
+      // 1. 模拟 518088846：每遍副歌日文歌词不同，空行分隔段落，且音频包络因平滑略微滞后 2~3 秒。
+      const jpopLrc = '''
+[00:23.86]かすかに響く調べに
+[00:29.47]思い重ねた午後でした
+[00:47.22]優しい時間 心 ねぇ 動かすから
+[00:56.11]
+[00:56.73]甘い夢 いつまでも見ていたい
+[01:02.72]あなたの腕で眠って
+[01:07.91]目覚めたら頬笑みが傍にある
+[01:13.99]ほら 眩しい世界
+[01:20.24]
+[01:28.82]どんな明日だって願うよ
+[01:52.25]選んだ未来 そこに あぁ 咲きますように
+[02:01.10]
+[02:01.63]白い花どこまでも広がって
+[02:07.71]空まで埋め尽くすように
+[02:12.89]二人だけこの世界にいるみたい
+[02:18.94]ただ愛しくて
+[02:22.56]
+[02:49.17]
+[02:49.70]指先でなぞる輪郭のように
+[02:55.67]あなたが傍にいるなら
+[03:00.86]愛しさに笑顔でいられるから
+[03:09.54]甘い恋いつまでも育てよう
+''';
+      final jpopLyrics = LyricParser.build(
+        main: jpopLrc,
+        source: LyricSource.netease,
+        duration: const Duration(seconds: 233),
+      );
+      // 96 桶，模拟 3 点平滑后副歌起跳沿略微滞后的能量包络。
+      final jpopBins = List<double>.generate(96, (i) {
+        final sec = i * 233 / 96;
+        if ((sec >= 57 && sec <= 80) || (sec >= 122 && sec <= 143) || (sec >= 170 && sec <= 208)) {
+          // 入口第 1 桶因平滑处于爬升沿 0.66，核心段 0.92。
+          final edge = (sec < 60) || (sec >= 122 && sec < 125) || (sec >= 170 && sec < 173);
+          return edge ? 0.66 : 0.92;
+        }
+        return 0.25;
+      });
+      final jpopRes = ChorusAnalyzer.analyze(
+        lyrics: jpopLyrics,
+        apiRanges: const [
+          ChorusRange(start: Duration(milliseconds: 56949), end: Duration(milliseconds: 80318)),
+        ],
+        energy: AudioEnergyProfile(duration: const Duration(seconds: 233), bins: jpopBins),
+        duration: const Duration(seconds: 233),
+      );
+      expect(jpopRes.length, greaterThanOrEqualTo(2));
+      // 起点应精准吸附到段落首行 00:56.73 与 02:01.63，而非延迟到第二句。
+      expect(jpopRes[0].start, const Duration(milliseconds: 56730));
+      expect(jpopRes[1].start, const Duration(milliseconds: 121630));
+
+      // 2. 模拟 3462528212：导歌行相似度较弱且跨度长达 8 秒，副歌 2 末尾连续重复 5 句 hook。
+      const sparkLrc = '''
+[00:14.06]Yeah I feel too much
+[00:20.74]I don't need no advice
+[00:35.34]When I call, you're always there
+[00:50.30]Could it be the answers always been right here with me
+[00:58.30]I know sometimes I can be a little cynical
+[01:02.02]Balance on a thread
+[01:03.98]make it out alive
+[01:05.20]I Wanna have you by my side
+[01:08.66]Wi-na wi-na go don't say no
+[01:25.34]All my thoughts are getting exposed my
+[01:38.70]Wave goodbye to all your sadness
+[01:48.70]Now it's clear my answer's always been right here with me!
+[01:56.58]I know sometimes I can be a little cynical
+[02:00.34]Balance on a thread
+[02:02.22]make it out alive
+[02:03.52]I Wanna have you by my side
+[02:06.98]Wi-na wi-na go don't say no
+[02:10.41]Wi-na wi-na go don't say no
+[02:13.71]Wi-na wi-na go, go
+[02:15.05]Wi-na wi-na go
+[02:17.10]Wi-na wi-na go don't say no
+[02:20.41]Wi-na wi-na go
+[02:22.10]Let's ignite our spark
+''';
+      final sparkLyrics = LyricParser.build(
+        main: sparkLrc,
+        source: LyricSource.netease,
+        duration: const Duration(seconds: 144),
+      );
+      final sparkBins = List<double>.generate(72, (i) {
+        final sec = i * 2;
+        final loud = (sec >= 58 && sec <= 82) || (sec >= 116 && sec <= 142);
+        return loud ? 0.93 : 0.30;
+      });
+      final sparkRes = ChorusAnalyzer.analyze(
+        lyrics: sparkLyrics,
+        apiRanges: const [
+          ChorusRange(start: Duration(milliseconds: 31500), end: Duration(milliseconds: 59500)),
+        ],
+        energy: AudioEnergyProfile(duration: const Duration(seconds: 144), bins: sparkBins),
+        duration: const Duration(seconds: 144),
+      );
+      expect(sparkRes.length, 2);
+      // 不再超前包含 00:50.30 / 01:48.70 的导歌蓄力行。
+      expect(sparkRes[0].start, const Duration(milliseconds: 58300));
+      expect(sparkRes[1].start, const Duration(milliseconds: 116580));
+      // 副歌 1 延伸覆盖后续高能器乐 Drop，副歌 2 延伸覆盖末尾全部重复 hook 行。
+      expect(sparkRes[0].end.inSeconds, greaterThanOrEqualTo(79));
+      expect(sparkRes[1].end.inSeconds, greaterThanOrEqualTo(141));
+    });
   });
 
   test('PlayerController waits for computation to settle instead of showing NetEase range early', () async {

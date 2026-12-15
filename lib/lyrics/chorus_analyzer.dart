@@ -176,17 +176,38 @@ abstract final class ChorusAnalyzer {
   static List<_ContentLine> _extractContentLines(Lyrics lyrics) {
     final out = <_ContentLine>[];
     final total = lyrics.lines.length;
+    var sawBlank = true;
     for (var i = 0; i < total; i++) {
       final line = lyrics.lines[i];
       final trimmed = line.text.trim();
-      if (trimmed.isEmpty) continue;
+      if (trimmed.isEmpty) {
+        sawBlank = true;
+        continue;
+      }
       // 跳过开头或结尾的作词 / 作曲等署名行。
-      if ((i < 12 || i >= total - 6) && _creditPrefix.hasMatch(trimmed)) continue;
+      if ((i < 12 || i >= total - 6) && _creditPrefix.hasMatch(trimmed)) {
+        sawBlank = true;
+        continue;
+      }
       final norm = _normalizeText(trimmed);
-      if (norm.isEmpty) continue;
+      if (norm.isEmpty) {
+        sawBlank = true;
+        continue;
+      }
       final end = _effectiveEnd(line, lyrics.wordSynced);
       if (end <= line.start) continue;
-      out.add(_ContentLine(line: line, norm: norm, start: line.start, end: end));
+      final gapFromPrev = out.isEmpty ? Duration.zero : line.start - out.last.end;
+      final startsStanza = sawBlank || gapFromPrev >= const Duration(seconds: 2);
+      out.add(
+        _ContentLine(
+          line: line,
+          norm: norm,
+          start: line.start,
+          end: end,
+          startsStanza: startsStanza,
+        ),
+      );
+      sawBlank = false;
     }
     return out;
   }
@@ -226,7 +247,7 @@ abstract final class ChorusAnalyzer {
     final spanMs = songSpan.inMilliseconds;
     var bestScore = -1e9;
     var bestAudioDelta = 0.0;
-    List<ChorusRange> bestRanges = const [];
+    List<(int, int)> bestOccs = const [];
 
     for (var k = 2; k <= maxK; k++) {
       for (var i = 0; i <= n - k; i++) {
@@ -265,7 +286,9 @@ abstract final class ChorusAnalyzer {
         var bgBonus = 0.0;
         var sustainBonus = 0.0;
         var posHits = 0;
+        var stanzaHits = 0;
         for (final (sIdx, eIdx) in occs) {
+          if (content[sIdx].startsStanza) stanzaHits++;
           var chars = 0;
           for (var t = sIdx; t <= eIdx; t++) {
             final cl = content[t];
@@ -292,6 +315,8 @@ abstract final class ChorusAnalyzer {
         }
         final densityScore = densitySum / occs.length;
         final posScore = (posHits / occs.length) * 0.85;
+        final stanzaBonus = (stanzaHits / occs.length) * 0.35;
+        final boundaryPenalty = _leadingBoundaryPenalty(sim, content, occs, k);
         final (:bonus, :rmsDelta) = _audioMultimodalBonus(occs, content, energy);
         final ranges = [
           for (final (sIdx, eIdx) in occs)
@@ -307,23 +332,130 @@ abstract final class ChorusAnalyzer {
             bgBonus +
             sustainBonus +
             posScore +
+            stanzaBonus +
+            boundaryPenalty +
             bonus +
             apiBonus;
 
         if (score > bestScore) {
           bestScore = score;
           bestAudioDelta = rmsDelta;
-          bestRanges = ranges;
+          bestOccs = occs;
         }
       }
     }
-    if (bestRanges.isEmpty) return null;
+    if (bestOccs.isEmpty) return null;
+    final extended = _extendLyricChorusRanges(bestOccs, content, energy, songSpan);
     return _ChorusCandidate(
-      ranges: bestRanges,
+      ranges: extended,
       score: bestScore,
       fromLyricSsm: true,
       avgAudioDelta: bestAudioDelta,
     );
+  }
+
+  /// 防止把弱相似或长停顿的导歌（PreChorus）行误拼进副歌开头导致「标记超前」：
+  /// 1. 首行跨段相似度明显低于块内核心行（如首行 0.72 而核心 1.00）；
+  /// 2. 首行到第二行的跨度异常偏长（>= 6.5s 且 >= 块内行跨度中位数的 2 倍，典型导歌尾音/蓄力）。
+  static double _leadingBoundaryPenalty(
+    List<List<double>> sim,
+    List<_ContentLine> content,
+    List<(int, int)> occs,
+    int k,
+  ) {
+    if (k < 3 || occs.length < 2) return 0;
+    var firstSimSum = 0.0;
+    var innerSimSum = 0.0;
+    var pairs = 0;
+    for (var a = 0; a < occs.length; a++) {
+      for (var b = a + 1; b < occs.length; b++) {
+        firstSimSum += sim[occs[a].$1][occs[b].$1];
+        var inner = 0.0;
+        for (var t = 1; t < k; t++) {
+          inner += sim[occs[a].$1 + t][occs[b].$1 + t];
+        }
+        innerSimSum += inner / (k - 1);
+        pairs++;
+      }
+    }
+    var penalty = 0.0;
+    if (pairs > 0) {
+      final firstSim = firstSimSum / pairs;
+      final innerSim = innerSimSum / pairs;
+      if (firstSim < innerSim - 0.14) {
+        penalty -= 1.65;
+      }
+    }
+    var longLeadCount = 0;
+    for (final (sIdx, eIdx) in occs) {
+      final spans = <int>[];
+      for (var t = sIdx; t < eIdx; t++) {
+        spans.add((content[t + 1].start - content[t].start).inMilliseconds);
+      }
+      if (spans.length < 2) continue;
+      final firstSpan = spans.first;
+      final sorted = [...spans]..sort();
+      final medianSpan = sorted[sorted.length ~/ 2];
+      if (firstSpan >= 6500 && firstSpan >= medianSpan * 2) {
+        longLeadCount++;
+      }
+    }
+    if (longLeadCount * 2 >= occs.length) {
+      penalty -= 1.25;
+    }
+    return penalty;
+  }
+
+  /// 对歌词 SSM 选出的副歌块向后延伸，避免「部分高潮未标记」：
+  /// 1. 尾段重复钩子行（如最终副歌末尾重复多次的 hook 句），与副歌内任意行相似度 >= 0.55 时顺延纳入；
+  /// 2. 唱句结束后若紧跟高能器乐 Drop（音频能量维持在副歌水平），按能量包络顺延至能量回落或下一段歌词前。
+  static List<ChorusRange> _extendLyricChorusRanges(
+    List<(int, int)> occs,
+    List<_ContentLine> content,
+    AudioEnergyProfile? energy,
+    Duration songSpan,
+  ) {
+    final out = <ChorusRange>[];
+    for (var idx = 0; idx < occs.length; idx++) {
+      final (sIdx, origEnd) = occs[idx];
+      final nextOccStart = idx + 1 < occs.length ? occs[idx + 1].$1 : content.length;
+      final blockStart = content[sIdx].start;
+      var curEnd = origEnd;
+
+      // 1. 向后吸收紧随其后的重复副歌钩子行。
+      while (curEnd + 1 < nextOccStart) {
+        final next = curEnd + 1;
+        final gap = content[next].start - content[curEnd].end;
+        if (gap > const Duration(milliseconds: 4500)) break;
+        if (content[next].end - blockStart > const Duration(seconds: 45)) break;
+        var maxSim = 0.0;
+        for (var t = sIdx; t <= origEnd; t++) {
+          final s = _similarity(content[next].norm, content[t].norm);
+          if (s > maxSim) maxSim = s;
+        }
+        if (maxSim < 0.55) break;
+        curEnd = next;
+      }
+
+      var endTime = content[curEnd].end;
+      // 2. 若有音频能量包络，且副歌末句后紧跟持续高能的器乐 Drop，顺延到能量回落或下一句歌词前。
+      if (energy != null && energy.isValid) {
+        final blockAvg = energy.averageEnergy(blockStart, endTime);
+        final nextLineStart = curEnd + 1 < content.length ? content[curEnd + 1].start : songSpan;
+        final maxDropEnd = endTime + const Duration(seconds: 14);
+        final ceiling = nextLineStart > endTime && nextLineStart < maxDropEnd
+            ? nextLineStart
+            : (songSpan > Duration.zero && maxDropEnd > songSpan ? songSpan : maxDropEnd);
+        const step = Duration(seconds: 2);
+        while (endTime + step <= ceiling) {
+          final sliceEnergy = energy.averageEnergy(endTime, endTime + step);
+          if (sliceEnergy < blockAvg - 0.12 || sliceEnergy < energy.meanEnergy + 0.10) break;
+          endTime += step;
+        }
+      }
+      out.add(ChorusRange(start: blockStart, end: endTime));
+    }
+    return out;
   }
 
   /// 衡量重复候选块在自相似矩阵中的内部一致性（0..1）。
@@ -456,13 +588,13 @@ abstract final class ChorusAnalyzer {
           final alreadyCovered = merged.any((r) => _pairOverlap(cand, r) >= 0.20);
           if (alreadyCovered) continue;
           final candEnergy = energy.averageEnergy(cand.start, cand.end);
-          if (candEnergy < energy.meanEnergy + 0.12) continue;
+          if (candEnergy < energy.meanEnergy + 0.10) continue;
           var maxSim = 0.0;
           for (final base in lyricCand.ranges) {
             final s = energy.rangeSimilarity(cand.start, cand.end, base.start, base.end);
             if (s > maxSim) maxSim = s;
           }
-          if (maxSim >= 0.76) {
+          if (maxSim >= 0.70) {
             merged.add(cand);
           }
         }
@@ -544,8 +676,9 @@ abstract final class ChorusAnalyzer {
     final winSizes = <int>{minWin, ((minWin + maxWin) ~/ 2), maxWin};
 
     final minStart = (n * 0.12).floor().clamp(0, n - minWin).toInt();
-    final maxEnd = (n * 0.94).ceil().clamp(minWin, n).toInt();
-    final step = math.max(1, n ~/ 48);
+    final maxEnd = (n * 0.96).ceil().clamp(minWin, n).toInt();
+    // 步长为 1（n <= 120 时计算极快），避免粗步长带来 4~5 秒的量化延迟。
+    const step = 1;
 
     var bestScore = -1e9;
     var bestAudioDelta = 0.0;
@@ -565,7 +698,7 @@ abstract final class ChorusAnalyzer {
         var p = i + win + minGap;
         while (p <= limit) {
           final s = energy.binWindowSimilarity(i, p, win);
-          if (s >= 0.78) {
+          if (s >= 0.74) {
             final candRange = _binsToRange(p, p + win, n, durMs);
             if (energy.averageEnergy(candRange.start, candRange.end) >= meanRms + 0.04) {
               occBins.add(p);
@@ -578,7 +711,8 @@ abstract final class ChorusAnalyzer {
         if (occBins.length < 2) continue;
 
         final ranges = [
-          for (final b in occBins) _snapToLyrics(_binsToRange(b, b + win, n, durMs), content),
+          for (final b in occBins)
+            _snapToLyrics(_refineAudioBoundaries(energy, b, b + win, n, durMs), content),
         ];
 
         var rmsSum = 0.0;
@@ -677,13 +811,52 @@ abstract final class ChorusAnalyzer {
     }
     if (bestStart < 0 || bestAvg - mean < 0.08) return null;
 
-    final raw = _binsToRange(bestStart, bestStart + targetBins, n, durMs);
+    final refined = _refineAudioBoundaries(energy, bestStart, bestStart + targetBins, n, durMs);
     return _ChorusCandidate(
-      ranges: [_snapToLyrics(raw, content)],
+      ranges: [_snapToLyrics(refined, content)],
       score: bestScore,
       fromLyricSsm: false,
       avgAudioDelta: bestAvg - mean,
     );
+  }
+
+  /// 对音频窗口做上升沿回溯与尾段延展，抵消 3 点平滑滤波带来的「标记延迟」并避免提前截断高潮尾段。
+  static ChorusRange _refineAudioBoundaries(
+    AudioEnergyProfile energy,
+    int startBin,
+    int endBin,
+    int totalBins,
+    int durMs,
+  ) {
+    final bins = energy.bins;
+    var s = startBin.clamp(0, totalBins - 1);
+    var e = endBin.clamp(s + 1, totalBins);
+    var sum = 0.0;
+    for (var k = s; k < e; k++) {
+      sum += bins[k];
+    }
+    final blockMean = sum / (e - s);
+    final preStart = math.max(0, s - 4);
+    var preSum = 0.0;
+    for (var k = preStart; k < s; k++) {
+      preSum += bins[k];
+    }
+    final preMean = s > preStart ? preSum / (s - preStart) : energy.meanEnergy;
+    final onsetThresh = math.max(energy.meanEnergy + 0.04, (preMean + blockMean) * 0.52);
+
+    // 向左回溯最多 3 桶，找真正的能量起跳沿，避免窗口因平滑向后漂移 3~6 秒。
+    var walkedLeft = 0;
+    while (s > 0 && walkedLeft < 3 && bins[s - 1] >= onsetThresh) {
+      s--;
+      walkedLeft++;
+    }
+    // 向右延展最多 3 桶，保留仍处于高潮高能状态的尾段。
+    var walkedRight = 0;
+    while (e < totalBins && walkedRight < 3 && bins[e] >= blockMean - 0.12) {
+      e++;
+      walkedRight++;
+    }
+    return _binsToRange(s, e, totalBins, durMs);
   }
 
   static ChorusRange _binsToRange(int startBin, int endBin, int totalBins, int durMs) =>
@@ -692,22 +865,29 @@ abstract final class ChorusAnalyzer {
         end: Duration(milliseconds: (endBin * durMs / totalBins).round()),
       );
 
-  /// 若存在歌词行边界与音频区间端点相距在 2.5 秒内，微调到完整歌词行边界避免截断唱句。
+  /// 将音频区间微调到完整歌词行边界：
+  /// 起点允许向前吸附最多 4.5 秒（抵消音频包络延迟）、向后吸附最多 2.5 秒，并优先吸附到空行/停顿后的段落首行。
   static ChorusRange _snapToLyrics(ChorusRange raw, List<_ContentLine> content) {
     if (content.isEmpty) return raw;
-    const maxSnap = Duration(milliseconds: 2500);
+    const maxEarlySnapMs = 4500;
+    const maxLateSnapMs = 2500;
+    const maxEndSnapMs = 3000;
     var start = raw.start;
     var end = raw.end;
-    Duration? bestStartDiff;
-    Duration? bestEndDiff;
+    int? bestStartCost;
+    int? bestEndDiff;
     for (final line in content) {
-      final sDiff = (line.start - raw.start).abs();
-      if (sDiff <= maxSnap && (bestStartDiff == null || sDiff < bestStartDiff)) {
-        bestStartDiff = sDiff;
-        start = line.start;
+      final deltaMs = (line.start - raw.start).inMilliseconds;
+      if (deltaMs >= -maxEarlySnapMs && deltaMs <= maxLateSnapMs) {
+        // 段落首行（空行或长停顿后）优先作为副歌起点。
+        final cost = deltaMs.abs() - (line.startsStanza ? 1800 : 0);
+        if (bestStartCost == null || cost < bestStartCost) {
+          bestStartCost = cost;
+          start = line.start;
+        }
       }
-      final eDiff = (line.end - raw.end).abs();
-      if (eDiff <= maxSnap && (bestEndDiff == null || eDiff < bestEndDiff)) {
+      final eDiff = (line.end - raw.end).abs().inMilliseconds;
+      if (eDiff <= maxEndSnapMs && (bestEndDiff == null || eDiff < bestEndDiff)) {
         bestEndDiff = eDiff;
         end = line.end;
       }
@@ -742,7 +922,7 @@ abstract final class ChorusAnalyzer {
   }
 
   /// 网易云 `/api/song/chorus` 辅助加权：候选区间组若与官方副歌区间明显重叠，
-  /// 给予适度的辅助加分（不压过音频 + 自相似矩阵多模态主信号）。
+  /// 给予适度的辅助加分（并在起点误差 <= 3 秒时额外鼓励对齐，减少音频窗口漂移）。
   static double _apiAlignmentBonus(
     List<ChorusRange> candidates,
     List<ChorusRange> apiRanges, {
@@ -762,7 +942,9 @@ abstract final class ChorusAnalyzer {
         final overlapMs = (e - s).inMilliseconds;
         final apiCoverage = overlapMs / apiMs;
         final candCoverage = overlapMs / candMs;
-        final align = apiCoverage * 0.7 + candCoverage * 0.3;
+        final startDiffMs = (cand.start - api.start).abs().inMilliseconds;
+        final onsetBonus = startDiffMs <= 3000 ? (1.0 - startDiffMs / 3000.0) * 0.15 : 0.0;
+        final align = (apiCoverage * 0.7 + candCoverage * 0.3 + onsetBonus).clamp(0.0, 1.15);
         if (align > best) best = align;
       }
     }
@@ -918,12 +1100,14 @@ class _ContentLine {
     required this.norm,
     required this.start,
     required this.end,
+    this.startsStanza = false,
   });
 
   final LyricLine line;
   final String norm;
   final Duration start;
   final Duration end;
+  final bool startsStanza;
 }
 
 class _ChorusCandidate {
