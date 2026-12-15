@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netease_client/api/netease_api.dart';
@@ -206,6 +208,117 @@ void main() {
       );
       expect(custom, ChorusPalette.cyan);
     });
+
+    test('multimodal SSM outweighs misaligned NetEase range and detects repeated audio drops', () {
+      const lrc = '''
+[00:20.00]清晨走过安静的街角
+[00:27.00]微风吹过树梢的露珠
+[00:34.00]阳光洒在古老的石阶
+[01:00.00]向着星空大声地歌唱
+[01:07.00]燃烧心中不灭的光芒
+[01:14.00]穿越黑夜迎接那破晓
+[01:35.00]清晨走过安静的街角
+[01:42.00]微风吹过树梢的露珠
+[01:49.00]阳光洒在古老的石阶
+[02:10.00]向着星空大声地歌唱
+[02:17.00]燃烧心中不灭的光芒
+[02:24.00]穿越黑夜迎接那破晓
+''';
+      final lyrics = LyricParser.build(
+        main: lrc,
+        source: LyricSource.netease,
+        duration: const Duration(seconds: 180),
+      );
+      final bins = List<double>.generate(90, (i) {
+        final sec = i * 2;
+        final loud = (sec >= 60 && sec <= 84) || (sec >= 130 && sec <= 154);
+        return loud ? 0.94 : 0.22;
+      });
+      final low = List<double>.generate(90, (i) {
+        final sec = i * 2;
+        final loud = (sec >= 60 && sec <= 84) || (sec >= 130 && sec <= 154);
+        return loud ? 0.90 : 0.20;
+      });
+      final mid = List<double>.generate(90, (i) {
+        final sec = i * 2;
+        final loud = (sec >= 60 && sec <= 84) || (sec >= 130 && sec <= 154);
+        return loud ? 0.92 : 0.28;
+      });
+      final high = List<double>.generate(90, (i) {
+        final sec = i * 2;
+        final loud = (sec >= 60 && sec <= 84) || (sec >= 130 && sec <= 154);
+        return loud ? 0.85 : 0.15;
+      });
+      final profile = AudioEnergyProfile(
+        duration: const Duration(seconds: 180),
+        bins: bins,
+        low: low,
+        mid: mid,
+        high: high,
+      );
+      final restored = AudioEnergyProfile.fromJson(profile.toJson())!;
+      expect(restored.hasBands, isTrue);
+
+      // 即使网易云误标在安静的重复主歌段，音频+歌词多模态自相似矩阵仍应锁定真正的高潮副歌。
+      final ranges = ChorusAnalyzer.analyze(
+        lyrics: lyrics,
+        apiRanges: const [ChorusRange(start: Duration(seconds: 20), end: Duration(seconds: 40))],
+        energy: restored,
+        duration: const Duration(seconds: 180),
+      );
+      expect(ranges.length, 2);
+      expect(ranges.first.start, const Duration(seconds: 60));
+      expect(ranges.last.start, const Duration(seconds: 130));
+
+      // 纯音乐（无歌词）含两段重复高能 Drop 时，音频自相似矩阵应同时定位两段高潮。
+      final dropRanges = ChorusAnalyzer.analyze(
+        lyrics: Lyrics.empty,
+        energy: restored,
+        duration: const Duration(seconds: 180),
+      );
+      expect(dropRanges.length, 2);
+      expect(dropRanges.first.start.inSeconds, inInclusiveRange(52, 68));
+      expect(dropRanges.last.start.inSeconds, inInclusiveRange(122, 138));
+    });
+  });
+
+  test('PlayerController waits for computation to settle instead of showing NetEase range early', () async {
+    final f = await fakeServices();
+    final lyricsGate = Completer<void>();
+    f.backend.lyricsGate = (_) => lyricsGate.future;
+    f.backend.chorusMap['1'] = const [
+      ChorusRange(start: Duration(seconds: 20), end: Duration(seconds: 40)),
+    ];
+    const lrc = '''
+[00:10.00]安静前奏第一句
+[00:18.00]安静前奏第二句
+[00:50.00]奔向星海大声歌唱
+[00:58.00]点亮黑夜炽热光芒
+[01:06.00]迎着狂风绝不回头
+[01:25.00]穿过长街听见海浪
+[01:33.00]翻开记忆留住微光
+[01:50.00]奔向星海大声歌唱
+[01:58.00]点亮黑夜炽热光芒
+[02:06.00]迎着狂风绝不回头
+''';
+    f.backend.lyricsMap[('1', LyricSource.netease)] = LyricParser.build(
+      main: lrc,
+      source: LyricSource.netease,
+      duration: const Duration(seconds: 160),
+    );
+
+    await f.services.player.playQueue([song('1', seconds: 160)], title: '测试');
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+
+    // 网易云接口已返回，但歌词仍在加载，此时不应抢先展示网易云高潮段。
+    expect(f.services.player.chorusRanges, isEmpty);
+
+    // 歌词加载完成，自相似矩阵计算完毕后才一次性展示最终高潮段。
+    lyricsGate.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(f.services.player.chorusRanges.length, 2);
+    expect(f.services.player.chorusRanges.first.start, const Duration(seconds: 50));
+    expect(f.services.player.chorusRanges.last.start, const Duration(seconds: 110));
   });
 
   testWidgets('NowPlaying renders chorus track highlight and respects ThemeSettings toggles', (
@@ -243,7 +356,7 @@ void main() {
     expect(f.services.settings.showChorusPill, isFalse);
     expect(find.byTooltip('跳至高潮'), findsNothing);
 
-    // 在主题设置中打开高潮胶囊并切换高潮颜色。
+    // 在主题设置中打开高潮胶囊、切换预设色并测试自定义颜色对话框。
     await tester.tap(find.byTooltip('收起'));
     await settle();
     await tester.tap(find.byTooltip('更多'));
@@ -270,6 +383,16 @@ void main() {
     await tester.tap(find.byTooltip('电光紫'));
     await settle();
     expect(f.services.settings.chorusColor, ChorusPalette.violet);
+
+    // 打开高潮颜色的自定义颜色选择器并输入任意十六进制色值。
+    await tester.tap(find.byTooltip('自定义颜色').last);
+    await settle();
+    expect(find.text('自定义高潮颜色'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '12AB89');
+    await settle();
+    await tester.tap(find.text('确定'));
+    await settle();
+    expect(f.services.settings.chorusColor, const Color(0xFF12AB89));
 
     // 回到播放页：高潮胶囊出现，点击直接跳转到高潮起点。
     await tester.pageBack();

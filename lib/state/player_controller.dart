@@ -257,15 +257,18 @@ class PlayerController extends ChangeNotifier {
 
   Lyrics _lyrics = Lyrics.empty;
   bool _lyricsLoading = false;
+  bool _lyricsSettled = false;
 
   /// 每次取歌词加一。慢的旧请求回来时不覆盖新请求的结果。
   int _lyricsRequest = 0;
   List<ChorusRange> _apiChorus = const [];
   List<ChorusRange> _chorusRanges = const [];
   int _chorusRequest = 0;
+  bool _apiChorusSettled = false;
   AudioEnergyProfile? _audioEnergy;
   int _energyRequest = 0;
   bool _energyExtracting = false;
+  bool _audioEnergySettled = false;
   List<Color>? _coverPalette;
 
   Timer? _timer;
@@ -853,8 +856,10 @@ class PlayerController extends ChangeNotifier {
       _coverPalette = null;
       _apiChorus = const [];
       _chorusRanges = const [];
+      _apiChorusSettled = false;
       _audioEnergy = null;
       _energyExtracting = false;
+      _audioEnergySettled = energy == null && data == null;
       unawaited(_loadChorus(song));
       unawaited(_loadAudioEnergy(song));
       if (song.coverUrl case final url?) {
@@ -870,7 +875,8 @@ class PlayerController extends ChangeNotifier {
     }
     if (!keepLyrics) {
       _lyrics = Lyrics.empty;
-      _recomputeChorus();
+      _lyricsSettled = false;
+      _chorusRanges = const [];
       unawaited(
         _loadLyrics(song, _settings.lyricSource, fallback: true, order: _settings.lyricSources),
       );
@@ -1004,7 +1010,19 @@ class PlayerController extends ChangeNotifier {
     return d > Duration.zero ? d : (_engine.duration ?? Duration.zero);
   }
 
+  /// 所有高潮分析输入是否已就绪（避免歌词或音频尚未完成时抢先显示网易云原始高潮段）。
+  bool get _chorusReady {
+    if (_lyricsSettled && ChorusAnalyzer.hasExplicitChorusTags(_lyrics)) {
+      return true;
+    }
+    return _lyricsSettled && _apiChorusSettled && _audioEnergySettled;
+  }
+
   void _recomputeChorus() {
+    if (!_chorusReady) {
+      _chorusRanges = const [];
+      return;
+    }
     _chorusRanges = ChorusAnalyzer.analyze(
       lyrics: _lyrics,
       apiRanges: _apiChorus,
@@ -1022,7 +1040,10 @@ class PlayerController extends ChangeNotifier {
   Future<void> _loadAudioEnergy(Song song) async {
     final extractor = energy;
     final data = this.data;
-    if (extractor == null && data == null) return;
+    if (extractor == null && data == null) {
+      _audioEnergySettled = true;
+      return;
+    }
     final request = ++_energyRequest;
     bool stale() => request != _energyRequest || current?.id != song.id;
     final key = 'energy_${song.id}';
@@ -1032,8 +1053,6 @@ class PlayerController extends ChangeNotifier {
       if (stale()) return;
       if (cached != null) {
         _audioEnergy = cached;
-        _recomputeChorus();
-        notifyListeners();
         return;
       }
       if (extractor == null) return;
@@ -1043,12 +1062,15 @@ class PlayerController extends ChangeNotifier {
       if (stale() || profile == null) return;
       unawaited(data?.write(key, profile.toJson()));
       _audioEnergy = profile;
-      _recomputeChorus();
-      notifyListeners();
     } catch (_) {
       // 能量提取失败时静默退回歌词与服务端标记。
     } finally {
       if (request == _energyRequest) _energyExtracting = false;
+      if (!stale()) {
+        _audioEnergySettled = true;
+        _recomputeChorus();
+        notifyListeners();
+      }
     }
   }
 
@@ -1064,18 +1086,20 @@ class PlayerController extends ChangeNotifier {
       if (stale()) return;
       if (cached != null) {
         _apiChorus = cached;
-        _recomputeChorus();
-        notifyListeners();
         return;
       }
       final fetched = await _backend.chorus(song.id);
       if (stale()) return;
       unawaited(data?.write(key, [for (final x in fetched) x.toJson()]));
       _apiChorus = fetched;
-      _recomputeChorus();
-      notifyListeners();
     } catch (_) {
       // 官方副歌获取失败时静默退回本地歌词高潮分析。
+    } finally {
+      if (!stale()) {
+        _apiChorusSettled = true;
+        _recomputeChorus();
+        notifyListeners();
+      }
     }
   }
 
@@ -1096,7 +1120,6 @@ class PlayerController extends ChangeNotifier {
         return;
       }
       _lyrics = l;
-      _recomputeChorus();
     } catch (e) {
       if (stale()) return;
       if (!fallback) {
@@ -1105,6 +1128,8 @@ class PlayerController extends ChangeNotifier {
     } finally {
       if (!stale()) {
         _lyricsLoading = false;
+        _lyricsSettled = true;
+        _recomputeChorus();
         notifyListeners();
       }
     }

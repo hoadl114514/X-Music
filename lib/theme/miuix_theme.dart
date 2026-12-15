@@ -222,12 +222,16 @@ abstract final class MiuixTheme {
     final base = _blueScheme(b);
     if (accent == blue) return base;
     final light = b == Brightness.light;
+    final onAccent = accent.computeLuminance() > 0.65 ? Colors.black : Colors.white;
     Color mix(Color bg, double a) => Color.alphaBlend(accent.withValues(alpha: a), bg);
     final container = light ? mix(Colors.white, 0.1) : mix(const Color(0xFF242424), 0.28);
     return base.copyWith(
       primary: accent,
+      onPrimary: onAccent,
       secondary: accent,
+      onSecondary: onAccent,
       tertiary: accent,
+      onTertiary: onAccent,
       primaryContainer: container,
       tertiaryContainer: container,
       onPrimaryContainer: light
