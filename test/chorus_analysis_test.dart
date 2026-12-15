@@ -289,16 +289,16 @@ void main() {
 [00:29.00]微风吹过寂静的夜晚
 [00:55.00]独自站在人群之外仰望
 [01:02.00]等待黎明降临这一刻
-[01:30.00]轻声哼唱安静的旋律
-[01:37.00]夜色温柔洒满窗台边
-[01:44.00]微风吹过寂静的夜晚
+[02:15.00]轻声哼唱安静的旋律
+[02:22.00]夜色温柔洒满窗台边
+[02:29.00]微风吹过寂静的夜晚
 ''';
       final dropLyrics = LyricParser.build(
         main: dropLrc,
         source: LyricSource.netease,
         duration: const Duration(seconds: 180),
       );
-      // 双 Drop 分别位于 [50..74s] 与 [100..124s]，重复主歌 [15..38s] 与 [90..113s]（130..153s）均安静。
+      // 双 Drop 分别位于 [50..74s] 与 [100..124s]，重复主歌 [15..38s] 与 [135..158s] 均安静。
       final dropBins = List<double>.generate(90, (i) {
         final sec = i * 2;
         final loud = (sec >= 50 && sec <= 74) || (sec >= 100 && sec <= 124);
