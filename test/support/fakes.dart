@@ -168,15 +168,6 @@ class FakeBackend implements PlaybackBackend {
     );
   }
 
-  /// 每首歌的服务端副歌标记；未配置时返回空列表。
-  final chorusMap = <String, List<ChorusRange>>{};
-
-  @override
-  Future<List<ChorusRange>> chorus(String songId) async {
-    if (offline) throw Exception('Failed host lookup');
-    return chorusMap[songId] ?? const [];
-  }
-
   @override
   Future<Lyrics> lyrics(
     Song song,

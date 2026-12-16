@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/app/app.dart';
 import 'package:netease_client/audio/audio_energy.dart';
 import 'package:netease_client/data/models.dart';
@@ -16,7 +15,7 @@ import 'support/fakes.dart';
 
 void main() {
   group('ChorusAnalyzer', () {
-    test('AMLL source exclusively uses TTML Chorus / Drop tags without mixing NetEase ranges', () {
+    test('AMLL source exclusively uses TTML Chorus / Drop tags', () {
       const ttml =
           '<tt xmlns:itunes="http://music.apple.com/lyric-ttml-internal">'
           '<body>'
@@ -36,69 +35,15 @@ void main() {
         source: LyricSource.amll,
         duration: const Duration(seconds: 120),
       );
-      final ranges = ChorusAnalyzer.analyze(
-        lyrics: lyrics,
-        // 即使网易云返回一个偏移的区间，AMLL 有段落标签时也不混入。
-        apiRanges: const [
-          ChorusRange(start: Duration(seconds: 20), end: Duration(seconds: 40)),
-          ChorusRange(start: Duration(seconds: 75), end: Duration(seconds: 95)),
-        ],
-        duration: const Duration(seconds: 120),
-      );
-      expect(
-        ranges,
-        const [ChorusRange(start: Duration(seconds: 27), end: Duration(seconds: 48))],
-      );
+      final ranges = ChorusAnalyzer.analyze(lyrics: lyrics, duration: const Duration(seconds: 120));
+      expect(ranges, const [ChorusRange(start: Duration(seconds: 27), end: Duration(seconds: 48))]);
       expect(ChorusAnalyzer.isChorusLine(lyrics.lines[0], ranges), isFalse);
       expect(ChorusAnalyzer.isChorusLine(lyrics.lines[1], ranges), isFalse);
       expect(ChorusAnalyzer.isChorusLine(lyrics.lines[2], ranges), isTrue);
       expect(ChorusAnalyzer.isChorusLine(lyrics.lines[3], ranges), isTrue);
     });
 
-    test('non-AMLL uses self-similarity matrix weighted by NetEase /api/song/chorus', () {
-      // 网易云仅标出副歌中段的 12 秒片段，自相似矩阵仍应保留完整副歌行边界并锁定真副歌。
-      final parsed = NeteaseApi.parseSongChorus({
-        'code': 200,
-        'chorus': [
-          {'id': 1, 'startTime': 65000, 'endTime': 77000},
-          {'id': 2, 'startTime': 10000, 'endTime': 20000},
-        ],
-      }, songId: '1');
-      expect(
-        parsed,
-        const [ChorusRange(start: Duration(seconds: 65), end: Duration(seconds: 77))],
-      );
-
-      const lrc = '''
-[00:10.00]清晨走过安静的街角
-[00:17.00]微风吹过树梢的露珠
-[00:24.00]阳光洒在古老的石阶
-[01:00.00]让我们向着星空大声歌唱
-[01:07.00]燃烧胸口永不熄灭的光芒
-[01:14.00]穿越漫长黑夜迎接破晓
-[01:30.00]清晨走过安静的街角
-[01:37.00]微风吹过树梢的露珠
-[01:44.00]阳光洒在古老的石阶
-[02:10.00]让我们向着星空大声歌唱
-[02:17.00]燃烧胸口永不熄灭的光芒
-[02:24.00]穿越漫长黑夜迎接破晓
-''';
-      final lyrics = LyricParser.build(
-        main: lrc,
-        source: LyricSource.netease,
-        duration: const Duration(seconds: 180),
-      );
-      final ranges = ChorusAnalyzer.analyze(
-        lyrics: lyrics,
-        apiRanges: parsed,
-        duration: const Duration(seconds: 180),
-      );
-      expect(ranges.length, 2);
-      expect(ranges.first.start, const Duration(seconds: 60));
-      expect(ranges.last.start, const Duration(seconds: 130));
-    });
-
-    test('audio energy fuses with lyric similarity to pick loud chorus over quiet repeated verse', () {
+    test('audio boundaries ignore repeated lyrics and line timestamps', () {
       const lrc = '''
 [00:35.00]清晨走过安静的街角
 [00:42.00]微风吹过树梢的露珠
@@ -118,7 +63,7 @@ void main() {
         source: LyricSource.netease,
         duration: const Duration(seconds: 180),
       );
-      // 90 桶，每桶 2 秒：副歌区间 [65..88s] 与 [130..153s] 能量高，其余安静。
+      // 90 桶，每桶 2 秒：副歌区间 [64..88s] 与 [130..153s] 能量高，其余安静。
       final bins = List<double>.generate(90, (i) {
         final sec = i * 2;
         final loud = (sec >= 64 && sec <= 88) || (sec >= 130 && sec <= 154);
@@ -134,10 +79,10 @@ void main() {
         duration: const Duration(seconds: 180),
       );
       expect(ranges.length, 2);
-      expect(ranges.first.start, const Duration(seconds: 65));
+      expect(ranges.first.start, const Duration(seconds: 64));
       expect(ranges.last.start, const Duration(seconds: 130));
 
-      // 纯音乐（无歌词、无网易云标记）也能凭音频能量包络定位高潮段。
+      // 纯音乐也能凭音频能量包络定位高潮段。
       final instBins = List<double>.generate(100, (i) => (i >= 52 && i < 68) ? 0.95 : 0.20);
       final instRanges = ChorusAnalyzer.analyze(
         lyrics: Lyrics.empty,
@@ -148,7 +93,7 @@ void main() {
       expect(instRanges.single.start.inSeconds, inInclusiveRange(96, 110));
     });
 
-    test('detects repeated chorus offline from lyrics and ignores credits or dummy loops', () {
+    test('repeated lyrics alone never produce a chorus', () {
       const lrc = '''
 [00:00.00]作词 : 某某
 [00:02.00]作曲 : 某某
@@ -168,20 +113,11 @@ void main() {
         source: LyricSource.netease,
         duration: const Duration(seconds: 160),
       );
-      final ranges = ChorusAnalyzer.analyze(
-        lyrics: lyrics,
-        duration: const Duration(seconds: 160),
-      );
-      expect(ranges.length, 2);
-      expect(ranges[0].start, const Duration(seconds: 45));
-      expect(ranges[1].start, const Duration(seconds: 110));
-
+      final ranges = ChorusAnalyzer.analyze(lyrics: lyrics, duration: const Duration(seconds: 160));
+      expect(ranges, isEmpty);
       // 所有行完全相同时（如冒烟测试的假逐字歌词），不当作全曲高潮。
       expect(
-        ChorusAnalyzer.analyze(
-          lyrics: karaoke(),
-          duration: const Duration(seconds: 200),
-        ),
+        ChorusAnalyzer.analyze(lyrics: karaoke(), duration: const Duration(seconds: 200)),
         isEmpty,
       );
     });
@@ -209,7 +145,7 @@ void main() {
       expect(custom, ChorusPalette.cyan);
     });
 
-    test('multimodal SSM outweighs misaligned NetEase range and detects repeated audio drops', () {
+    test('audio structure detects the same drops with and without lyrics', () {
       const lrc = '''
 [00:20.00]清晨走过安静的街角
 [00:27.00]微风吹过树梢的露珠
@@ -259,10 +195,8 @@ void main() {
       final restored = AudioEnergyProfile.fromJson(profile.toJson())!;
       expect(restored.hasBands, isTrue);
 
-      // 即使网易云误标在安静的重复主歌段，音频+歌词多模态自相似矩阵仍应锁定真正的高潮副歌。
       final ranges = ChorusAnalyzer.analyze(
         lyrics: lyrics,
-        apiRanges: const [ChorusRange(start: Duration(seconds: 20), end: Duration(seconds: 40))],
         energy: restored,
         duration: const Duration(seconds: 180),
       );
@@ -276,13 +210,12 @@ void main() {
         energy: restored,
         duration: const Duration(seconds: 180),
       );
-      expect(dropRanges.length, 2);
+      expect(dropRanges, ranges);
       expect(dropRanges.first.start.inSeconds, inInclusiveRange(52, 68));
       expect(dropRanges.last.start.inSeconds, inInclusiveRange(122, 138));
     });
 
-    test('audio features trim quiet PreChorus without Audio SSM competing against lyrics', () {
-      // 安静导歌 PreChorus 与爆发副歌 Chorus 一起重复，音频边缘惩罚帮助歌词多模态避开导歌。
+    test('audio ignores repeated quiet pre-chorus lyrics', () {
       const preChorusLrc = '''
 [00:10.00]主歌第一段慢慢展开
 [00:18.00]街灯映出微弱的影子
@@ -320,7 +253,7 @@ void main() {
       expect(preRes.last.start, const Duration(seconds: 120));
     });
 
-    test('fixes late onset on non-repeating J-pop (518088846) and early/unmarked hook (3462528212)', () {
+    test('coarse audio timestamps remain independent of J-pop and hook lyric lines', () {
       // 1. 模拟 518088846：每遍副歌日文歌词不同，空行分隔段落，且音频包络因平滑略微滞后 2~3 秒。
       const jpopLrc = '''
 [00:23.86]かすかに響く調べに
@@ -363,16 +296,18 @@ void main() {
       });
       final jpopRes = ChorusAnalyzer.analyze(
         lyrics: jpopLyrics,
-        apiRanges: const [
-          ChorusRange(start: Duration(milliseconds: 56949), end: Duration(milliseconds: 80318)),
-        ],
         energy: AudioEnergyProfile(duration: const Duration(seconds: 233), bins: jpopBins),
         duration: const Duration(seconds: 233),
       );
       expect(jpopRes.length, greaterThanOrEqualTo(2));
-      // 起点应精准吸附到段落首行 00:56.73 与 02:01.63，而非延迟到第二句。
-      expect(jpopRes[0].start, const Duration(milliseconds: 56730));
-      expect(jpopRes[1].start, const Duration(milliseconds: 121630));
+      expect(
+        jpopRes,
+        ChorusAnalyzer.analyze(
+          lyrics: Lyrics.empty,
+          energy: AudioEnergyProfile(duration: const Duration(seconds: 233), bins: jpopBins),
+        ),
+      );
+      expect(jpopRes.first.start, const Duration(milliseconds: 58250));
 
       // 2. 模拟 3462528212：导歌行相似度较弱且跨度长达 8 秒，副歌 2 末尾连续重复 5 句 hook。
       const sparkLrc = '''
@@ -412,30 +347,28 @@ void main() {
       });
       final sparkRes = ChorusAnalyzer.analyze(
         lyrics: sparkLyrics,
-        apiRanges: const [
-          ChorusRange(start: Duration(milliseconds: 31500), end: Duration(milliseconds: 59500)),
-        ],
         energy: AudioEnergyProfile(duration: const Duration(seconds: 144), bins: sparkBins),
         duration: const Duration(seconds: 144),
       );
       expect(sparkRes.length, 2);
-      // 不再超前包含 00:50.30 / 01:48.70 的导歌蓄力行。
-      expect(sparkRes[0].start, const Duration(milliseconds: 58300));
-      expect(sparkRes[1].start, const Duration(milliseconds: 116580));
+      expect(sparkRes[0].start, const Duration(seconds: 58));
+      expect(sparkRes[1].start, const Duration(seconds: 116));
       // 副歌 1 延伸覆盖后续高能器乐 Drop，副歌 2 延伸覆盖末尾全部重复 hook 行。
       expect(sparkRes[0].end.inSeconds, greaterThanOrEqualTo(79));
       expect(sparkRes[1].end.inSeconds, greaterThanOrEqualTo(141));
     });
   });
 
-  test('PlayerController waits for computation to settle instead of showing NetEase range early', () async {
-    final f = await fakeServices();
-    final lyricsGate = Completer<void>();
-    f.backend.lyricsGate = (_) => lyricsGate.future;
-    f.backend.chorusMap['1'] = const [
-      ChorusRange(start: Duration(seconds: 20), end: Duration(seconds: 40)),
-    ];
-    const lrc = '''
+  test(
+    'PlayerController ignores old server cache and repeated lyrics when audio is unavailable',
+    () async {
+      final f = await fakeServices();
+      final lyricsGate = Completer<void>();
+      f.backend.lyricsGate = (_) => lyricsGate.future;
+      await f.services.data.write('chorus_1', [
+        {'s': 20000, 'e': 40000},
+      ]);
+      const lrc = '''
 [00:10.00]安静前奏第一句
 [00:18.00]安静前奏第二句
 [00:50.00]奔向星海大声歌唱
@@ -447,25 +380,21 @@ void main() {
 [01:58.00]点亮黑夜炽热光芒
 [02:06.00]迎着狂风绝不回头
 ''';
-    f.backend.lyricsMap[('1', LyricSource.netease)] = LyricParser.build(
-      main: lrc,
-      source: LyricSource.netease,
-      duration: const Duration(seconds: 160),
-    );
+      f.backend.lyricsMap[('1', LyricSource.netease)] = LyricParser.build(
+        main: lrc,
+        source: LyricSource.netease,
+        duration: const Duration(seconds: 160),
+      );
 
-    await f.services.player.playQueue([song('1', seconds: 160)], title: '测试');
-    await Future<void>.delayed(const Duration(milliseconds: 30));
+      await f.services.player.playQueue([song('1', seconds: 160)], title: '测试');
+      await Future<void>.delayed(const Duration(milliseconds: 30));
 
-    // 网易云接口已返回，但歌词仍在加载，此时不应抢先展示网易云高潮段。
-    expect(f.services.player.chorusRanges, isEmpty);
-
-    // 歌词加载完成，自相似矩阵计算完毕后才一次性展示最终高潮段。
-    lyricsGate.complete();
-    await Future<void>.delayed(const Duration(milliseconds: 30));
-    expect(f.services.player.chorusRanges.length, 2);
-    expect(f.services.player.chorusRanges.first.start, const Duration(seconds: 50));
-    expect(f.services.player.chorusRanges.last.start, const Duration(seconds: 110));
-  });
+      expect(f.services.player.chorusRanges, isEmpty);
+      lyricsGate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(f.services.player.chorusRanges, isEmpty);
+    },
+  );
 
   testWidgets('NowPlaying renders chorus track highlight and respects ThemeSettings toggles', (
     tester,
@@ -475,9 +404,10 @@ void main() {
     addTearDown(tester.view.reset);
 
     final f = await fakeServices();
-    f.backend.chorusMap['1'] = const [
-      ChorusRange(start: Duration(seconds: 60), end: Duration(seconds: 90)),
-    ];
+    f.backend.lyricsMap[('1', LyricSource.netease)] = TtmlParser.parse(
+      '<tt xmlns:itunes="x"><body><div itunes:songPart="Chorus"><p begin="60" end="90"><span begin="60" end="90">hook</span></p></div></body></tt>',
+      source: LyricSource.amll,
+    );
     await tester.pumpWidget(NeteaseClientApp(services: f.services));
     await f.services.player.playQueue([song('1', seconds: 200)], title: '测试');
     await f.services.player.pause();
@@ -516,11 +446,7 @@ void main() {
       of: find.byType(ListView),
       matching: find.byType(Scrollable),
     );
-    await tester.scrollUntilVisible(
-      find.byTooltip('电光紫'),
-      200,
-      scrollable: settingsScroll.last,
-    );
+    await tester.scrollUntilVisible(find.byTooltip('电光紫'), 200, scrollable: settingsScroll.last);
     await settle();
     await tester.tap(find.text('高潮胶囊'));
     await settle();

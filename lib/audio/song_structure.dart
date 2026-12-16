@@ -116,9 +116,8 @@ abstract final class SongStructure {
     return best;
   }
 
-  /// Segment IDs are not chorus labels. Require a second occurrence and
-  /// independent evidence of a hook, a timbral lift, or a matching melody.
-  static List<ChorusRange> recurring(AudioEnergyProfile audio, {required List<ChorusRange> hints}) {
+  /// Repeated sections must share timbral or melodic evidence.
+  static List<ChorusRange> recurring(AudioEnergyProfile audio) {
     if (!audio.hasChroma && !audio.hasBands) return const [];
     final cuts = boundaries(audio);
     Duration time(int i) =>
@@ -127,11 +126,6 @@ abstract final class SongStructure {
       for (var i = 1; i < cuts.length; i++)
         ChorusRange(start: time(cuts[i - 1]), end: time(cuts[i])),
     ];
-    bool supported(ChorusRange r) => hints.any((h) {
-      final start = h.start > r.start ? h.start : r.start;
-      final end = h.end < r.end ? h.end : r.end;
-      return end - start >= r.length ~/ 2;
-    });
     final mean = audio.meanFullness;
     final strength = [for (final r in parts) audio.spectralFullness(r.start, r.end) - mean];
     final accepted = <int>{};
@@ -141,8 +135,7 @@ abstract final class SongStructure {
       for (var j = i + 2; j < parts.length; j++) {
         final b = parts[j];
         if ((a.length - b.length).abs() > a.length ~/ 5) continue;
-        final hint = supported(a) || supported(b);
-        if (!hint && (strength[i] < -.06 || strength[j] < -.06)) continue;
+        if (strength[i] < -.06 || strength[j] < -.06) continue;
         final similar = audio.rangeSimilarity(a.start, a.end, b.start, b.end, samples: 8);
         final pitch = audio.hasChroma
             ? _pitchMatch(audio.chroma!, cuts[i], cuts[i + 1], cuts[j], cuts[j + 1])
@@ -152,7 +145,7 @@ abstract final class SongStructure {
         final strongTone = lift > .07 && similar > .72 && (!audio.hasChroma || pitch > .22);
         final melody =
             pitch > .55 && similar > .48 && (lift > .01 || (i > 0 && j < parts.length - 1));
-        if (strongTone || melody || (hint && (audio.hasChroma ? pitch > .32 : similar > .72))) {
+        if (strongTone || melody) {
           accepted.addAll([i, j]);
         }
       }

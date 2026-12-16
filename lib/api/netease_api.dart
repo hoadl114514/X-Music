@@ -398,37 +398,6 @@ class NeteaseApi {
     };
   }
 
-  /// 网易云官方标注的歌曲副歌 / 高潮时间段（`/api/song/chorus`，毫秒）。没有标注时返回空列表。
-  Future<List<ChorusRange>> songChorus(String songId) async {
-    final form = {'ids': '[$songId]'};
-    final data = await _withFallback(
-      () => _api('https://music.163.com/api/song/chorus', form),
-      () => _eapi('/api/song/chorus', form),
-    );
-    return parseSongChorus(data, songId: songId);
-  }
-
-  /// 解析 `/api/song/chorus` 的返回：`chorus`（或 `data`）是 `{id, startTime, endTime}` 列表。
-  static List<ChorusRange> parseSongChorus(Map<String, Object?> body, {String? songId}) {
-    final raw = body['chorus'] is List ? body['chorus'] : body['data'];
-    final out = <ChorusRange>[];
-    for (final item in _list(raw)) {
-      if (item is! Map) continue;
-      if (songId != null && item['id'] != null && '${item['id']}' != songId) continue;
-      final start = _int(item['startTime']);
-      final end = _int(item['endTime']);
-      if (start >= 0 && end > start) {
-        out.add(
-          ChorusRange(
-            start: Duration(milliseconds: start),
-            end: Duration(milliseconds: end),
-          ),
-        );
-      }
-    }
-    return out;
-  }
-
   /// 退出登录接口。只发请求，不清本地 Cookie；实测服务端不一定让 `MUSIC_U` 失效。
   Future<void> logout() =>
       _withFallback(() => _eapi('/api/logout', const {}), () => _weapi('/api/logout', const {}));

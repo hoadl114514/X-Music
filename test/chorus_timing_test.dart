@@ -46,20 +46,17 @@ void main() {
     expect(ChorusAnalyzer.analyze(lyrics: Lyrics.empty, energy: energy), [section(155, 235)]);
   });
 
-  test('人工标注保留短 Drop，独立器乐段也可以补入', () {
+  test('人工标注保留短 Drop，不追加音频检测结果', () {
     final lyrics = TtmlParser.parse(
       '<tt xmlns:itunes="x"><body><div itunes:songPart="Drop"><p begin="10" end="14"><span begin="10" end="14">drop</span></p></div></body></tt>',
       source: LyricSource.amll,
     );
     expect(ChorusAnalyzer.analyze(lyrics: lyrics), [section(10, 14)]);
     final audio = [section(60, 80)];
-    expect(ChorusAnalyzer.analyze(lyrics: lyrics, energy: profile(120, audio), apiRanges: audio), [
-      section(10, 14),
-      ...audio,
-    ]);
+    expect(ChorusAnalyzer.analyze(lyrics: lyrics, energy: profile(120, audio)), [section(10, 14)]);
   });
 
-  test('重复歌词之外的独立 Drop 不漏标', () {
+  test('重复歌词不产生标记，纯音频可以检测多段 Drop', () {
     final lines = <LyricLine>[];
     for (final (t, text) in [
       (5, '树梢'),
@@ -76,11 +73,11 @@ void main() {
     }
     final lyrics = Lyrics(lines: lines, source: LyricSource.netease, wordSynced: true);
     final expected = [section(30, 40), section(80, 90), section(130, 150)];
-    expect(ChorusAnalyzer.analyze(lyrics: lyrics, duration: sec(180)), expected.take(2));
+    expect(ChorusAnalyzer.analyze(lyrics: lyrics, duration: sec(180)), isEmpty);
     expect(ChorusAnalyzer.analyze(lyrics: lyrics, energy: profile(180, expected, hz: 2)), expected);
   });
 
-  test('AMLL 部分标注时用重复歌词和官方时间补齐，保留明确的非副歌标签', () {
+  test('AMLL 部分标注时不推断其它段落', () {
     Lyrics partial(String? part) {
       final lines = <LyricLine>[];
       for (final (t, text) in [
@@ -108,12 +105,9 @@ void main() {
       return Lyrics(lines: lines, source: LyricSource.amll, wordSynced: true);
     }
 
-    List<ChorusRange> detect(String? part) => ChorusAnalyzer.analyze(
-      lyrics: partial(part),
-      apiRanges: [section(61, 69)],
-      duration: sec(120),
-    );
-    expect(detect(null), [section(20, 30), section(60, 70)]);
+    List<ChorusRange> detect(String? part) =>
+        ChorusAnalyzer.analyze(lyrics: partial(part), duration: sec(120));
+    expect(detect(null), [section(20, 30)]);
     expect(detect('Verse'), [section(20, 30)]);
   });
 
@@ -139,10 +133,34 @@ void main() {
     );
     p.resetLyricOffset();
     expect(p.chorusRanges.last, section(60, 66));
-    final official = [section(20, 40)];
-    expect(
-      ChorusAnalyzer.analyze(lyrics: Lyrics.empty, apiRanges: official, lyricOffset: sec(4)),
-      official,
+  });
+
+  test('播放器忽略旧网易云缓存，切换到 AMLL 后只使用标注，切回时恢复音频结果', () async {
+    final f = await fakeServices();
+    final player = f.services.player;
+    await f.services.data.write('chorus_1', [
+      {'s': 1000, 'e': 11000},
+    ]);
+    final audio = [section(40, 61)];
+    await f.services.data.write('energy_v3_1', profile(120, audio).toJson());
+    f.backend.lyricsMap[('1', LyricSource.netease)] = Lyrics(
+      lines: lyricsAt(41).lines,
+      source: LyricSource.netease,
+      wordSynced: true,
     );
+    f.backend.lyricsMap[('1', LyricSource.amll)] = TtmlParser.parse(
+      '<tt xmlns:itunes="x"><body><div itunes:songPart="Hook"><p begin="80" end="83"><span begin="80" end="83">hook</span></p></div></body></tt>',
+      source: LyricSource.amll,
+    );
+    await player.playQueue([song('1', seconds: 120)], title: '测试');
+    await player.pause();
+    await Future<void>.delayed(Duration.zero);
+    expect(player.chorusRanges, audio);
+    player.adjustLyricOffset(sec(1));
+    expect(player.chorusRanges, audio);
+    await player.setLyricSource(LyricSource.amll);
+    expect(player.chorusRanges, [section(79, 82)]);
+    await player.setLyricSource(LyricSource.netease);
+    expect(player.chorusRanges, audio);
   });
 }

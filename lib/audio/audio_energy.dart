@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 
-/// 整首歌曲的归一化音频能量与多频段包络（0..1），与歌词自相似矩阵加权融合以提升高潮识别准确率。
+/// 整首歌曲的归一化音频能量与多频段包络（0..1），用于本地音频结构分析。
 class AudioEnergyProfile {
   AudioEnergyProfile({
     required this.duration,

@@ -47,9 +47,6 @@ void main() {
   test('两个响度相同但旋律不同的段落不能仅凭音量判为重复副歌', () {
     final e = tonal(different: true, loud: true);
     expect(ChorusAnalyzer.analyze(lyrics: Lyrics.empty, energy: e), isEmpty);
-    expect(ChorusAnalyzer.analyze(lyrics: Lyrics.empty, energy: e, apiRanges: [section(20, 40)]), [
-      section(20, 40),
-    ]);
   });
 
   test('无变化时不造段，旧缓存和错误长度的音级数据都可回退', () {

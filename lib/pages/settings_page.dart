@@ -366,7 +366,7 @@ class ThemeSettingsPage extends StatelessWidget {
             SwitchListTile(
               secondary: const AppIcon(Icons.graphic_eq_rounded),
               title: const Text('高潮段落显示'),
-              subtitle: const Text('自动分析歌曲副歌 / 高潮区间，在进度条上用不同颜色标出'),
+              subtitle: const Text('优先显示 AMLL 高潮标注，没有标注时分析本地音频'),
               value: settings.showChorusHighlight,
               onChanged: (v) => settings.showChorusHighlight = v,
             ),

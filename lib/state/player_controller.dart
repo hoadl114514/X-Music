@@ -34,9 +34,6 @@ abstract class PlaybackBackend {
     List<LyricSource>? order,
   });
 
-  /// 取服务端标注的副歌 / 高潮时间段；没有标注时返回空列表。
-  Future<List<ChorusRange>> chorus(String songId);
-
   /// 开始放一首歌：同步到网易云的「最近播放」。未登录时什么都不做。
   Future<void> startPlay(Song song, {String? sourceId});
 
@@ -67,9 +64,6 @@ class NeteaseBackend implements PlaybackBackend {
     required bool fallback,
     List<LyricSource>? order,
   }) => _lyrics.fetch(song, source, fallback: fallback, order: order);
-
-  @override
-  Future<List<ChorusRange>> chorus(String songId) => _api.songChorus(songId);
 
   @override
   Future<void> startPlay(Song song, {String? sourceId}) async {
@@ -126,7 +120,7 @@ class PlayerController extends ChangeNotifier {
   /// 音质列表、位深的本地缓存（也算在听歌缓存里）。为 null 时不缓存。
   final DataCache? data;
 
-  /// 本地音频能量提取器（多模态高潮分析用）。为 null 时仅使用歌词与服务端标记。
+  /// 没有 AMLL 高潮标注时，使用本地音频分析。
   final AudioEnergyExtractor? energy;
 
   /// 取音质列表：有缓存先用缓存，同时后台取最新的写回缓存。
@@ -261,14 +255,10 @@ class PlayerController extends ChangeNotifier {
 
   /// 每次取歌词加一。慢的旧请求回来时不覆盖新请求的结果。
   int _lyricsRequest = 0;
-  List<ChorusRange> _apiChorus = const [];
   List<ChorusRange> _chorusRanges = const [];
-  int _chorusRequest = 0;
-  bool _apiChorusSettled = false;
   AudioEnergyProfile? _audioEnergy;
   int _energyRequest = 0;
   bool _energyExtracting = false;
-  bool _audioEnergySettled = false;
   List<Color>? _coverPalette;
 
   Timer? _timer;
@@ -854,14 +844,10 @@ class PlayerController extends ChangeNotifier {
       _trial = null;
       _lyricOffset = Duration.zero;
       _coverPalette = null;
-      _apiChorus = const [];
       _chorusRanges = const [];
-      _apiChorusSettled = false;
       _audioEnergy = null;
       _energyExtracting = false;
-      _audioEnergySettled = energy == null && data == null;
-      unawaited(_loadChorus(song));
-      unawaited(_loadAudioEnergy(song));
+      _energyRequest++;
       if (song.coverUrl case final url?) {
         unawaited(
           CoverPalette.of(url).then((p) {
@@ -1010,22 +996,9 @@ class PlayerController extends ChangeNotifier {
     return d > Duration.zero ? d : (_engine.duration ?? Duration.zero);
   }
 
-  /// 所有高潮分析输入是否已就绪（避免歌词或音频尚未完成时抢先显示网易云原始高潮段）。
-  bool get _chorusReady {
-    if (_lyricsSettled && ChorusAnalyzer.hasExplicitChorusTags(_lyrics)) {
-      return true;
-    }
-    return _lyricsSettled && _apiChorusSettled && _audioEnergySettled;
-  }
-
   void _recomputeChorus() {
-    if (!_chorusReady) {
-      _chorusRanges = const [];
-      return;
-    }
     _chorusRanges = ChorusAnalyzer.analyze(
       lyrics: _lyrics,
-      apiRanges: _apiChorus,
       energy: _audioEnergy,
       duration: _fullSongDuration,
       lyricOffset: _lyricOffset,
@@ -1034,7 +1007,13 @@ class PlayerController extends ChangeNotifier {
 
   void _onAudioCacheChanged() {
     final song = current;
-    if (song == null || _audioEnergy != null || _energyExtracting || energy == null) return;
+    if (song == null ||
+        !_lyricsSettled ||
+        ChorusAnalyzer.hasExplicitChorusTags(_lyrics) ||
+        _audioEnergy != null ||
+        _energyExtracting) {
+      return;
+    }
     unawaited(_loadAudioEnergy(song));
   }
 
@@ -1042,7 +1021,6 @@ class PlayerController extends ChangeNotifier {
     final extractor = energy;
     final data = this.data;
     if (extractor == null && data == null) {
-      _audioEnergySettled = true;
       return;
     }
     final request = ++_energyRequest;
@@ -1064,40 +1042,10 @@ class PlayerController extends ChangeNotifier {
       unawaited(data?.write(key, profile.toJson()));
       _audioEnergy = profile;
     } catch (_) {
-      // 能量提取失败时静默退回歌词与服务端标记。
+      // 无可用音频时不猜测高潮。
     } finally {
       if (request == _energyRequest) _energyExtracting = false;
       if (!stale()) {
-        _audioEnergySettled = true;
-        _recomputeChorus();
-        notifyListeners();
-      }
-    }
-  }
-
-  Future<void> _loadChorus(Song song) async {
-    final request = ++_chorusRequest;
-    bool stale() => request != _chorusRequest || current?.id != song.id;
-    final data = this.data;
-    final key = 'chorus_${song.id}';
-    List<ChorusRange>? decode(Object? j) =>
-        j is List ? [for (final x in j) ?ChorusRange.fromJson(x)] : null;
-    try {
-      final cached = await data?.read(key, decode);
-      if (stale()) return;
-      if (cached != null) {
-        _apiChorus = cached;
-        return;
-      }
-      final fetched = await _backend.chorus(song.id);
-      if (stale()) return;
-      unawaited(data?.write(key, [for (final x in fetched) x.toJson()]));
-      _apiChorus = fetched;
-    } catch (_) {
-      // 官方副歌获取失败时静默退回本地歌词高潮分析。
-    } finally {
-      if (!stale()) {
-        _apiChorusSettled = true;
         _recomputeChorus();
         notifyListeners();
       }
@@ -1130,6 +1078,7 @@ class PlayerController extends ChangeNotifier {
       if (!stale()) {
         _lyricsLoading = false;
         _lyricsSettled = true;
+        _onAudioCacheChanged();
         _recomputeChorus();
         notifyListeners();
       }
@@ -1302,13 +1251,13 @@ class PlayerController extends ChangeNotifier {
 
   void adjustLyricOffset(Duration delta) {
     _lyricOffset += delta;
-    _recomputeChorus();
+    if (ChorusAnalyzer.hasExplicitChorusTags(_lyrics)) _recomputeChorus();
     notifyListeners();
   }
 
   void resetLyricOffset() {
     _lyricOffset = Duration.zero;
-    _recomputeChorus();
+    if (ChorusAnalyzer.hasExplicitChorusTags(_lyrics)) _recomputeChorus();
     notifyListeners();
   }
 
