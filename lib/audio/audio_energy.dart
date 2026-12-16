@@ -137,27 +137,6 @@ class AudioEnergyProfile {
     return (1.0 - meanDiff * 1.8).clamp(0.0, 1.0);
   }
 
-  /// 计算两个分桶窗口 `[a, a+len)` 与 `[b, b+len)` 的音频自相似度（0..1）。
-  double binWindowSimilarity(int a, int b, int len) {
-    if (!isValid || len <= 0 || a < 0 || b < 0 || a + len > bins.length || b + len > bins.length) {
-      return 0;
-    }
-    var diffSum = 0.0;
-    var weightSum = 0.0;
-    for (var t = 0; t < len; t++) {
-      diffSum += (bins[a + t] - bins[b + t]).abs();
-      weightSum += 1.0;
-      if (hasBands) {
-        diffSum += (low![a + t] - low![b + t]).abs() * 0.8;
-        diffSum += (mid![a + t] - mid![b + t]).abs() * 0.9;
-        diffSum += (high![a + t] - high![b + t]).abs() * 0.8;
-        weightSum += 2.5;
-      }
-    }
-    if (weightSum <= 0) return 0;
-    return (1.0 - (diffSum / weightSum) * 1.9).clamp(0.0, 1.0);
-  }
-
   /// 每个能量分桶对应的时长。
   Duration get binDuration =>
       bins.isEmpty ? Duration.zero : Duration(microseconds: duration.inMicroseconds ~/ bins.length);
@@ -223,11 +202,11 @@ class AudioEnergyExtractor {
     ];
   }
 
-  Future<AudioEnergyProfile?> extract(String filePath, {int bins = 96}) async {
+  Future<AudioEnergyProfile?> extract(String filePath, {int? bins}) async {
     try {
       final res = await _channel.invokeMapMethod<String, Object?>('extractEnvelope', {
         'path': filePath,
-        'bins': bins,
+        'bins': ?bins,
       });
       if (res == null) return null;
       final durationMs = (res['durationMs'] as num?)?.toInt() ?? 0;

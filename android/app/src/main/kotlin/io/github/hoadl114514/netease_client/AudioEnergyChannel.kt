@@ -19,9 +19,7 @@ import kotlin.math.sqrt
 /**
  * 轻量级多频段音频特征包络提取（用于歌曲高潮 / 副歌自相似矩阵与多模态分析）。
  *
- * 在整首歌时间轴上均匀抽样 [bins] 个时间点，每个点通过 MediaExtractor + MediaCodec
- * 仅解码少量 PCM 帧，单次遍历同时计算 RMS 响度与低 / 中 / 高频段能量包络，
- * 单首歌曲通常在 100~250ms 内完成，不产生额外网络流量。
+ * 默认每 500 ms 取一个样本，限制长音频的解码次数。时间轴由本地文件时长决定。
  */
 class AudioEnergyChannel(messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, CHANNEL)
@@ -33,7 +31,7 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
             when (call.method) {
                 "extractEnvelope" -> {
                     val path = call.argument<String>("path")
-                    val bins = (call.argument<Int>("bins") ?: DEFAULT_BINS).coerceIn(24, 180)
+                    val bins = call.argument<Int>("bins")
                     if (path.isNullOrBlank()) {
                         result.success(null)
                         return@setMethodCallHandler
@@ -52,7 +50,7 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
         }
     }
 
-    private fun extractEnvelope(path: String, bins: Int): Map<String, Any>? {
+    private fun extractEnvelope(path: String, requestedBins: Int?): Map<String, Any>? {
         val file = File(path)
         if (!file.isFile || file.length() <= 0L) return null
 
@@ -80,6 +78,8 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
             }
             if (durationUs < MIN_DURATION_US) return null
 
+            val bins = (requestedBins ?: ((durationUs + STEP_US - 1) / STEP_US).toInt())
+                .coerceIn(24, 900)
             extractor.selectTrack(trackIndex)
             val decoder = MediaCodec.createDecoderByType(mime)
             codec = decoder
@@ -104,7 +104,8 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
                 var drained = 0
                 var inputDone = false
 
-                while (drained < FRAMES_PER_BIN && (fed < MAX_INPUT_PACKETS || drained == 0)) {
+                var attempts = 0
+                while (drained < FRAMES_PER_BIN && attempts++ < MAX_INPUT_PACKETS * 3) {
                     if (!inputDone && fed < MAX_INPUT_PACKETS) {
                         val inIdx = decoder.dequeueInputBuffer(TIMEOUT_US)
                         if (inIdx >= 0) {
@@ -135,7 +136,9 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
                         }
                     }
 
-                    val outIdx = decoder.dequeueOutputBuffer(info, TIMEOUT_US)
+                    // 优先填充解码器，避免每个输入包都阻塞等待输出。
+                    val waitUs = if (!inputDone && fed < MAX_INPUT_PACKETS) 0L else TIMEOUT_US
+                    val outIdx = decoder.dequeueOutputBuffer(info, waitUs)
                     if (outIdx >= 0) {
                         val outBuf = decoder.getOutputBuffer(outIdx)
                         if (outBuf != null && info.size > 0) {
@@ -272,7 +275,7 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
 
     companion object {
         const val CHANNEL = "netease_client/audio_energy"
-        private const val DEFAULT_BINS = 96
+        private const val STEP_US = 500_000L
         private const val MIN_DURATION_US = 15_000_000L
         private const val TIMEOUT_US = 10_000L
         private const val FRAMES_PER_BIN = 2

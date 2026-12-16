@@ -181,7 +181,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
         chorusColor != null &&
         index >= 0 &&
         index < lines.length &&
-        ChorusAnalyzer.isChorusLine(lines[index], chorusRanges);
+        ChorusAnalyzer.isChorusLine(lines[index], chorusRanges, lyricOffset: player.lyricOffset);
 
     final dotsAfter = {for (final x in _interludes) x.after: x};
     Widget dots(LyricInterlude x) => _InterludeDots(

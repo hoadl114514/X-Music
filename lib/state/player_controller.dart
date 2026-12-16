@@ -455,7 +455,7 @@ class PlayerController extends ChangeNotifier {
     if (_chorusRanges.isEmpty) return null;
     final p = _position + (_trial?.start ?? Duration.zero);
     for (final r in _chorusRanges) {
-      if (r.start > p + const Duration(seconds: 2)) return r;
+      if (r.start > p) return r;
     }
     return _chorusRanges.first;
   }
@@ -1028,6 +1028,7 @@ class PlayerController extends ChangeNotifier {
       apiRanges: _apiChorus,
       energy: _audioEnergy,
       duration: _fullSongDuration,
+      lyricOffset: _lyricOffset,
     );
   }
 
@@ -1046,7 +1047,7 @@ class PlayerController extends ChangeNotifier {
     }
     final request = ++_energyRequest;
     bool stale() => request != _energyRequest || current?.id != song.id;
-    final key = 'energy_${song.id}';
+    final key = 'energy_v2_${song.id}';
     _energyExtracting = true;
     try {
       final cached = await data?.read(key, AudioEnergyProfile.fromJson);
@@ -1301,11 +1302,13 @@ class PlayerController extends ChangeNotifier {
 
   void adjustLyricOffset(Duration delta) {
     _lyricOffset += delta;
+    _recomputeChorus();
     notifyListeners();
   }
 
   void resetLyricOffset() {
     _lyricOffset = Duration.zero;
+    _recomputeChorus();
     notifyListeners();
   }
 
