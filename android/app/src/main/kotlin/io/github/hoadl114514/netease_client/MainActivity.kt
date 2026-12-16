@@ -88,6 +88,7 @@ class MainActivity : AudioServiceActivity() {
             }
         }
         AudioOutputChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        AudioEnergyChannel(flutterEngine.dartExecutor.binaryMessenger)
         recognition = AudioRecognitionChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         linksChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LINKS_CHANNEL).apply {
             setMethodCallHandler { call, result ->

@@ -466,6 +466,40 @@ class SongUrl {
   final ({Duration start, Duration end})? trial;
 }
 
+/// 歌曲的一个高潮 / 副歌区间（整首歌时间轴上的 [start] 到 [end]）。
+class ChorusRange {
+  const ChorusRange({required this.start, required this.end});
+
+  final Duration start;
+  final Duration end;
+
+  Duration get length => end - start;
+
+  bool contains(Duration position) => position >= start && position < end;
+
+  Map<String, Object?> toJson() => {
+    's': start.inMilliseconds,
+    'e': end.inMilliseconds,
+  };
+
+  static ChorusRange? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final s = json['s'], e = json['e'];
+    if (s is! int || e is! int || s < 0 || e <= s) return null;
+    return ChorusRange(
+      start: Duration(milliseconds: s),
+      end: Duration(milliseconds: e),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChorusRange && other.start == start && other.end == end;
+
+  @override
+  int get hashCode => Object.hash(start, end);
+}
+
 /// 逐字歌词里的一个"字"（实际上可以是一个词或一个音节）。
 class LyricWord {
   const LyricWord(

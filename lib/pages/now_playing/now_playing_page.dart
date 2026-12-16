@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app.dart';
 import '../../app/orientation.dart';
+import '../../data/format.dart';
 import '../../data/models.dart';
 import '../../state/player_controller.dart';
 import '../../theme/app_theme.dart';
@@ -129,7 +131,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
               children: [
                 SeekBar(),
                 SizedBox(height: 4),
-                _QualityPill(),
+                _TrackBadges(),
                 SizedBox(height: 12),
                 _Controls(),
               ],
@@ -316,7 +318,7 @@ class _MiuixControlCard extends StatelessWidget {
             children: [
               _TitleRow(song: song, large: true, compact: compact),
               SizedBox(height: compact ? 8 : 16),
-              const SeekBar(center: _QualityPill()),
+              const SeekBar(center: _TrackBadges()),
               SizedBox(height: compact ? 8 : 18),
               _Controls(compact: compact),
             ],
@@ -480,7 +482,7 @@ class _LandscapeBody extends StatelessWidget {
                           children: [
                             _TitleRow(song: song, large: true, compact: true),
                             const SizedBox(height: 6),
-                            const SeekBar(center: _QualityPill()),
+                            const SeekBar(center: _TrackBadges()),
                             const SizedBox(height: 8),
                             const _Controls(compact: true),
                           ],
@@ -1188,6 +1190,19 @@ class _TitleRow extends StatelessWidget {
   }
 }
 
+/// 进度条下方的标签组：音质胶囊 + 可选的高潮状态 / 跳转胶囊。
+class _TrackBadges extends StatelessWidget {
+  const _TrackBadges();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [_QualityPill(), _ChorusPill()],
+    );
+  }
+}
+
 /// 进度条下方居中的音质标签，点开选择。只列出这首歌提供的档位。
 class _QualityPill extends StatelessWidget {
   const _QualityPill();
@@ -1217,6 +1232,98 @@ class _QualityPill extends StatelessWidget {
               fontWeight: FontWeight.w700,
               letterSpacing: 0.5,
               color: m != null ? scheme.primary : Colors.white70,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 高潮状态与一键跳转胶囊：未到高潮时显示下一段高潮时间，进入高潮段落后点亮为高潮高亮色。
+class _ChorusPill extends StatelessWidget {
+  const _ChorusPill();
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = AppScope.maybeOf(context)?.settings;
+    if (settings == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => _buildPill(
+        context,
+        enabled: settings.showChorusHighlight && settings.showChorusPill,
+        customColor: settings.chorusColor,
+      ),
+    );
+  }
+
+  Widget _buildPill(
+    BuildContext context, {
+    required bool enabled,
+    required Color? customColor,
+  }) {
+    if (!enabled) return const SizedBox.shrink();
+    final player = PlayerScope.ticking(context);
+    if (player.chorusTrackSegments.isEmpty) return const SizedBox.shrink();
+    final target = player.nextOrFirstChorus;
+    if (target == null) return const SizedBox.shrink();
+
+    final m = context.miuix;
+    final scheme = Theme.of(context).colorScheme;
+    final brightness = Theme.of(context).brightness;
+    final chorusColor = ChorusPalette.resolve(
+      custom: customColor,
+      primary: m != null ? scheme.primary : Colors.white,
+      brightness: m != null ? brightness : Brightness.dark,
+    );
+    final inChorus = player.isInChorus;
+    final windowStart = player.trial?.start ?? Duration.zero;
+    final rawOffset = target.start - windowStart;
+    final displayStart = rawOffset < Duration.zero ? Duration.zero : rawOffset;
+    final label = inChorus ? '高潮' : '高潮 ${formatDuration(displayStart)}';
+
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: Tooltip(
+        message: '跳至高潮',
+        child: Material(
+          color: chorusColor.withValues(alpha: inChorus ? (m != null ? 0.20 : 0.24) : (m != null ? 0.11 : 0.15)),
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: chorusColor.withValues(alpha: inChorus ? 0.45 : 0.22),
+              width: 0.8,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: player.seekToChorus,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: m != null ? 10 : 9,
+                vertical: m != null ? 4 : 3,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AppIcon(
+                    Icons.graphic_eq_rounded,
+                    size: m != null ? 13 : 12.5,
+                    color: chorusColor,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: m != null ? 11.5 : 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3,
+                      color: chorusColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

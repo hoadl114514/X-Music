@@ -50,6 +50,10 @@ class AppSettings extends ChangeNotifier {
   static const _kUsbExclusive = 'usb_exclusive';
   static const _kMixWithOthers = 'mix_with_others';
   static const _kSharedPlaylists = 'shared_playlists';
+  static const _kChorusHighlight = 'show_chorus_highlight';
+  static const _kChorusLyrics = 'show_chorus_lyrics';
+  static const _kChorusPill = 'show_chorus_pill';
+  static const _kChorusColor = 'chorus_color';
 
   /// 搜索历史最多保留几条。
   static const searchHistoryLimit = 20;
@@ -240,6 +244,27 @@ class AppSettings extends ChangeNotifier {
   /// 不用动态取色时的种子色，默认樱花粉。
   Color get seedColor => Color(_prefs.getInt(_kSeedColor) ?? AppTheme.sakura.toARGB32());
   set seedColor(Color v) => _set(() => _prefs.setInt(_kSeedColor, v.toARGB32()));
+
+  /// 是否分析并在播放进度条 / 播放页标出歌曲高潮段落，默认开启。
+  bool get showChorusHighlight => _prefs.getBool(_kChorusHighlight) ?? true;
+  set showChorusHighlight(bool v) => _set(() => _prefs.setBool(_kChorusHighlight, v));
+
+  /// 开启高潮显示时，歌词页中的高潮段落是否同步使用高潮颜色高亮，默认开启。
+  bool get showChorusLyrics => _prefs.getBool(_kChorusLyrics) ?? true;
+  set showChorusLyrics(bool v) => _set(() => _prefs.setBool(_kChorusLyrics, v));
+
+  /// 开启高潮显示时，是否在播放页显示高潮状态 / 一键跳转胶囊，默认关闭。
+  bool get showChorusPill => _prefs.getBool(_kChorusPill) ?? false;
+  set showChorusPill(bool v) => _set(() => _prefs.setBool(_kChorusPill, v));
+
+  /// 自定义高潮段落颜色；为 null 时按当前主题主色自动选择对比色。
+  Color? get chorusColor => switch (_prefs.getInt(_kChorusColor)) {
+    final int v => Color(v),
+    null => null,
+  };
+  set chorusColor(Color? v) => _set(
+    () => v == null ? _prefs.remove(_kChorusColor) : _prefs.setInt(_kChorusColor, v.toARGB32()),
+  );
 
   /// SharedPreferences 的 set 会先更新内存缓存再异步落盘，所以读到的值立即是新的。
   void _set(Future<bool> Function() write) {

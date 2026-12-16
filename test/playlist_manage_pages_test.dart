@@ -233,4 +233,45 @@ void main() {
     expect(find.text('歌3'), findsNothing);
     expect(find.text('批量删除'), findsOneWidget);
   });
+
+  testWidgets('back gesture exits batch delete mode instead of leaving playlist page', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _client([]),
+      Scaffold(
+        body: Builder(
+          builder: (c) => TextButton(
+            onPressed: () => Navigator.of(c).push(
+              MaterialPageRoute<void>(builder: (_) => const PlaylistPage(playlist: _playlist)),
+            ),
+            child: const Text('打开歌单'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开歌单'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlaylistPage), findsOneWidget);
+
+    await tester.tap(find.text('批量删除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('歌1'));
+    await tester.pump();
+    expect(find.text('已选 1 首'), findsOneWidget);
+
+    // 第一次返回手势：只退出批量删除模式，留在歌单页。
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(PlaylistPage), findsOneWidget);
+    expect(find.text('已选 1 首'), findsNothing);
+    expect(find.text('批量删除'), findsOneWidget);
+
+    // 再次返回手势：才退出歌单页回到上一页。
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(PlaylistPage), findsNothing);
+    expect(find.text('打开歌单'), findsOneWidget);
+  });
 }

@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
+import '../../app/app.dart';
 import '../../data/format.dart';
 import '../../state/player_controller.dart';
 import '../../theme/miuix_theme.dart';
@@ -8,11 +11,12 @@ import '../../widgets/motion.dart';
 import '../../widgets/miuix_symbols.dart';
 
 /// 进度条，时间显示在下方两端。拖动时不跟随播放进度，松手再跳转。
-/// Miuix 风格下为粗胶囊轨道（拖动时加粗）、强调色前景、自适应深浅色时间文字。
+/// Miuix 风格下为粗胶囊轨道（拖动时加粗）、强调色前景、自适应深浅色时间文字；
+/// 开启高潮显示时，在轨道上用高潮颜色分段标出副歌 / 高潮区间。
 class SeekBar extends StatefulWidget {
   const SeekBar({super.key, this.center});
 
-  /// 可选居中槽位（如 Miuix 播放页的音质胶囊），与左右时间同行显示。
+  /// 可选居中槽位（如 Miuix 播放页的音质与高潮胶囊），与左右时间同行显示。
   final Widget? center;
 
   @override
@@ -24,12 +28,30 @@ class _SeekBarState extends State<SeekBar> {
 
   @override
   Widget build(BuildContext context) {
+    final settings = AppScope.maybeOf(context)?.settings;
+    if (settings == null) return _buildBar(context, showChorus: true, customColor: null);
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => _buildBar(
+        context,
+        showChorus: settings.showChorusHighlight,
+        customColor: settings.chorusColor,
+      ),
+    );
+  }
+
+  Widget _buildBar(
+    BuildContext context, {
+    required bool showChorus,
+    required Color? customColor,
+  }) {
     final player = PlayerScope.ticking(context);
     final total = player.duration;
     final value = _dragging ?? player.progress;
     final m = context.miuix;
     final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final brightness = Theme.of(context).brightness;
+    final dark = brightness == Brightness.dark;
     final timeStyle = TextStyle(
       fontSize: m != null ? 12.5 : 12,
       color: m?.summary ?? Colors.white70,
@@ -43,11 +65,31 @@ class _SeekBarState extends State<SeekBar> {
     final inactiveTrack = m != null
         ? scheme.onSurface.withValues(alpha: dark ? 0.14 : 0.08)
         : Colors.white24;
-    final thumbColor = m != null ? scheme.primary : Colors.white;
-    final overlayColor = m != null ? scheme.primary.withValues(alpha: 0.14) : Colors.white12;
+    final segments = showChorus ? player.chorusTrackSegments : const <({double start, double end})>[];
+    final chorusColor = ChorusPalette.resolve(
+      custom: customColor,
+      primary: activeTrack,
+      brightness: m != null ? brightness : Brightness.dark,
+    );
+    final unplayedChorus = chorusColor.withValues(alpha: m != null ? (dark ? 0.42 : 0.34) : 0.46);
+    final inChorus = segments.any((s) => value >= s.start && value < s.end);
+    final thumbColor = inChorus ? chorusColor : (m != null ? scheme.primary : Colors.white);
+    final overlayColor = inChorus
+        ? chorusColor.withValues(alpha: 0.18)
+        : (m != null ? scheme.primary.withValues(alpha: 0.14) : Colors.white12);
 
-    final elapsed = Text(formatDuration(total * value), style: timeStyle);
-    final remaining = Text('-${formatDuration(total * (1 - value))}', style: timeStyle);
+    final elapsed = Text(
+      formatDuration(total * value),
+      maxLines: 1,
+      softWrap: false,
+      style: timeStyle,
+    );
+    final remaining = Text(
+      '-${formatDuration(total * (1 - value))}',
+      maxLines: 1,
+      softWrap: false,
+      style: timeStyle,
+    );
 
     return Column(
       children: [
@@ -56,7 +98,13 @@ class _SeekBarState extends State<SeekBar> {
             trackHeight: trackHeight,
             activeTrackColor: activeTrack,
             inactiveTrackColor: inactiveTrack,
-            trackShape: const RoundedRectSliderTrackShape(),
+            trackShape: segments.isEmpty
+                ? const RoundedRectSliderTrackShape()
+                : ChorusSliderTrackShape(
+                    segments: segments,
+                    chorusColor: chorusColor,
+                    unplayedChorusColor: unplayedChorus,
+                  ),
             thumbColor: thumbColor,
             overlayColor: overlayColor,
             thumbShape: RoundSliderThumbShape(
@@ -82,13 +130,15 @@ class _SeekBarState extends State<SeekBar> {
         if (widget.center != null)
           Row(
             children: [
+              elapsed,
+              const SizedBox(width: 8),
               Expanded(
-                child: Align(alignment: Alignment.centerLeft, child: elapsed),
+                child: Center(
+                  child: FittedBox(fit: BoxFit.scaleDown, child: widget.center!),
+                ),
               ),
-              widget.center!,
-              Expanded(
-                child: Align(alignment: Alignment.centerRight, child: remaining),
-              ),
+              const SizedBox(width: 8),
+              remaining,
             ],
           )
         else
@@ -98,6 +148,88 @@ class _SeekBarState extends State<SeekBar> {
           ),
       ],
     );
+  }
+}
+
+/// 支持分段绘制高潮区间的圆角胶囊进度条轨道：
+/// 未播放的高潮区间以半透明高潮色预告，已播放的高潮区间以完整高潮色高亮。
+class ChorusSliderTrackShape extends SliderTrackShape with BaseSliderTrackShape {
+  const ChorusSliderTrackShape({
+    required this.segments,
+    required this.chorusColor,
+    required this.unplayedChorusColor,
+  });
+
+  final List<({double start, double end})> segments;
+  final Color chorusColor;
+  final Color unplayedChorusColor;
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required TextDirection textDirection,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isDiscrete = false,
+    bool isEnabled = false,
+    double additionalActiveTrackHeight = 2,
+  }) {
+    final trackHeight = sliderTheme.trackHeight ?? 4;
+    if (trackHeight <= 0) return;
+    final rect = getPreferredRect(
+      parentBox: parentBox,
+      offset: offset,
+      sliderTheme: sliderTheme,
+      isEnabled: isEnabled,
+      isDiscrete: isDiscrete,
+    );
+    if (rect.width <= 0) return;
+
+    final canvas = context.canvas;
+    final radius = Radius.circular(rect.height / 2);
+    final fullRRect = RRect.fromRectAndRadius(rect, radius);
+    final activeColor = sliderTheme.activeTrackColor ?? chorusColor;
+    final inactiveColor = sliderTheme.inactiveTrackColor ?? const Color(0x22000000);
+    final thumbX = thumbCenter.dx.clamp(rect.left, rect.right);
+
+    canvas.drawRRect(fullRRect, Paint()..color = inactiveColor);
+
+    canvas.save();
+    canvas.clipRRect(fullRRect);
+
+    for (final seg in segments) {
+      final sx = rect.left + rect.width * seg.start;
+      final ex = rect.left + rect.width * seg.end;
+      if (ex > sx) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(Rect.fromLTRB(sx, rect.top, ex, rect.bottom), radius),
+          Paint()..color = unplayedChorusColor,
+        );
+      }
+    }
+
+    if (thumbX > rect.left) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTRB(rect.left, rect.top, thumbX, rect.bottom), radius),
+        Paint()..color = activeColor,
+      );
+      for (final seg in segments) {
+        final sx = rect.left + rect.width * seg.start;
+        final ex = math.min(thumbX, rect.left + rect.width * seg.end);
+        if (ex > sx) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(Rect.fromLTRB(sx, rect.top, ex, rect.bottom), radius),
+            Paint()..color = chorusColor,
+          );
+        }
+      }
+    }
+
+    canvas.restore();
   }
 }
 

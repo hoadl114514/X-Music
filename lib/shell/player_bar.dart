@@ -255,25 +255,98 @@ class _ProgressLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fraction = PlayerScope.ticking(context).progress;
+    final settings = AppScope.maybeOf(context)?.settings;
+    if (settings == null) return _buildLine(context, showChorus: true, customColor: null);
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => _buildLine(
+        context,
+        showChorus: settings.showChorusHighlight,
+        customColor: settings.chorusColor,
+      ),
+    );
+  }
+
+  Widget _buildLine(
+    BuildContext context, {
+    required bool showChorus,
+    required Color? customColor,
+  }) {
+    final player = PlayerScope.ticking(context);
+    final fraction = player.progress.clamp(0.0, 1.0);
+    final segments = showChorus
+        ? player.chorusTrackSegments
+        : const <({double start, double end})>[];
+    final chorusColor = ChorusPalette.resolve(
+      custom: customColor,
+      primary: color,
+      brightness: Theme.of(context).brightness,
+    );
     return ClipRRect(
       borderRadius: BorderRadius.circular(1),
       child: SizedBox(
         height: 3,
-        child: ColoredBox(
-          color: color.withValues(alpha: 0.2),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: fraction.clamp(0.0, 1.0),
-              heightFactor: 1,
-              child: ColoredBox(color: color),
-            ),
+        width: double.infinity,
+        child: CustomPaint(
+          painter: _ProgressLinePainter(
+            progress: fraction,
+            color: color,
+            chorusColor: chorusColor,
+            segments: segments,
           ),
         ),
       ),
     );
   }
+}
+
+class _ProgressLinePainter extends CustomPainter {
+  const _ProgressLinePainter({
+    required this.progress,
+    required this.color,
+    required this.chorusColor,
+    required this.segments,
+  });
+
+  final double progress;
+  final Color color;
+  final Color chorusColor;
+  final List<({double start, double end})> segments;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final full = Offset.zero & size;
+    canvas.drawRect(full, Paint()..color = color.withValues(alpha: 0.2));
+
+    final unplayedChorus = chorusColor.withValues(alpha: 0.36);
+    for (final seg in segments) {
+      final sx = size.width * seg.start;
+      final ex = size.width * seg.end;
+      if (ex > sx) {
+        canvas.drawRect(Rect.fromLTRB(sx, 0, ex, size.height), Paint()..color = unplayedChorus);
+      }
+    }
+
+    final playedW = size.width * progress;
+    if (playedW > 0) {
+      canvas.drawRect(Rect.fromLTRB(0, 0, playedW, size.height), Paint()..color = color);
+      for (final seg in segments) {
+        final sx = size.width * seg.start;
+        final ex = size.width * seg.end < playedW ? size.width * seg.end : playedW;
+        if (ex > sx) {
+          canvas.drawRect(Rect.fromLTRB(sx, 0, ex, size.height), Paint()..color = chorusColor);
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ProgressLinePainter old) =>
+      old.progress != progress ||
+      old.color != color ||
+      old.chorusColor != chorusColor ||
+      old.segments != segments;
 }
 
 /// 迷你播放条里的一首歌：封面 + 歌名 + 歌手。[hero] 只给当前这首，和播放页的封面衔接。

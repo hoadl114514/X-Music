@@ -215,121 +215,132 @@ class _TrackListViewState extends State<TrackListView> {
 
   @override
   Widget build(BuildContext context) {
-    return Builder(
-      builder: (context) {
-        final tracks = _tracks ?? const <Song>[];
-        final loaded = _tracks != null;
-        final error = _error;
-        // 搜索时只显示匹配的行，序号和点播放仍按完整列表。
-        final shown = _query.isEmpty
-            ? null
-            : [
-                for (var i = 0; i < tracks.length; i++)
-                  if (songMatches(tracks[i], _query)) i,
-              ];
-        return RefreshIndicator(
-          onRefresh: _reload,
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            slivers: [
-              SliverToBoxAdapter(
-                child: widget.header(
-                  context,
-                  tracks,
-                  tracks.isEmpty ? null : () => _play(tracks, 0),
-                ),
-              ),
-              // 搜索框往上滚到顶后吸在顶部，随时可以搜；底色和页面一样，挡住下面滚过去的歌。
-              if (widget.searchable && loaded && tracks.isNotEmpty)
-                PinnedHeaderSliver(
-                  child: ColoredBox(
-                    color: Theme.of(context).scaffoldBackgroundColor,
-                    child: ListSearchField(
-                      controller: _search,
-                      hint: '搜索列表内 ${tracks.length} 首歌曲',
-                      matched: shown?.length,
-                      onChanged: (v) => setState(() => _query = v.trim()),
-                    ),
-                  ),
-                ),
-              if (widget.onRemoveSongs != null && loaded && tracks.isNotEmpty)
-                _pinIf(
-                  _selected != null,
-                  _SelectBar(
-                    selected: _selected,
-                    total: tracks.length,
-                    onStart: () => setState(() => _selected = {}),
-                    onCancel: () => setState(() => _selected = null),
-                    onAll: () => setState(() {
-                      final sel = _selected!;
-                      if (sel.length == tracks.length) {
-                        sel.clear();
-                      } else {
-                        sel.addAll(tracks.map((t) => t.id));
-                      }
-                    }),
-                    onRemove: () => _remove([
-                      for (final t in tracks)
-                        if (_selected!.contains(t.id)) t,
-                    ]),
-                  ),
-                ),
-              // 先显示着缓存、后台还在同步：头部下面一条细进度条。
-              if (loaded && _loading)
-                const SliverToBoxAdapter(child: LinearProgressIndicator(minHeight: 2)),
-              if (!loaded && error != null)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: ErrorState(error: error, onRetry: _reload),
-                )
-              else if (!loaded)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (tracks.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(
-                    child: Text(
-                      widget.emptyText,
-                      style: TextStyle(color: context.colors.textSecondary),
-                    ),
-                  ),
-                )
-              else if (shown != null && shown.isEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Center(
-                      child: Text('没有匹配的歌曲', style: TextStyle(color: context.colors.textSecondary)),
-                    ),
-                  ),
-                )
-              else
-                SliverList.builder(
-                  itemCount: shown?.length ?? tracks.length,
-                  itemBuilder: (context, n) {
-                    final i = shown?[n] ?? n;
-                    final song = tracks[i];
-                    final selected = _selected;
-                    return SongTile(
-                      song: song,
-                      index: i + 1,
-                      trailing: widget.trailingFor?.call(i),
-                      footer: widget.footerFor?.call(song),
-                      selected: selected?.contains(song.id),
-                      onTap: selected == null ? () => _play(tracks, i) : () => _toggle(song.id),
-                      onRemove: widget.onRemoveSongs == null ? null : () => _remove([song]),
-                    );
-                  },
-                ),
-              SliverToBoxAdapter(child: SizedBox(height: 16 + floatingBarsInset(context))),
-            ],
-          ),
-        );
+    return PopScope(
+      canPop: _selected == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selected != null) {
+          setState(() => _selected = null);
+        }
       },
+      child: Builder(
+        builder: (context) {
+          final tracks = _tracks ?? const <Song>[];
+          final loaded = _tracks != null;
+          final error = _error;
+          // 搜索时只显示匹配的行，序号和点播放仍按完整列表。
+          final shown = _query.isEmpty
+              ? null
+              : [
+                  for (var i = 0; i < tracks.length; i++)
+                    if (songMatches(tracks[i], _query)) i,
+                ];
+          return RefreshIndicator(
+            onRefresh: _reload,
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: widget.header(
+                    context,
+                    tracks,
+                    tracks.isEmpty ? null : () => _play(tracks, 0),
+                  ),
+                ),
+                // 搜索框往上滚到顶后吸在顶部，随时可以搜；底色和页面一样，挡住下面滚过去的歌。
+                if (widget.searchable && loaded && tracks.isNotEmpty)
+                  PinnedHeaderSliver(
+                    child: ColoredBox(
+                      color: Theme.of(context).scaffoldBackgroundColor,
+                      child: ListSearchField(
+                        controller: _search,
+                        hint: '搜索列表内 ${tracks.length} 首歌曲',
+                        matched: shown?.length,
+                        onChanged: (v) => setState(() => _query = v.trim()),
+                      ),
+                    ),
+                  ),
+                if (widget.onRemoveSongs != null && loaded && tracks.isNotEmpty)
+                  _pinIf(
+                    _selected != null,
+                    _SelectBar(
+                      selected: _selected,
+                      total: tracks.length,
+                      onStart: () => setState(() => _selected = {}),
+                      onCancel: () => setState(() => _selected = null),
+                      onAll: () => setState(() {
+                        final sel = _selected!;
+                        if (sel.length == tracks.length) {
+                          sel.clear();
+                        } else {
+                          sel.addAll(tracks.map((t) => t.id));
+                        }
+                      }),
+                      onRemove: () => _remove([
+                        for (final t in tracks)
+                          if (_selected!.contains(t.id)) t,
+                      ]),
+                    ),
+                  ),
+                // 先显示着缓存、后台还在同步：头部下面一条细进度条。
+                if (loaded && _loading)
+                  const SliverToBoxAdapter(child: LinearProgressIndicator(minHeight: 2)),
+                if (!loaded && error != null)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: ErrorState(error: error, onRetry: _reload),
+                  )
+                else if (!loaded)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (tracks.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: Text(
+                        widget.emptyText,
+                        style: TextStyle(color: context.colors.textSecondary),
+                      ),
+                    ),
+                  )
+                else if (shown != null && shown.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Center(
+                        child: Text(
+                          '没有匹配的歌曲',
+                          style: TextStyle(color: context.colors.textSecondary),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  SliverList.builder(
+                    itemCount: shown?.length ?? tracks.length,
+                    itemBuilder: (context, n) {
+                      final i = shown?[n] ?? n;
+                      final song = tracks[i];
+                      final selected = _selected;
+                      return SongTile(
+                        song: song,
+                        index: i + 1,
+                        trailing: widget.trailingFor?.call(i),
+                        footer: widget.footerFor?.call(song),
+                        selected: selected?.contains(song.id),
+                        onTap: selected == null ? () => _play(tracks, i) : () => _toggle(song.id),
+                        onRemove: widget.onRemoveSongs == null ? null : () => _remove([song]),
+                      );
+                    },
+                  ),
+                SliverToBoxAdapter(child: SizedBox(height: 16 + floatingBarsInset(context))),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }

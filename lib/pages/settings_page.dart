@@ -277,6 +277,21 @@ class ThemeSettingsPage extends StatelessWidget {
                         onTap: () => settings.miuixAccent = color,
                         ring: ring,
                       ),
+                    _CustomColorDot(
+                      color: settings.miuixAccent,
+                      selected:
+                          !miuixDynamic && !MiuixTheme.accents.any((e) => e.$2 == settings.miuixAccent),
+                      enabled: !miuixDynamic,
+                      ring: ring,
+                      onTap: () async {
+                        final picked = await _pickCustomColor(
+                          context,
+                          title: '自定义强调色',
+                          initial: settings.miuixAccent,
+                        );
+                        if (picked != null) settings.miuixAccent = picked;
+                      },
+                    ),
                   ]),
                 ),
                 SwitchListTile(
@@ -327,12 +342,496 @@ class ThemeSettingsPage extends StatelessWidget {
                         onTap: () => settings.seedColor = color,
                         ring: ring,
                       ),
+                    _CustomColorDot(
+                      color: settings.seedColor,
+                      selected: !md3Dynamic && !AppTheme.seeds.any((e) => e.$2 == settings.seedColor),
+                      enabled: !md3Dynamic,
+                      ring: ring,
+                      onTap: () async {
+                        final picked = await _pickCustomColor(
+                          context,
+                          title: '自定义主题色',
+                          initial: settings.seedColor,
+                        );
+                        if (picked != null) settings.seedColor = picked;
+                      },
+                    ),
                   ]),
                 ),
               ],
             ),
+        _Section(
+          title: '高潮显示',
+          children: [
+            SwitchListTile(
+              secondary: const AppIcon(Icons.graphic_eq_rounded),
+              title: const Text('高潮段落显示'),
+              subtitle: const Text('自动分析歌曲副歌 / 高潮区间，在进度条上用不同颜色标出'),
+              value: settings.showChorusHighlight,
+              onChanged: (v) => settings.showChorusHighlight = v,
+            ),
+            SwitchListTile(
+              secondary: const AppIcon(Icons.text_fields_rounded),
+              title: const Text('歌词高潮变色'),
+              subtitle: const Text('歌词页中的高潮段落同步使用高潮颜色高亮显示'),
+              value: settings.showChorusHighlight && settings.showChorusLyrics,
+              onChanged: settings.showChorusHighlight
+                  ? (v) => settings.showChorusLyrics = v
+                  : null,
+            ),
+            SwitchListTile(
+              secondary: const AppIcon(Icons.open_in_new_rounded),
+              title: const Text('高潮胶囊'),
+              subtitle: const Text('在播放页音质标签旁显示高潮状态与一键跳转胶囊'),
+              value: settings.showChorusHighlight && settings.showChorusPill,
+              onChanged: settings.showChorusHighlight
+                  ? (v) => settings.showChorusPill = v
+                  : null,
+            ),
+            ListTile(
+              enabled: settings.showChorusHighlight,
+              leading: const AppIcon(Icons.color_lens_outlined),
+              title: const Text('高潮颜色'),
+              subtitle: swatches([
+                _AutoChorusDot(
+                  selected: settings.chorusColor == null,
+                  enabled: settings.showChorusHighlight,
+                  onTap: () => settings.chorusColor = null,
+                  ring: ring,
+                ),
+                for (final (name, color) in ChorusPalette.presets)
+                  _AccentDot(
+                    name: name,
+                    color: color,
+                    selected: settings.chorusColor == color,
+                    enabled: settings.showChorusHighlight,
+                    onTap: () => settings.chorusColor = color,
+                    ring: ring,
+                  ),
+                _CustomColorDot(
+                  color: settings.chorusColor ?? ChorusPalette.gold,
+                  selected:
+                      settings.chorusColor != null &&
+                      !ChorusPalette.presets.any((e) => e.$2 == settings.chorusColor),
+                  enabled: settings.showChorusHighlight,
+                  ring: ring,
+                  onTap: () async {
+                    final picked = await _pickCustomColor(
+                      context,
+                      title: '自定义高潮颜色',
+                      initial: settings.chorusColor ?? ChorusPalette.gold,
+                    );
+                    if (picked != null) settings.chorusColor = picked;
+                  },
+                ),
+              ]),
+            ),
+          ],
+        ),
         const SizedBox(height: 24),
       ],
+    );
+  }
+}
+
+Future<Color?> _pickCustomColor(
+  BuildContext context, {
+  required String title,
+  required Color initial,
+}) => showDialog<Color>(
+  context: context,
+  builder: (_) => _CustomColorDialog(title: title, initial: initial),
+);
+
+/// 自定义颜色圆点：未选中自定义色时显示彩色色轮；已选中自定义色时直接显示该颜色并打勾。
+class _CustomColorDot extends StatelessWidget {
+  const _CustomColorDot({
+    required this.color,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+    required this.ring,
+  });
+
+  final Color color;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+  final Color ring;
+
+  @override
+  Widget build(BuildContext context) {
+    const label = '自定义颜色';
+    final checkColor = color.computeLuminance() > 0.65 ? Colors.black87 : Colors.white;
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: InkResponse(
+          onTap: enabled ? onTap : null,
+          radius: 26,
+          child: Opacity(
+            opacity: enabled ? 1 : 0.38,
+            child: Container(
+              width: 44,
+              height: 44,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: selected ? ring : Colors.transparent, width: 2),
+              ),
+              child: selected
+                  ? DecoratedBox(
+                      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                      child: AppIcon(Icons.check_rounded, color: checkColor, size: 20),
+                    )
+                  : DecoratedBox(
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: SweepGradient(
+                          colors: [
+                            Color(0xFFFF3B30),
+                            Color(0xFFFFCC00),
+                            Color(0xFF34C759),
+                            Color(0xFF00C7BE),
+                            Color(0xFF007AFF),
+                            Color(0xFFAF52DE),
+                            Color(0xFFFF2D55),
+                            Color(0xFFFF3B30),
+                          ],
+                        ),
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.surface,
+                            shape: BoxShape.circle,
+                          ),
+                          child: AppIcon(
+                            Icons.colorize_rounded,
+                            size: 14,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// HSV 2D 色板 + 色相条 + Hex 输入框的自定义取色对话框。
+class _CustomColorDialog extends StatefulWidget {
+  const _CustomColorDialog({required this.title, required this.initial});
+
+  final String title;
+  final Color initial;
+
+  @override
+  State<_CustomColorDialog> createState() => _CustomColorDialogState();
+}
+
+class _CustomColorDialogState extends State<_CustomColorDialog> {
+  late HSVColor _hsv = HSVColor.fromColor(widget.initial);
+  late final TextEditingController _hexController = TextEditingController(
+    text: _formatHex(widget.initial),
+  );
+  bool _hexValid = true;
+
+  static String _formatHex(Color c) =>
+      (c.toARGB32() & 0x00FFFFFF).toRadixString(16).toUpperCase().padLeft(6, '0');
+
+  static Color? _parseHex(String raw) {
+    final clean = raw.trim().replaceFirst('#', '');
+    if (clean.length != 6) return null;
+    final rgb = int.tryParse(clean, radix: 16);
+    if (rgb == null) return null;
+    return Color(0xFF000000 | rgb);
+  }
+
+  void _updateHsv(HSVColor next) {
+    final c = next.toColor();
+    setState(() {
+      _hsv = next;
+      _hexValid = true;
+      final formatted = _formatHex(c);
+      if (_hexController.text.toUpperCase() != formatted) {
+        _hexController.value = TextEditingValue(
+          text: formatted,
+          selection: TextSelection.collapsed(offset: formatted.length),
+        );
+      }
+    });
+  }
+
+  void _onHexChanged(String text) {
+    final parsed = _parseHex(text);
+    if (parsed != null) {
+      setState(() {
+        _hsv = HSVColor.fromColor(parsed);
+        _hexValid = true;
+      });
+    } else {
+      setState(() => _hexValid = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _hexController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _hsv.toColor();
+    final pureHue = HSVColor.fromAHSV(1, _hsv.hue, 1, 1).toColor();
+
+    return AppAlertDialog(
+      title: Text(widget.title),
+      scrollable: true,
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+              // 2D 饱和度 / 明度取色面板。
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final w = constraints.maxWidth;
+                  const h = 164.0;
+                  void pickAt(Offset pos) {
+                    final s = (pos.dx / w).clamp(0.0, 1.0);
+                    final v = 1.0 - (pos.dy / h).clamp(0.0, 1.0);
+                    _updateHsv(_hsv.withSaturation(s).withValue(v));
+                  }
+
+                  return GestureDetector(
+                    onPanDown: (d) => pickAt(d.localPosition),
+                    onPanUpdate: (d) => pickAt(d.localPosition),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: SizedBox(
+                        width: w,
+                        height: h,
+                        child: Stack(
+                          children: [
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(colors: [Colors.white, pureHue]),
+                              ),
+                              child: const SizedBox.expand(),
+                            ),
+                            const DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [Colors.transparent, Colors.black],
+                                ),
+                              ),
+                              child: SizedBox.expand(),
+                            ),
+                            Positioned(
+                              left: (_hsv.saturation * w - 11).clamp(0.0, w - 22),
+                              top: ((1 - _hsv.value) * h - 11).clamp(0.0, h - 22),
+                              child: Container(
+                                width: 22,
+                                height: 22,
+                                decoration: BoxDecoration(
+                                  color: current,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 2.5),
+                                  boxShadow: const [
+                                    BoxShadow(color: Color(0x55000000), blurRadius: 4),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              // 彩虹色相滑条。
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final w = constraints.maxWidth;
+                  const h = 24.0;
+                  void pickHue(Offset pos) {
+                    final hue = (pos.dx / w).clamp(0.0, 1.0) * 360.0;
+                    _updateHsv(_hsv.withHue(hue >= 360 ? 359.9 : hue));
+                  }
+
+                  return GestureDetector(
+                    onPanDown: (d) => pickHue(d.localPosition),
+                    onPanUpdate: (d) => pickHue(d.localPosition),
+                    child: SizedBox(
+                      width: w,
+                      height: h,
+                      child: Stack(
+                        alignment: Alignment.centerLeft,
+                        children: [
+                          Container(
+                            height: 14,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(7),
+                              gradient: const LinearGradient(
+                                colors: [
+                                  Color(0xFFFF0000),
+                                  Color(0xFFFFFF00),
+                                  Color(0xFF00FF00),
+                                  Color(0xFF00FFFF),
+                                  Color(0xFF0000FF),
+                                  Color(0xFFFF00FF),
+                                  Color(0xFFFF0000),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: ((_hsv.hue / 360.0) * w - 12).clamp(0.0, w - 24),
+                            child: Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: pureHue,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white, width: 2.5),
+                                boxShadow: const [
+                                  BoxShadow(color: Color(0x44000000), blurRadius: 4),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              // 实时预览 + 十六进制色值输入。
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: current,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _hexController,
+                      maxLength: 7,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: InputDecoration(
+                        prefixText: '#',
+                        counterText: '',
+                        labelText: '十六进制色值',
+                        errorText: _hexValid ? null : '请输入 6 位十六进制色值',
+                        isDense: true,
+                      ),
+                      onChanged: _onHexChanged,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _hexValid ? () => Navigator.of(context).pop(current) : null,
+          child: const Text('确定'),
+        ),
+      ],
+    );
+  }
+}
+
+/// 高潮颜色里的「自动对比色」圆点：金紫双色渐变圆环，自动避开当前主色色相。
+class _AutoChorusDot extends StatelessWidget {
+  const _AutoChorusDot({
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+    required this.ring,
+  });
+
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+  final Color ring;
+
+  @override
+  Widget build(BuildContext context) {
+    const label = '自动对比色';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: InkResponse(
+          onTap: enabled ? onTap : null,
+          radius: 26,
+          child: Opacity(
+            opacity: enabled ? 1 : 0.38,
+            child: Container(
+              width: 44,
+              height: 44,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: selected ? ring : Colors.transparent, width: 2),
+              ),
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [ChorusPalette.gold, ChorusPalette.violet],
+                  ),
+                ),
+                child: Center(
+                  child: selected
+                      ? const AppIcon(Icons.check_rounded, color: Colors.white, size: 20)
+                      : const Text(
+                          '自动',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
