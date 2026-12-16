@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../audio/audio_energy.dart';
+import '../audio/song_structure.dart';
 import '../data/models.dart';
 
 /// 歌曲高潮 / 副歌区间分析器。
@@ -63,7 +64,7 @@ abstract final class ChorusAnalyzer {
         : const <ChorusRange>[];
     final audio = validEnergy == null
         ? const <ChorusRange>[]
-        : _audioSections(validEnergy, content, validApi, lyrics.wordSynced);
+        : _audioSections(validEnergy, content, validApi, lyrics.wordSynced, repeated);
 
     // 不让粗略估计拉长人工标注，也不覆盖明确的主歌、导歌等段落。
     if (tagged.isNotEmpty) {
@@ -562,8 +563,36 @@ abstract final class ChorusAnalyzer {
   static bool _supported(ChorusRange r, List<ChorusRange> others) =>
       _apiAlignmentBonus([r], others, maxWeight: 1) > 0;
 
-  /// 以不同的进入和退出阈值追踪持续高能段。允许短暂换气，不按歌曲时长预设副歌长度。
+  /// 先按音色和音高变化分段，再判断段落是否重复。单次响度峰值只在结构
+  /// 不明确或另有证据时采用，以免把过门标成副歌。
   static List<ChorusRange> _audioSections(
+    AudioEnergyProfile energy,
+    List<_ContentLine> content,
+    List<ChorusRange> api,
+    bool wordSynced,
+    List<ChorusRange> repeated,
+  ) {
+    final structure = SongStructure.recurring(energy, hints: [...api, ...repeated]);
+    final peaks = _energyPeaks(energy, content, api, wordSynced);
+    // A full pitch track with several unrelated peaks is ambiguous. Preserve
+    // isolated drops and supported vocal sections without labelling every riff.
+    if (structure.isEmpty && (!energy.hasChroma || peaks.length <= 1)) return peaks;
+    return [
+      ...structure,
+      for (final peak in peaks)
+        if (!structure.any((s) => _near(s, peak)) &&
+            (_supported(peak, api) ||
+                _supported(peak, repeated) ||
+                (structure.isNotEmpty &&
+                    peak.length >= const Duration(seconds: 12) &&
+                    energy.onsetLift(peak.start, peak.end) > .22 &&
+                    !content.any((l) => l.start < peak.end && l.end > peak.start))))
+          peak,
+    ];
+  }
+
+  /// 单次爆发和缺少音高、音色特征时的回退。
+  static List<ChorusRange> _energyPeaks(
     AudioEnergyProfile energy,
     List<_ContentLine> content,
     List<ChorusRange> api,
@@ -612,7 +641,7 @@ abstract final class ChorusAnalyzer {
         return best;
       }
 
-      final onsetIndex = edge(start, 1);
+      final onsetIndex = SongStructure.refineOnset(energy, edge(start, 1), end);
       final raw = ChorusRange(start: time(onsetIndex), end: time(edge(end, -1)));
       if (raw.length < _minRange) continue;
       // 粗采样下段落入口可能落在前一个采样周期内；普通歌词只在半个周期内吸附。

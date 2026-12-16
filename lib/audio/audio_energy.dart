@@ -7,6 +7,7 @@ class AudioEnergyProfile {
   AudioEnergyProfile({
     required this.duration,
     required this.bins,
+    this.chroma,
     List<double>? low,
     List<double>? mid,
     List<double>? high,
@@ -31,6 +32,10 @@ class AudioEnergyProfile {
 
   /// 按时间均匀切分的归一化 RMS 能量值（0..1）。
   final List<double> bins;
+
+  /// 每帧连续存放十二个音级的归一化幅值，旧缓存或无音高特征时为空。
+  final List<double>? chroma;
+  bool get hasChroma => chroma?.length == bins.length * 12;
 
   /// 可选归一化低频（底鼓 / 贝斯）、中频（人声 / 主旋律）、高频（镲片 / 明亮度）能量包络（0..1）。
   final List<double>? low;
@@ -159,6 +164,7 @@ class AudioEnergyProfile {
     'd': duration.inMilliseconds,
     // 保留两位小数压缩缓存体积。
     'b': _encodeSeries(bins),
+    if (hasChroma) 'c': _encodeSeries(chroma!),
     if (hasBands) ...{
       'l': _encodeSeries(low!),
       'm': _encodeSeries(mid!),
@@ -179,6 +185,7 @@ class AudioEnergyProfile {
     return AudioEnergyProfile(
       duration: Duration(milliseconds: d),
       bins: bins,
+      chroma: _decodeSeries(json['c'], bins.length * 12),
       low: low,
       mid: mid,
       high: high,
@@ -217,6 +224,7 @@ class AudioEnergyExtractor {
       return AudioEnergyProfile(
         duration: Duration(milliseconds: math.max(1, durationMs)),
         bins: values,
+        chroma: _parseBand(res['chroma'], values.length * 12),
         low: _parseBand(res['low'], values.length),
         mid: _parseBand(res['mid'], values.length),
         high: _parseBand(res['high'], values.length),

@@ -1047,7 +1047,7 @@ class PlayerController extends ChangeNotifier {
     }
     final request = ++_energyRequest;
     bool stale() => request != _energyRequest || current?.id != song.id;
-    final key = 'energy_v2_${song.id}';
+    final key = 'energy_v3_${song.id}';
     _energyExtracting = true;
     try {
       final cached = await data?.read(key, AudioEnergyProfile.fromJson);

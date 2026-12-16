@@ -13,6 +13,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -24,6 +25,7 @@ import kotlin.math.sqrt
 class AudioEnergyChannel(messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, CHANNEL)
     private val executor = Executors.newSingleThreadExecutor()
+    private val generation = AtomicInteger()
     private val main = Handler(Looper.getMainLooper())
 
     init {
@@ -36,9 +38,10 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
                         result.success(null)
                         return@setMethodCallHandler
                     }
+                    val request = generation.incrementAndGet()
                     executor.execute {
                         val payload = try {
-                            extractEnvelope(path, bins)
+                            extractEnvelope(path, bins, request)
                         } catch (_: Throwable) {
                             null
                         }
@@ -50,7 +53,8 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
         }
     }
 
-    private fun extractEnvelope(path: String, requestedBins: Int?): Map<String, Any>? {
+    private fun extractEnvelope(path: String, requestedBins: Int?, request: Int): Map<String, Any>? {
+        if (generation.get() != request) return null
         val file = File(path)
         if (!file.isFile || file.length() <= 0L) return null
 
@@ -92,9 +96,14 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
             val rawLow = DoubleArray(bins)
             val rawMid = DoubleArray(bins)
             val rawHigh = DoubleArray(bins)
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+            var pitch = PitchProfile(format.getInteger(MediaFormat.KEY_SAMPLE_RATE))
+            val chroma = DoubleArray(12 * bins)
             var nonZero = 0
 
             for (b in 0 until bins) {
+                // 频繁切歌时，及时释放旧解码器，避免新歌在队列里等待。
+                if (generation.get() != request) return null
                 val targetUs = ((b + 0.5) * durationUs / bins).toLong().coerceIn(0L, durationUs - 1L)
                 extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                 decoder.flush()
@@ -142,13 +151,15 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
                     if (outIdx >= 0) {
                         val outBuf = decoder.getOutputBuffer(outIdx)
                         if (outBuf != null && info.size > 0) {
-                            accumulateBands(outBuf, info.offset, info.size, pcmEncoding, acc)
+                            accumulateBands(outBuf, info.offset, info.size, pcmEncoding, acc, channels, pitch)
                             drained++
                         }
                         decoder.releaseOutputBuffer(outIdx, false)
                         if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
                     } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         val outFmt = decoder.outputFormat
+                        channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                        pitch = PitchProfile(outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE))
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
                             outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)
                         ) {
@@ -159,6 +170,7 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
                     }
                 }
 
+                pitch.finish().copyInto(chroma, b * 12)
                 if (acc.samples > 0) {
                     val rms = sqrt(acc.sumSq / acc.samples)
                     rawRms[b] = rms
@@ -171,11 +183,12 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
 
             if (nonZero < bins / 3) return null
 
-            val normalizedRms = smoothAndNormalize(rawRms) ?: return null
+            val normalizedRms = smoothAndNormalize(rawRms) ?: List(bins) { 0.5 }
             val payload = mutableMapOf<String, Any>(
                 "durationMs" to (durationUs / 1000L),
                 "bins" to normalizedRms,
             )
+            if (chroma.any { it > 0.0 }) payload["chroma"] = chroma
             smoothAndNormalize(rawLow)?.let { payload["low"] = it }
             smoothAndNormalize(rawMid)?.let { payload["mid"] = it }
             smoothAndNormalize(rawHigh)?.let { payload["high"] = it }
@@ -246,6 +259,8 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
         size: Int,
         encoding: Int,
         acc: BandAccumulator,
+        channels: Int,
+        pitch: PitchProfile,
     ) {
         val dup = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
         val end = min(offset + size, dup.capacity())
@@ -253,23 +268,24 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
         dup.position(offset)
         dup.limit(end)
 
-        when (encoding) {
-            AudioFormat.ENCODING_PCM_FLOAT -> {
-                while (dup.remaining() >= 4) {
-                    acc.add(dup.float.toDouble().coerceIn(-1.0, 1.0))
+        val bytes = when (encoding) {
+            AudioFormat.ENCODING_PCM_FLOAT -> 4
+            AudioFormat.ENCODING_PCM_8BIT -> 1
+            else -> 2
+        }
+        // Downmix before filtering: adjacent interleaved samples may be different channels.
+        while (dup.remaining() >= bytes * channels) {
+            var mono = 0.0
+            repeat(channels) {
+                mono += when (bytes) {
+                    4 -> dup.float.toDouble().coerceIn(-1.0, 1.0)
+                    1 -> ((dup.get().toInt() and 0xFF) - 128) / 128.0
+                    else -> dup.short.toDouble() / 32768.0
                 }
             }
-            AudioFormat.ENCODING_PCM_8BIT -> {
-                while (dup.remaining() >= 1) {
-                    acc.add(((dup.get().toInt() and 0xFF) - 128) / 128.0)
-                }
-            }
-            else -> {
-                // 默认按 16-bit signed little-endian PCM 处理。
-                while (dup.remaining() >= 2) {
-                    acc.add(dup.short.toDouble() / 32768.0)
-                }
-            }
+            mono /= channels
+            acc.add(mono)
+            pitch.add(mono)
         }
     }
 
@@ -278,7 +294,7 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
         private const val STEP_US = 500_000L
         private const val MIN_DURATION_US = 15_000_000L
         private const val TIMEOUT_US = 10_000L
-        private const val FRAMES_PER_BIN = 2
-        private const val MAX_INPUT_PACKETS = 5
+        private const val FRAMES_PER_BIN = 4
+        private const val MAX_INPUT_PACKETS = 8
     }
 }
