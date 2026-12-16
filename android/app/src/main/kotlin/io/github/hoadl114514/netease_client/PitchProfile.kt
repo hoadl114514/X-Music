@@ -12,11 +12,14 @@ internal class PitchProfile(private val sampleRate: Int) {
         val hz = 440.0 * 2.0.pow((note - 21) / 12.0) // C3 to B6
         2.0 * cos(2.0 * PI * hz / sampleRate)
     }
+    private val mel = MelCepstrum(sampleRate)
     private var count = 0
 
     fun add(sample: Double) {
         if (count < signal.size) signal[count++] = sample
     }
+
+    fun timbre(): DoubleArray = mel.analyze(signal, count)
 
     // Goertzel evaluates only the note frequencies. Reset at every seek.
     fun finish(): DoubleArray {

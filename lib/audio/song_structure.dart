@@ -35,6 +35,11 @@ abstract final class SongStructure {
       add(audio.mid!, .5);
       add(audio.high!, .5);
     }
+    if (audio.hasTimbre) {
+      for (var k = 0; k < AudioEnergyProfile.timbreDim; k++) {
+        add(audio.mfcc!, .65, stride: AudioEnergyProfile.timbreDim, dim: k);
+      }
+    }
     if (audio.hasChroma) {
       for (var p = 0; p < 12; p++) {
         add(audio.chroma!, .6, stride: 12, dim: p);
@@ -86,39 +91,96 @@ abstract final class SongStructure {
     return cut;
   }
 
-  /// Compare the sequence of pitch-class vectors, allowing a one-frame
-  /// alignment error. Centering removes broadband sound common to all notes.
-  static double _pitchMatch(List<double> x, int a, int b, int c, int d) {
-    var best = 0.0;
-    for (var shift = -1; shift <= 1; shift++) {
-      var score = 0.0;
-      var count = 0;
-      final steps = math.min(b - a, d - c);
-      for (var i = 0; i < steps; i++) {
-        final u = a + (i * (b - a) ~/ steps);
-        final v = c + (i * (d - c) ~/ steps) + shift;
-        if (v < c || v >= d) continue;
-        var xy = 0.0, xx = 0.0, yy = 0.0, sx = 0.0, sy = 0.0;
-        for (var p = 0; p < 12; p++) {
-          final left = x[u * 12 + p], right = x[v * 12 + p];
-          sx += left;
-          sy += right;
-          xx += left * left;
-          yy += right * right;
-          xy += left * right;
+  /// Compare section shapes using the diagonal of the chroma recurrence
+  /// matrix. A narrow dynamic-time-warping band tolerates small tempo changes
+  /// without matching distant notes. Two rows suffice, even for long tracks.
+  static double _alignment(List<double> pitch, int a, int b, int c, int d, int key) {
+    final n = b - a, m = d - c;
+    final radius = (math.min(n, m) ~/ 8).clamp(1, 4);
+    // The scaled diagonal can advance more than one column per step.
+    final advance = (m + n - 1) ~/ n;
+    var prev = List<double>.filled(m + 1, double.infinity)..[0] = 0;
+    var row = List<double>.filled(m + 1, double.infinity);
+    for (var i = 1; i <= n; i++) {
+      final center = (i * m / n).round();
+      final lo = math.max(1, center - radius), hi = math.min(m, center + radius);
+      row[lo - 1] = double.infinity;
+      for (var j = lo; j <= hi; j++) {
+        var dot = 0.0;
+        final left = (a + i - 1) * 12, right = (c + j - 1) * 12;
+        for (var k = 0; k < 12; k++) {
+          dot += pitch[left + k] * pitch[right + (k + key) % 12];
         }
-        final norm = math.sqrt(math.max(0.0, (xx - sx * sx / 12) * (yy - sy * sy / 12)));
-        if (norm > .015) score += (xy - sx * sy / 12) / norm;
-        count++;
+        final cost = 1 - dot.clamp(-1.0, 1.0);
+        row[j] = cost + math.min(prev[j - 1], .23 + math.min(prev[j], row[j - 1]));
       }
-      if (count > 0) best = math.max(best, score / count);
+      for (var j = hi + 1; j <= math.min(m, hi + advance); j++) {
+        row[j] = double.infinity;
+      }
+      final tmp = prev;
+      prev = row;
+      row = tmp;
+    }
+    return (1 - prev[m] / math.max(n, m)).clamp(0.0, 1.0);
+  }
+
+  static List<double> _centerPitch(List<double> raw) {
+    final centered = List<double>.filled(raw.length, 0);
+    for (var i = 0; i < raw.length; i += 12) {
+      var mean = 0.0;
+      for (var k = 0; k < 12; k++) {
+        mean += raw[i + k] / 12;
+      }
+      var norm = 0.0;
+      for (var k = 0; k < 12; k++) {
+        final x = raw[i + k] - mean;
+        norm += x * x;
+      }
+      if (norm < .015) continue;
+      final scale = 1 / math.sqrt(norm);
+      for (var k = 0; k < 12; k++) {
+        centered[i + k] = (raw[i + k] - mean) * scale;
+      }
+    }
+    return centered;
+  }
+
+  // A held note shared by two quiet sections is not a recurring melody.
+  static bool _hasMovement(List<double> pitch, int start, int end) {
+    var changes = 0;
+    for (var i = start + 1; i < end; i++) {
+      var distance = 0.0;
+      for (var k = 0; k < 12; k++) {
+        final diff = pitch[i * 12 + k] - pitch[(i - 1) * 12 + k];
+        distance += diff * diff;
+      }
+      if (distance > .22 && ++changes >= 2) return true;
+    }
+    return false;
+  }
+
+  /// Compare both the time-scaled phrases and their common opening/ending.
+  /// A key change needs strong evidence across the phrase, not one chord.
+  static double _pitchMatch(List<double> pitch, int a, int b, int c, int d) {
+    final len = math.min(b - a, d - c);
+    var best = _alignment(pitch, a, b, c, d, 0);
+    if (b - a != d - c && best < .85) {
+      best = math.max(best, _alignment(pitch, a, a + len, c, c + len, 0));
+      best = math.max(best, _alignment(pitch, b - len, b, d - len, d, 0));
+    }
+    if (best < .55 && len >= 10) {
+      for (final key in [1, 2]) {
+        final transposed = _alignment(pitch, a, a + len, c, c + len, key);
+        if (transposed > .78) best = math.max(best, transposed - .12);
+      }
     }
     return best;
   }
 
-  /// Repeated sections must share timbral or melodic evidence.
+  /// A section can recur after a bridge, with a changed ending, or as
+  /// a consecutive reprise. Avoid interpreting plain silence as recurrence.
   static List<ChorusRange> recurring(AudioEnergyProfile audio) {
-    if (!audio.hasChroma && !audio.hasBands) return const [];
+    if (!audio.isValid) return const [];
     final cuts = boundaries(audio);
     Duration time(int i) =>
         Duration(microseconds: (audio.duration.inMicroseconds * i / audio.bins.length).round());
@@ -126,26 +188,43 @@ abstract final class SongStructure {
       for (var i = 1; i < cuts.length; i++)
         ChorusRange(start: time(cuts[i - 1]), end: time(cuts[i])),
     ];
+    final pitch = audio.hasChroma ? _centerPitch(audio.chroma!) : null;
+    final movement = [
+      for (var i = 0; i < parts.length; i++)
+        pitch != null && _hasMovement(pitch, cuts[i], cuts[i + 1]),
+    ];
     final mean = audio.meanFullness;
     final strength = [for (final r in parts) audio.spectralFullness(r.start, r.end) - mean];
     final accepted = <int>{};
     for (var i = 0; i < parts.length; i++) {
       final a = parts[i];
-      if (a.length < const Duration(seconds: 7)) continue;
-      for (var j = i + 2; j < parts.length; j++) {
+      if (a.length < const Duration(seconds: 5)) continue;
+      for (var j = i + 1; j < parts.length; j++) {
         final b = parts[j];
-        if ((a.length - b.length).abs() > a.length ~/ 5) continue;
-        if (strength[i] < -.06 || strength[j] < -.06) continue;
-        final similar = audio.rangeSimilarity(a.start, a.end, b.start, b.end, samples: 8);
-        final pitch = audio.hasChroma
-            ? _pitchMatch(audio.chroma!, cuts[i], cuts[i + 1], cuts[j], cuts[j + 1])
-            : 0.0;
+        if (b.length < const Duration(seconds: 5)) continue;
+        final shorter = a.length < b.length ? a.length : b.length;
+        final difference = (a.length - b.length).abs();
+        if (difference > shorter * 0.65) continue;
         final lift = math.min(strength[i], strength[j]);
-        // Similar volume alone must not turn unrelated riffs into a refrain.
-        final strongTone = lift > .07 && similar > .72 && (!audio.hasChroma || pitch > .22);
-        final melody =
-            pitch > .55 && similar > .48 && (lift > .01 || (i > 0 && j < parts.length - 1));
-        if (strongTone || melody) {
+        if (lift < -.06) continue;
+        final similar = audio.rangeSimilarity(a.start, a.end, b.start, b.end, samples: 8);
+        if (similar < .48) continue;
+        final melody = pitch == null
+            ? 0.0
+            : _pitchMatch(pitch, cuts[i], cuts[i + 1], cuts[j], cuts[j + 1]);
+        final adjacent = j == i + 1;
+        final extended = difference > shorter ~/ 5;
+        final short = shorter < const Duration(seconds: 7);
+        final reliable =
+            movement[i] && movement[j] && melody > (short || adjacent || extended ? .74 : .55);
+        final strongTone =
+            !adjacent &&
+            !extended &&
+            lift > .07 &&
+            similar > .72 &&
+            (pitch == null || melody > .22);
+        final internal = i > 0 && j < parts.length - 1;
+        if (strongTone || (reliable && (lift > .01 || internal))) {
           accepted.addAll([i, j]);
         }
       }

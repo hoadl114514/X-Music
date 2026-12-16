@@ -8,6 +8,7 @@ class AudioEnergyProfile {
     required this.duration,
     required this.bins,
     this.chroma,
+    this.mfcc,
     List<double>? low,
     List<double>? mid,
     List<double>? high,
@@ -32,6 +33,11 @@ class AudioEnergyProfile {
 
   /// 按时间均匀切分的归一化 RMS 能量值（0..1）。
   final List<double> bins;
+
+  /// 每帧的梅尔频率倒谱系数 C1..C8，用于区分响度、音高相近的不同配器。
+  static const timbreDim = 8;
+  final List<double>? mfcc;
+  bool get hasTimbre => mfcc?.length == bins.length * timbreDim;
 
   /// 每帧连续存放十二个音级的归一化幅值，旧缓存或无音高特征时为空。
   final List<double>? chroma;
@@ -164,6 +170,7 @@ class AudioEnergyProfile {
     'd': duration.inMilliseconds,
     // 保留两位小数压缩缓存体积。
     'b': _encodeSeries(bins),
+    if (hasTimbre) 't': _encodeSeries(mfcc!),
     if (hasChroma) 'c': _encodeSeries(chroma!),
     if (hasBands) ...{
       'l': _encodeSeries(low!),
@@ -185,6 +192,7 @@ class AudioEnergyProfile {
     return AudioEnergyProfile(
       duration: Duration(milliseconds: d),
       bins: bins,
+      mfcc: _decodeSeries(json['t'], bins.length * timbreDim),
       chroma: _decodeSeries(json['c'], bins.length * 12),
       low: low,
       mid: mid,
@@ -224,6 +232,7 @@ class AudioEnergyExtractor {
       return AudioEnergyProfile(
         duration: Duration(milliseconds: math.max(1, durationMs)),
         bins: values,
+        mfcc: _parseBand(res['mfcc'], values.length * AudioEnergyProfile.timbreDim),
         chroma: _parseBand(res['chroma'], values.length * 12),
         low: _parseBand(res['low'], values.length),
         mid: _parseBand(res['mid'], values.length),

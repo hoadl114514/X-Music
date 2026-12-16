@@ -72,7 +72,7 @@ abstract final class ChorusAnalyzer {
   /// 歌词是否为 AMLL 来源且带有显式的 Chorus / Drop 等高潮段落标签。
   static bool hasExplicitChorusTags(Lyrics lyrics) =>
       lyrics.source == LyricSource.amll &&
-      lyrics.lines.any((line) => isChorusPartTag(line.songPart));
+      lyrics.lines.any((line) => line.end > line.start && isChorusPartTag(line.songPart));
 
   static List<ChorusRange> _audioSections(AudioEnergyProfile energy) {
     final structure = SongStructure.recurring(energy);

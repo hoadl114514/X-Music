@@ -257,8 +257,10 @@ class PlayerController extends ChangeNotifier {
   int _lyricsRequest = 0;
   List<ChorusRange> _chorusRanges = const [];
   AudioEnergyProfile? _audioEnergy;
+  AudioEnergyProfile? _legacyEnergy;
   int _energyRequest = 0;
   bool _energyExtracting = false;
+  bool _energyRefreshPending = false;
   List<Color>? _coverPalette;
 
   Timer? _timer;
@@ -846,7 +848,9 @@ class PlayerController extends ChangeNotifier {
       _coverPalette = null;
       _chorusRanges = const [];
       _audioEnergy = null;
+      _legacyEnergy = null;
       _energyExtracting = false;
+      _energyRefreshPending = false;
       _energyRequest++;
       if (song.coverUrl case final url?) {
         unawaited(
@@ -999,7 +1003,7 @@ class PlayerController extends ChangeNotifier {
   void _recomputeChorus() {
     _chorusRanges = ChorusAnalyzer.analyze(
       lyrics: _lyrics,
-      energy: _audioEnergy,
+      energy: _audioEnergy ?? _legacyEnergy,
       duration: _fullSongDuration,
       lyricOffset: _lyricOffset,
     );
@@ -1010,8 +1014,12 @@ class PlayerController extends ChangeNotifier {
     if (song == null ||
         !_lyricsSettled ||
         ChorusAnalyzer.hasExplicitChorusTags(_lyrics) ||
-        _audioEnergy != null ||
-        _energyExtracting) {
+        _audioEnergy != null) {
+      return;
+    }
+    if (_energyExtracting) {
+      // 文件可能恰好在 best() 查询期间完成，把这批通知合并成一次重查。
+      _energyRefreshPending = true;
       return;
     }
     unawaited(_loadAudioEnergy(song));
@@ -1025,7 +1033,7 @@ class PlayerController extends ChangeNotifier {
     }
     final request = ++_energyRequest;
     bool stale() => request != _energyRequest || current?.id != song.id;
-    final key = 'energy_v3_${song.id}';
+    final key = 'energy_v4_${song.id}';
     _energyExtracting = true;
     try {
       final cached = await data?.read(key, AudioEnergyProfile.fromJson);
@@ -1034,9 +1042,14 @@ class PlayerController extends ChangeNotifier {
         _audioEnergy = cached;
         return;
       }
-      if (extractor == null) return;
-      final local = await cache?.best(song.id);
-      if (stale() || local == null) return;
+      final local = extractor == null ? null : await cache?.best(song.id);
+      if (stale()) return;
+      if (local == null || extractor == null) {
+        // 旧版提取的音高仍可在离线且没有原文件时使用，但不冒充新版特征。
+        final previous = await data?.read('energy_v3_${song.id}', AudioEnergyProfile.fromJson);
+        if (!stale()) _legacyEnergy = previous;
+        return;
+      }
       final profile = await extractor.extract(local.file.path);
       if (stale() || profile == null) return;
       unawaited(data?.write(key, profile.toJson()));
@@ -1046,8 +1059,11 @@ class PlayerController extends ChangeNotifier {
     } finally {
       if (request == _energyRequest) _energyExtracting = false;
       if (!stale()) {
+        final retry = _energyRefreshPending;
+        _energyRefreshPending = false;
         _recomputeChorus();
         notifyListeners();
+        if (retry && !stale()) _onAudioCacheChanged();
       }
     }
   }
@@ -1280,6 +1296,8 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _energyRequest++;
+    _lyricsRequest++;
     cache?.removeListener(_onAudioCacheChanged);
     _stopTicker();
     _ticks.dispose();

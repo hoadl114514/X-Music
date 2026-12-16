@@ -98,6 +98,7 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
             val rawHigh = DoubleArray(bins)
             var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
             var pitch = PitchProfile(format.getInteger(MediaFormat.KEY_SAMPLE_RATE))
+            val mfcc = DoubleArray(MelCepstrum.DIM * bins)
             val chroma = DoubleArray(12 * bins)
             var nonZero = 0
 
@@ -170,6 +171,7 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
                     }
                 }
 
+                pitch.timbre().copyInto(mfcc, b * MelCepstrum.DIM)
                 pitch.finish().copyInto(chroma, b * 12)
                 if (acc.samples > 0) {
                     val rms = sqrt(acc.sumSq / acc.samples)
@@ -187,6 +189,7 @@ class AudioEnergyChannel(messenger: BinaryMessenger) {
             val payload = mutableMapOf<String, Any>(
                 "durationMs" to (durationUs / 1000L),
                 "bins" to normalizedRms,
+                "mfcc" to mfcc,
             )
             if (chroma.any { it > 0.0 }) payload["chroma"] = chroma
             smoothAndNormalize(rawLow)?.let { payload["low"] = it }

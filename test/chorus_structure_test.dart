@@ -75,4 +75,70 @@ void main() {
     expect(SongStructure.boundaries(ramp), [0, 40, 80, 120]);
     expect(ChorusAnalyzer.analyze(lyrics: Lyrics.empty, energy: ramp), [section(20, 40)]);
   });
+
+  for (final (length, second, key) in [(12, 12, 0), (40, 56, 0), (40, 40, 2)]) {
+    test('重复乐句：首段 $length 帧，尾段 $second 帧，升 $key 个半音', () {
+      final chroma = List<double>.filled(240 * 12, 0);
+      for (var i = 0; i < 240; i++) {
+        final inside = i >= 40 && i < 40 + length || i >= 160 && i < 160 + second;
+        final k = inside ? 2 + i % 4 + (i >= 160 ? key : 0) : 0;
+        chroma[12 * i + k] = 1;
+      }
+      final profile = AudioEnergyProfile(
+        duration: sec(120),
+        bins: List.filled(240, .5),
+        chroma: chroma,
+      );
+      expect(ChorusAnalyzer.analyze(lyrics: Lyrics.empty, energy: profile), [
+        section(20, 20 + length ~/ 2),
+        section(80, 80 + second ~/ 2),
+      ]);
+    });
+  }
+
+  test('MFCC 区分响度相同的配器，特征可往返缓存', () {
+    final profile = AudioEnergyProfile(
+      duration: sec(120),
+      bins: List.filled(240, .5),
+      mfcc: List.generate(240 * 8, (i) => refrain(i ~/ 8) ? 0.75 : 0.25),
+    );
+    final restored = AudioEnergyProfile.fromJson(profile.toJson())!;
+    expect(restored.hasTimbre, isTrue);
+    expect(SongStructure.boundaries(restored), [0, 40, 80, 160, 200, 240]);
+  });
+
+  test('相同的持续单音没有旋律变化，不凭它标注副歌', () {
+    final chroma = List<double>.filled(240 * 12, 0);
+    for (var i = 0; i < 240; i++) {
+      chroma[12 * i + (refrain(i) ? 3 : 0)] = 1;
+    }
+    final profile = AudioEnergyProfile(
+      duration: sec(120),
+      bins: List.filled(240, .5),
+      chroma: chroma,
+    );
+    expect(ChorusAnalyzer.analyze(lyrics: Lyrics.empty, energy: profile), isEmpty);
+  });
+
+  test('旋律中间多唱两拍，随后回到原速度', () {
+    final chroma = List<double>.filled(240 * 12, 0);
+    for (var i = 0; i < 240; i++) {
+      var note = 0;
+      if (refrain(i)) {
+        final t = i >= 160 ? i - 160 : i - 40;
+        final phase = i >= 160 && t >= 9 && t < 33 ? t - 2 : t;
+        note = 2 + phase % 7;
+      }
+      chroma[12 * i + note] = 1;
+    }
+    final profile = AudioEnergyProfile(
+      duration: sec(120),
+      bins: List.filled(240, .5),
+      chroma: chroma,
+    );
+    expect(ChorusAnalyzer.analyze(lyrics: Lyrics.empty, energy: profile), [
+      section(20, 40),
+      section(80, 100),
+    ]);
+  });
 }
