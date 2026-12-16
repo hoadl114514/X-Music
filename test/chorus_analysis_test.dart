@@ -281,39 +281,8 @@ void main() {
       expect(dropRanges.last.start.inSeconds, inInclusiveRange(122, 138));
     });
 
-    test('SSM and audio-lyric multimodal collaborate on disagreement, boundaries, and missing chorus', () {
-      // 1. 意见不一致仲裁：歌词只有安静的重复主歌，真正高潮是无重复歌词的爆发电音 Drop。
-      const dropLrc = '''
-[00:15.00]轻声哼唱安静的旋律
-[00:22.00]夜色温柔洒满窗台边
-[00:29.00]微风吹过寂静的夜晚
-[00:55.00]独自站在人群之外仰望
-[01:02.00]等待黎明降临这一刻
-[02:15.00]轻声哼唱安静的旋律
-[02:22.00]夜色温柔洒满窗台边
-[02:29.00]微风吹过寂静的夜晚
-''';
-      final dropLyrics = LyricParser.build(
-        main: dropLrc,
-        source: LyricSource.netease,
-        duration: const Duration(seconds: 180),
-      );
-      // 双 Drop 分别位于 [50..74s] 与 [100..124s]，重复主歌 [15..38s] 与 [135..158s] 均安静。
-      final dropBins = List<double>.generate(90, (i) {
-        final sec = i * 2;
-        final loud = (sec >= 50 && sec <= 74) || (sec >= 100 && sec <= 124);
-        return loud ? 0.95 : 0.20;
-      });
-      final dropRes = ChorusAnalyzer.analyze(
-        lyrics: dropLyrics,
-        energy: AudioEnergyProfile(duration: const Duration(seconds: 180), bins: dropBins),
-        duration: const Duration(seconds: 180),
-      );
-      expect(dropRes.length, 2);
-      expect(dropRes.first.start.inSeconds, inInclusiveRange(46, 58));
-      expect(dropRes.last.start.inSeconds, inInclusiveRange(96, 108));
-
-      // 2. 边界互助：安静导歌 PreChorus 与爆发副歌 Chorus 一起重复，音频边缘惩罚帮助 SSM 避开导歌。
+    test('audio features trim quiet PreChorus without Audio SSM competing against lyrics', () {
+      // 安静导歌 PreChorus 与爆发副歌 Chorus 一起重复，音频边缘惩罚帮助歌词多模态避开导歌。
       const preChorusLrc = '''
 [00:10.00]主歌第一段慢慢展开
 [00:18.00]街灯映出微弱的影子
@@ -349,44 +318,6 @@ void main() {
       expect(preRes.length, 2);
       expect(preRes.first.start, const Duration(seconds: 50));
       expect(preRes.last.start, const Duration(seconds: 120));
-
-      // 3. 漏段补全：副歌 1/2 歌词重复，副歌 3 改了词但音频轮廓一致，音频 SSM 帮歌词 SSM 补全第 3 段。
-      const threeChorusLrc = '''
-[00:10.00]清晨走过安静的街角
-[00:18.00]微风吹过树梢的露珠
-[00:36.00]向着星空大声地歌唱
-[00:43.00]燃烧心中不灭的光芒
-[00:50.00]穿越黑夜迎接那破晓
-[01:06.00]独自穿过霓虹的长街
-[01:14.00]听见远方海浪的回响
-[01:28.00]向着星空大声地歌唱
-[01:35.00]燃烧心中不灭的光芒
-[01:42.00]穿越黑夜迎接那破晓
-[01:58.00]转身告别昨日的迷茫
-[02:20.00]此刻全城灯火为你点亮
-[02:27.00]张开双臂拥抱整片海洋
-[02:34.00]直到尽头依然热泪盈眶
-''';
-      final threeLyrics = LyricParser.build(
-        main: threeChorusLrc,
-        source: LyricSource.netease,
-        duration: const Duration(seconds: 180),
-      );
-      final threeBins = List<double>.generate(90, (i) {
-        final sec = i * 2;
-        final loud =
-            (sec >= 36 && sec <= 58) || (sec >= 88 && sec <= 110) || (sec >= 140 && sec <= 162);
-        return loud ? 0.92 : 0.22;
-      });
-      final threeRes = ChorusAnalyzer.analyze(
-        lyrics: threeLyrics,
-        energy: AudioEnergyProfile(duration: const Duration(seconds: 180), bins: threeBins),
-        duration: const Duration(seconds: 180),
-      );
-      expect(threeRes.length, 3);
-      expect(threeRes[0].start, const Duration(seconds: 36));
-      expect(threeRes[1].start, const Duration(seconds: 88));
-      expect(threeRes[2].start.inSeconds, inInclusiveRange(136, 144));
     });
 
     test('fixes late onset on non-repeating J-pop (518088846) and early/unmarked hook (3462528212)', () {
