@@ -88,9 +88,26 @@ abstract final class ChorusAnalyzer {
     final structure = SongStructure.recurring(energy);
     final peaks = _energyPeaks(energy, sections);
     if (structure.isEmpty) {
-      // 多个响度峰值的旋律互不匹配时，不把每个响段都当作副歌。
-      if (energy.hasChroma && peaks.length > 1) return const [];
-      return peaks;
+      if (!energy.hasChroma || peaks.length < 2) return peaks;
+      // 结构切点可能截断乐句。按能量边界重新配对，只有可比较的旋律才有否决权。
+      final melody = MelodyMatcher(energy);
+      final matched = <ChorusRange>{};
+      for (var i = 0; i < peaks.length; i++) {
+        final a = peaks[i];
+        for (final b in peaks.skip(i + 1)) {
+          if ((a.length - b.length).abs() > (a.length < b.length ? a.length : b.length) ~/ 3 ||
+              energy.rangeSimilarity(a.start, a.end, b.start, b.end, samples: 8) < .76) {
+            continue;
+          }
+          final pitch = melody.compare(a, b);
+          if (pitch == null
+              ? energy.onsetLift(a.start, a.end) >= .12 && energy.onsetLift(b.start, b.end) >= .12
+              : pitch > .22) {
+            matched.addAll([a, b]);
+          }
+        }
+      }
+      return matched.toList();
     }
     return [
       ...structure,

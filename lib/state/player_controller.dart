@@ -260,6 +260,7 @@ class PlayerController extends ChangeNotifier {
   AudioEnergyProfile? _legacyEnergy;
   int _energyRequest = 0;
   bool _energyExtracting = false;
+  bool _energyFailed = false;
   bool _energyRefreshPending = false;
   List<Color>? _coverPalette;
 
@@ -426,6 +427,25 @@ class PlayerController extends ChangeNotifier {
 
   Lyrics get lyrics => _lyrics;
   bool get lyricsLoading => _lyricsLoading;
+
+  String? get chorusStatus {
+    if (current == null) return null;
+    if (_chorusRanges.isNotEmpty) {
+      if (_trial != null && chorusTrackSegments.isEmpty) return '高潮在试听范围外';
+      return '已标记 ${_chorusRanges.length} 段高潮';
+    }
+    if (!_lyricsSettled) return '正在读取歌词';
+    if (_energyExtracting) return '正在分析音频';
+    if (_audioEnergy != null ||
+        _legacyEnergy != null ||
+        ChorusAnalyzer.hasExplicitChorusTags(_lyrics)) {
+      return '未识别到可靠的高潮段落';
+    }
+    if (_energyFailed) return '音频特征提取失败';
+    if (_trial != null) return '试听片段无法分析整首歌曲';
+    if (_settings.audioCacheLimit <= 0) return '听歌缓存已关闭，无法分析在线音频';
+    return '等待整首音频缓存完成';
+  }
 
   /// 当前歌曲分析出的高潮 / 副歌时间段（整首歌时间轴）。
   List<ChorusRange> get chorusRanges => _chorusRanges;
@@ -851,6 +871,7 @@ class PlayerController extends ChangeNotifier {
       _legacyEnergy = null;
       _energyExtracting = false;
       _energyRefreshPending = false;
+      _energyFailed = false;
       _energyRequest++;
       if (song.coverUrl case final url?) {
         unawaited(
@@ -1042,20 +1063,31 @@ class PlayerController extends ChangeNotifier {
         _audioEnergy = cached;
         return;
       }
-      final local = extractor == null ? null : await cache?.best(song.id);
+      // 升级期间先使用已有特征，重新解码失败也能继续显示。
+      final previous =
+          _legacyEnergy ?? await data?.read('energy_v3_${song.id}', AudioEnergyProfile.fromJson);
       if (stale()) return;
-      if (local == null || extractor == null) {
-        // 旧版提取的音高仍可在离线且没有原文件时使用，但不冒充新版特征。
-        final previous = await data?.read('energy_v3_${song.id}', AudioEnergyProfile.fromJson);
-        if (!stale()) _legacyEnergy = previous;
+      if (previous != null && _legacyEnergy == null) {
+        _legacyEnergy = previous;
+        _recomputeChorus();
+        notifyListeners();
+        if (stale()) return;
+      }
+      final local = extractor == null ? null : await cache?.best(song.id);
+      if (stale() || local == null || extractor == null) return;
+      notifyListeners();
+      if (stale()) return;
+      final profile = await extractor.extract(local.file.path);
+      if (stale()) return;
+      if (profile == null || !profile.isValid) {
+        _energyFailed = true;
         return;
       }
-      final profile = await extractor.extract(local.file.path);
-      if (stale() || profile == null) return;
+      _energyFailed = false;
       unawaited(data?.write(key, profile.toJson()));
       _audioEnergy = profile;
     } catch (_) {
-      // 无可用音频时不猜测高潮。
+      if (!stale()) _energyFailed = true;
     } finally {
       if (request == _energyRequest) _energyExtracting = false;
       if (!stale()) {

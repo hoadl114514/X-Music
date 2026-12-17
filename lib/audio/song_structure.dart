@@ -148,15 +148,23 @@ abstract final class SongStructure {
   // A held note shared by two quiet sections is not a recurring melody.
   static bool _hasMovement(List<double> pitch, int start, int end) {
     var changes = 0;
-    for (var i = start + 1; i < end; i++) {
+    var voiced = 0;
+    var previousVoiced = false;
+    for (var i = start; i < end; i++) {
+      // Centering maps unusable frames to zero. Gaps are not note changes.
+      final valid = pitch.skip(i * 12).take(12).any((x) => x != 0);
+      if (valid) voiced++;
+      final adjacent = valid && previousVoiced;
+      previousVoiced = valid;
+      if (!adjacent || changes >= 2) continue;
       var distance = 0.0;
       for (var k = 0; k < 12; k++) {
         final diff = pitch[i * 12 + k] - pitch[(i - 1) * 12 + k];
         distance += diff * diff;
       }
-      if (distance > .22 && ++changes >= 2) return true;
+      if (distance > .22) changes++;
     }
-    return false;
+    return changes >= 2 && voiced * 2 >= end - start;
   }
 
   /// Compare both the time-scaled phrases and their common opening/ending.

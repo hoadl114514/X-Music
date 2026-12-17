@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:netease_client/audio/audio_cache.dart';
 import 'package:netease_client/audio/audio_energy.dart';
 import 'package:netease_client/data/models.dart';
+import 'package:netease_client/data/track_cache.dart';
 import 'package:netease_client/state/player_controller.dart';
 
 import 'support/fakes.dart';
@@ -29,10 +30,12 @@ class _Cache extends AudioCache {
 }
 
 class _Extractor extends AudioEnergyExtractor {
+  bool fail = false;
   final calls = <String>[];
   @override
   Future<AudioEnergyProfile?> extract(String filePath, {int? bins}) async {
     calls.add(filePath);
+    if (fail) return null;
     // Flat RMS means these ranges can only come from the structural analysis.
     final pitch = List<double>.filled(240 * 12, 0);
     for (var i = 0; i < 240; i++) {
@@ -74,6 +77,7 @@ void main() {
       backend: backend,
       settings: await testSettings(),
       cache: cache,
+      data: DataCache(),
       energy: extractor,
     );
   });
@@ -118,6 +122,54 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     checkAudio();
   });
+  test('重新提取失败时仍显示旧缓存的进度条标记', () async {
+    final profile = await _Extractor().extract('1.mp3');
+    await player.data!.write('energy_v3_1', profile!.toJson());
+    extractor.fail = true;
+    await play(Lyrics.empty);
+    checkAudio();
+    expect(player.chorusTrackSegments, hasLength(2));
+    expect(player.chorusStatus, '已标记 2 段高潮');
+  });
+
+  test('无缓存特征且解码失败时显示具体状态', () async {
+    extractor.fail = true;
+    await play(Lyrics.empty);
+    expect(player.chorusStatus, '音频特征提取失败');
+  });
+
+  test('首次在线播放从等待缓存到完整文件落盘后自动刷新标记', () async {
+    final dir = await Directory.systemTemp.createTemp('chorus_cache');
+    addTearDown(() => dir.delete(recursive: true));
+    final disk = AudioCache(directory: Future.value(dir), limit: () => 1024);
+    addTearDown(disk.dispose);
+    final engine = FakeEngine();
+    final p = PlayerController(
+      engine: engine,
+      backend: backend,
+      settings: await testSettings(),
+      cache: disk,
+      energy: extractor,
+    );
+    addTearDown(p.dispose);
+    await p.playQueue([song('1', seconds: 120)]);
+    await p.pause();
+    final slot = engine.cacheSlots.single!;
+    slot.started(3);
+    final part = await slot.partFile(3).writeAsBytes([1, 2, 3]);
+    await Future<void>.delayed(Duration.zero);
+    expect(p.chorusStatus, '等待整首音频缓存完成');
+    expect(extractor.calls, isEmpty);
+    final visible = Completer<void>();
+    p.addListener(() {
+      if (p.chorusTrackSegments.isNotEmpty && !visible.isCompleted) visible.complete();
+    });
+    await slot.completed(part, 3);
+    await visible.future.timeout(const Duration(seconds: 3));
+    expect(p.chorusTrackSegments, hasLength(2));
+    expect(extractor.calls, [slot.file.path]);
+  });
+
   test('查询缓存时才写满文件也会触发一次分析', () async {
     cache.pending = Completer<CachedAudio?>();
     await play(Lyrics.empty);

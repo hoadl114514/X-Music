@@ -44,6 +44,17 @@ void main() {
     ]);
   });
 
+  test('音高帧缺失时保留两段有明显起落的重复强段', () {
+    final e = tonal(loud: true);
+    for (var i = 0; i < 240; i++) {
+      if (refrain(i) && i % 5 != 0) e.chroma!.fillRange(12 * i, 12 * (i + 1), 0);
+    }
+    expect(ChorusAnalyzer.analyze(lyrics: Lyrics.empty, energy: e), [
+      section(20, 40),
+      section(80, 100),
+    ]);
+  });
+
   test('两个响度相同但旋律不同的段落不能仅凭音量判为重复副歌', () {
     final e = tonal(different: true, loud: true);
     expect(ChorusAnalyzer.analyze(lyrics: Lyrics.empty, energy: e), isEmpty);

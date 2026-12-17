@@ -366,7 +366,15 @@ class ThemeSettingsPage extends StatelessWidget {
             SwitchListTile(
               secondary: const AppIcon(Icons.graphic_eq_rounded),
               title: const Text('高潮段落显示'),
-              subtitle: const Text('优先使用 AMLL 标注，其次结合音频和歌词判断，证据不足时仅分析音频'),
+              subtitle: ListenableBuilder(
+                listenable: AppScope.of(context).player,
+                builder: (context, _) {
+                  final status = settings.showChorusHighlight ? AppScope.of(context).player.chorusStatus : null;
+                  return Text(status == null
+                    ? '优先使用 AMLL 标注，其次结合音频和歌词判断，证据不足时仅分析音频'
+                    : '当前歌曲 · $status');
+                },
+              ),
               value: settings.showChorusHighlight,
               onChanged: (v) => settings.showChorusHighlight = v,
             ),
