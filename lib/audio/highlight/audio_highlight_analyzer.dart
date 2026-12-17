@@ -31,8 +31,15 @@ class AudioFeatureTrack {
 abstract class AudioFeatureBackend {
   bool get isSupported;
 
-  /// 解码本地完整音频文件并提取紧凑特征数组。失败、不支持或被取消时返回 null。
-  Future<AudioFeatureTrack?> extract(String filePath, {required int taskId});
+  /// 解码本地音频文件（完整文件或 `.part` 前 [maxBytes] 字节）并提取紧凑特征数组。
+  /// 解码期间可通过 [onProgress] 多次回报增量特征，便于每定位到一处高潮即刻显示。
+  /// 失败、不支持或被取消时返回 null。
+  Future<AudioFeatureTrack?> extract(
+    String filePath, {
+    required int taskId,
+    int? maxBytes,
+    void Function(AudioFeatureTrack partial)? onProgress,
+  });
 
   /// 取消正在进行的原生提取任务。
   Future<void> cancel(int taskId);
@@ -46,7 +53,12 @@ class NoopAudioFeatureBackend implements AudioFeatureBackend {
   bool get isSupported => false;
 
   @override
-  Future<AudioFeatureTrack?> extract(String filePath, {required int taskId}) async => null;
+  Future<AudioFeatureTrack?> extract(
+    String filePath, {
+    required int taskId,
+    int? maxBytes,
+    void Function(AudioFeatureTrack partial)? onProgress,
+  }) async => null;
 
   @override
   Future<void> cancel(int taskId) async {}
@@ -57,44 +69,62 @@ class PlatformAudioFeatureBackend implements AudioFeatureBackend {
   const PlatformAudioFeatureBackend();
 
   static const _channel = MethodChannel('netease_client/audio_highlight');
+  static final _progressListeners = <int, void Function(AudioFeatureTrack)>{};
+  static bool _handlerInstalled = false;
+
+  static void _ensureHandler() {
+    if (_handlerInstalled) return;
+    _handlerInstalled = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method != 'onProgress') return;
+      final args = call.arguments;
+      if (args is! Map) return;
+      final taskId = (args['taskId'] as num?)?.toInt();
+      if (taskId == null) return;
+      final listener = _progressListeners[taskId];
+      if (listener == null) return;
+      final track = _parseTrack(args.cast<String, Object?>());
+      if (track != null) listener(track);
+    });
+  }
 
   @override
   bool get isSupported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   @override
-  Future<AudioFeatureTrack?> extract(String filePath, {required int taskId}) async {
+  Future<AudioFeatureTrack?> extract(
+    String filePath, {
+    required int taskId,
+    int? maxBytes,
+    void Function(AudioFeatureTrack partial)? onProgress,
+  }) async {
     if (!isSupported) return null;
+    if (onProgress != null) {
+      _ensureHandler();
+      _progressListeners[taskId] = onProgress;
+    }
     try {
       final res = await _channel.invokeMapMethod<String, Object?>('extractFeatures', {
         'path': filePath,
         'taskId': taskId,
+        if (maxBytes != null && maxBytes > 0) 'maxBytes': maxBytes,
       });
       if (res == null) return null;
-      final frameMs = (res['frameDurationMs'] as num?)?.toInt() ?? 250;
-      final decodedMs = (res['decodedDurationMs'] as num?)?.toInt() ?? 0;
-      final rms = _toFloat32(res['rms']);
-      final flux = _toFloat32(res['flux']);
-      final bass = _toFloat32(res['bass']);
-      if (frameMs <= 0 || rms == null || flux == null || bass == null) return null;
-      if (rms.isEmpty || flux.isEmpty || bass.isEmpty) return null;
-      return AudioFeatureTrack(
-        frameDurationMs: frameMs,
-        decodedDurationMs: decodedMs,
-        rms: rms,
-        flux: flux,
-        bass: bass,
-      );
+      return _parseTrack(res);
     } on MissingPluginException {
       return null;
     } on PlatformException {
       return null;
     } catch (_) {
       return null;
+    } finally {
+      _progressListeners.remove(taskId);
     }
   }
 
   @override
   Future<void> cancel(int taskId) async {
+    _progressListeners.remove(taskId);
     if (!isSupported) return;
     try {
       await _channel.invokeMethod<void>('cancel', {'taskId': taskId});
@@ -103,6 +133,23 @@ class PlatformAudioFeatureBackend implements AudioFeatureBackend {
     } on PlatformException {
       // 忽略取消错误。
     } catch (_) {}
+  }
+
+  static AudioFeatureTrack? _parseTrack(Map<String, Object?> res) {
+    final frameMs = (res['frameDurationMs'] as num?)?.toInt() ?? 250;
+    final decodedMs = (res['decodedDurationMs'] as num?)?.toInt() ?? 0;
+    final rms = _toFloat32(res['rms']);
+    final flux = _toFloat32(res['flux']);
+    final bass = _toFloat32(res['bass']);
+    if (frameMs <= 0 || rms == null || flux == null || bass == null) return null;
+    if (rms.isEmpty || flux.isEmpty || bass.isEmpty) return null;
+    return AudioFeatureTrack(
+      frameDurationMs: frameMs,
+      decodedDurationMs: decodedMs,
+      rms: rms,
+      flux: flux,
+      bass: bass,
+    );
   }
 
   static Float32List? _toFloat32(Object? raw) {
@@ -145,15 +192,23 @@ abstract final class AudioHighlightAnalyzer {
   static const int minPeakSpacingMs = 20000;
 
   /// 根据音频特征序列和可选的歌词证据计算高潮候选区间。
+  ///
+  /// [provisional] 为 true 时表示仅解码了前段音频（增量检测阶段），
+  /// 此时至少需要约 24 秒已解码特征，并提高显著度门槛避免前奏误报。
   static List<HighlightSegment> scoreFeatures(
     AudioFeatureTrack track, {
     List<HighlightSegment> lyricCandidates = const [],
     List<LyricLine> lyricLines = const [],
     Duration? songDuration,
+    bool provisional = false,
   }) {
     final n = track.frameCount;
     final frameMs = track.frameDurationMs;
     if (n < 8 || frameMs <= 0) {
+      return _preserveExplicitTags(lyricCandidates);
+    }
+    final decodedMs = track.decodedDurationMs > 0 ? track.decodedDurationMs : n * frameMs;
+    if (provisional && decodedMs < 24000) {
       return _preserveExplicitTags(lyricCandidates);
     }
 
@@ -228,11 +283,10 @@ abstract final class AudioHighlightAnalyzer {
           wLyric * lyricTrack[i];
     }
 
-    // 7. 滑动窗口平均评分（窗口 15–30 秒，短歌自适应）。
-    final totalMs = track.decodedDurationMs > 0 ? track.decodedDurationMs : n * frameMs;
+    // 7. 滑动窗口平均评分（窗口 15–30 秒，短歌或增量前缀自适应）。
     final effectiveTotalMs = songDuration != null && songDuration > Duration.zero
-        ? min(totalMs, songDuration.inMilliseconds)
-        : totalMs;
+        ? min(decodedMs, songDuration.inMilliseconds)
+        : decodedMs;
     final targetWindowMs = effectiveTotalMs < 40000
         ? max(6000, (effectiveTotalMs * 0.35).round())
         : defaultWindowMs.clamp(minWindowMs, maxWindowMs);
@@ -257,14 +311,16 @@ abstract final class AudioHighlightAnalyzer {
     final selected = <HighlightSegment>[];
     final selectedStarts = <int>[];
 
-    // 至少要有一定显著度（不能是全曲平均线以下的平庸段）。
+    // 至少要有一定显著度（增量阶段提高门槛，避免前奏误判闪现）。
     final meanScore = prefix[n] / n;
-    final minThreshold = max(0.32, meanScore + 0.05);
+    final minThreshold = provisional ? max(0.38, meanScore + 0.08) : max(0.32, meanScore + 0.05);
+    final floorScore = provisional ? 0.36 : 0.28;
 
     for (final w in windows) {
       if (selected.length >= 3) break;
       if (w.score < minThreshold && selected.isNotEmpty) break;
-      if (w.score < 0.28) break;
+      if (w.score < floorScore) break;
+      if (provisional && w.score < minThreshold) break;
       final tooClose = selectedStarts.any((s) => (s - w.startIdx).abs() < minSpacingFrames);
       if (tooClose) continue;
 

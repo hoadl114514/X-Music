@@ -200,7 +200,11 @@ class _Upstream {
 /// 往半截文件末尾追加数据，写满整首后交给 [CacheSlot.completed]。
 class _Writer {
   _Writer(this.slot, this.file, this.total, this.length)
-    : _sink = file.openWrite(mode: FileMode.append);
+    : _sink = file.openWrite(mode: FileMode.append),
+      _lastCheckpoint = length;
+
+  /// 每新增约 512 KiB 触发一次低频异步 flush 检查点，供高潮分析增量读取。
+  static const int _checkpointBytes = 512 * 1024;
 
   final CacheSlot slot;
   final File file;
@@ -208,6 +212,8 @@ class _Writer {
   int length;
   final IOSink _sink;
   Future<void>? _stopped;
+  Future<void>? _flushing;
+  int _lastCheckpoint;
 
   void add(List<int> data) {
     if (_stopped != null) return;
@@ -219,11 +225,36 @@ class _Writer {
     _sink.add(data);
     length += data.length;
     slot.grew(total, length);
-    if (length == total) unawaited(stop());
+    if (length == total) {
+      unawaited(stop());
+    } else if (_flushing == null && length - _lastCheckpoint >= _checkpointBytes) {
+      final snap = length;
+      _flushing = _flushCheckpoint(snap);
+    }
+  }
+
+  Future<void> _flushCheckpoint(int snapLength) async {
+    try {
+      await _sink.flush();
+      if (_stopped == null) {
+        _lastCheckpoint = snapLength;
+        slot.progressed(file, total, snapLength);
+      }
+    } catch (_) {
+      // 检查点 flush 失败不影响播放与继续下载。
+    } finally {
+      _flushing = null;
+    }
   }
 
   /// 停止写入并落盘；写满了就转正。可以重复调用。
   Future<void> stop() => _stopped ??= () async {
+    final pendingFlush = _flushing;
+    if (pendingFlush != null) {
+      try {
+        await pendingFlush;
+      } catch (_) {}
+    }
     var flushed = false;
     try {
       await _sink.flush();

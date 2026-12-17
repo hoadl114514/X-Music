@@ -14,6 +14,8 @@ import 'lyric_highlight_analyzer.dart';
 /// 高潮分析协调服务：
 /// - 第一阶段：纯 Dart 歌词检测（优先 TTML Chorus 标签，其次原文重复段落）。
 /// - 第二阶段：基于本地完整缓存文件（命中或转正事件）的离线音频特征分析与融合。
+/// - 实时增量：解码过程中每定位到一处高潮段即刻以 `provisional` 发布；流式缓存的 `.part`
+///   文件在每次 flush 检查点也会尝试增量分析（不支持的容器静默等待完整文件）。
 /// - 并发音频任务上限为 1，切歌 / 切音质 / 清缓存 / dispose 时自动取消过期任务。
 /// - 任何异常均静默降级，绝不阻塞播放或触发播放器报错。
 class HighlightService extends ChangeNotifier {
@@ -24,12 +26,17 @@ class HighlightService extends ChangeNotifier {
   }) : _cache = data == null ? null : HighlightCache(data),
        _audioBackend = audioBackend ?? const NoopAudioFeatureBackend() {
     _cacheSub = audioCache?.completed.listen(_onCacheCompleted);
+    _progressSub = audioCache?.progress.listen(_onCacheProgress);
   }
+
+  /// `.part` 增量触发的最小新增可读字节间隔（768 KiB），避免过于频繁重复解码。
+  static const int _minPartStepBytes = 768 * 1024;
 
   final HighlightCache? _cache;
   final AudioFeatureBackend _audioBackend;
 
   StreamSubscription<AudioCacheCompletedEvent>? _cacheSub;
+  StreamSubscription<AudioCacheProgressEvent>? _progressSub;
 
   HighlightResult _current = HighlightResult.empty('');
   String? _songId;
@@ -42,7 +49,12 @@ class HighlightService extends ChangeNotifier {
   bool _lyricDone = false;
   AudioFeatureTrack? _audioTrack;
   List<HighlightSegment> _audioSegments = const [];
+  bool _audioProvisional = false;
   bool _audioDone = false;
+
+  /// 当前歌曲 `.part` 增量分析状态。
+  int _lastPartAnalyzedBytes = 0;
+  bool _partDecodeUnsupported = false;
 
   int _audioTaskSeq = 0;
   int? _activeAudioTaskId;
@@ -67,7 +79,10 @@ class HighlightService extends ChangeNotifier {
     _lyricDone = false;
     _audioTrack = null;
     _audioSegments = const [];
+    _audioProvisional = false;
     _audioDone = false;
+    _lastPartAnalyzedBytes = 0;
+    _partDecodeUnsupported = false;
     _publish(HighlightResult.empty(songId, status: HighlightStatus.idle, songDuration: duration));
   }
 
@@ -87,7 +102,10 @@ class HighlightService extends ChangeNotifier {
     if (duration != null && duration > Duration.zero) _songDuration = duration;
     _audioTrack = null;
     _audioSegments = const [];
+    _audioProvisional = false;
     _audioDone = false;
+    _lastPartAnalyzedBytes = 0;
+    _partDecodeUnsupported = false;
     _rebuildAndPublish();
   }
 
@@ -153,7 +171,7 @@ class HighlightService extends ChangeNotifier {
     }
   }
 
-  /// 提交本地完整缓存音频文件进行分析（不额外下载，并发上限为 1）。
+  /// 提交本地完整缓存音频文件进行分析（不额外下载，并发上限为 1，解码中增量实时显示）。
   Future<void> submitAudioFile({
     required String songId,
     required int generation,
@@ -184,6 +202,7 @@ class HighlightService extends ChangeNotifier {
       if (_isStale(songId, generation)) return;
       if (cached != null) {
         _audioSegments = cached.segments;
+        _audioProvisional = false;
         _audioDone = true;
         _rebuildAndPublish();
         return;
@@ -194,17 +213,23 @@ class HighlightService extends ChangeNotifier {
       final taskId = ++_audioTaskSeq;
       _activeAudioTaskId = taskId;
 
-      final track = await _audioBackend.extract(file.path, taskId: taskId);
+      final track = await _audioBackend.extract(
+        file.path,
+        taskId: taskId,
+        onProgress: (partial) => _onAudioProgress(songId, generation, taskId, partial),
+      );
       if (_activeAudioTaskId == taskId) _activeAudioTaskId = null;
       if (_isStale(songId, generation)) return;
 
       if (track == null) {
+        _audioProvisional = false;
         _audioDone = true;
         _rebuildAndPublish();
         return;
       }
 
       _audioTrack = track;
+      _audioProvisional = false;
       final pureAudioSegments = AudioHighlightAnalyzer.scoreFeatures(
         track,
         songDuration: _songDuration,
@@ -226,9 +251,74 @@ class HighlightService extends ChangeNotifier {
     } catch (_) {
       // 音频分析失败静默降级，退回歌词候选。
       if (_isStale(songId, generation)) return;
+      _audioProvisional = false;
       _audioDone = true;
       _rebuildAndPublish();
     }
+  }
+
+  /// 对正在下载的 `.part` 已 flush 前缀执行增量分析（不写入缓存，失败静默等待完整文件）。
+  Future<void> submitPartialAudioFile({
+    required String songId,
+    required int generation,
+    required File file,
+    required int readableBytes,
+    AudioQuality? quality,
+    Duration? songDuration,
+  }) async {
+    if (_isStale(songId, generation) || _audioDone || _partDecodeUnsupported) return;
+    if (!_audioBackend.isSupported || readableBytes <= 0) return;
+    // 已有分析任务在跑时跳过当前检查点，避免打断正在进行的解码。
+    if (_activeAudioTaskId != null) return;
+    if (_lastPartAnalyzedBytes > 0 && readableBytes - _lastPartAnalyzedBytes < _minPartStepBytes) {
+      return;
+    }
+    if (songDuration != null && songDuration > Duration.zero) _songDuration = songDuration;
+
+    try {
+      if (!await file.exists()) return;
+      final actualLen = await file.length();
+      final safeBytes = readableBytes < actualLen ? readableBytes : actualLen;
+      if (safeBytes <= 0 || _isStale(songId, generation) || _audioDone) return;
+
+      final taskId = ++_audioTaskSeq;
+      _activeAudioTaskId = taskId;
+      _lastPartAnalyzedBytes = safeBytes;
+
+      final track = await _audioBackend.extract(
+        file.path,
+        taskId: taskId,
+        maxBytes: safeBytes,
+        onProgress: (partial) => _onAudioProgress(songId, generation, taskId, partial),
+      );
+      if (_activeAudioTaskId == taskId) _activeAudioTaskId = null;
+      if (_isStale(songId, generation) || _audioDone) return;
+
+      if (track == null) {
+        // 容器格式不支持增量读取（例如 moov 在末尾的 M4A），静默等待完整文件。
+        _partDecodeUnsupported = true;
+        return;
+      }
+
+      _audioTrack = track;
+      _audioProvisional = true;
+      _rebuildAndPublish();
+    } catch (_) {
+      _partDecodeUnsupported = true;
+    }
+  }
+
+  void _onAudioProgress(
+    String songId,
+    int generation,
+    int taskId,
+    AudioFeatureTrack partial,
+  ) {
+    if (_isStale(songId, generation) || _activeAudioTaskId != taskId) return;
+    if (_audioTrack != null && partial.frameCount <= _audioTrack!.frameCount) return;
+    _audioTrack = partial;
+    _audioProvisional = true;
+    _rebuildAndPublish();
   }
 
   void _onCacheCompleted(AudioCacheCompletedEvent event) {
@@ -238,6 +328,20 @@ class HighlightService extends ChangeNotifier {
         songId: event.songId,
         generation: _generation,
         file: event.file,
+        quality: event.quality,
+        songDuration: _songDuration,
+      ),
+    );
+  }
+
+  void _onCacheProgress(AudioCacheProgressEvent event) {
+    if (_disposed || _songId != event.songId || _audioDone || _partDecodeUnsupported) return;
+    unawaited(
+      submitPartialAudioFile(
+        songId: event.songId,
+        generation: _generation,
+        file: event.file,
+        readableBytes: event.readableBytes,
         quality: event.quality,
         songDuration: _songDuration,
       ),
@@ -255,6 +359,7 @@ class HighlightService extends ChangeNotifier {
         lyricCandidates: _lyricSegments,
         lyricLines: _currentLyrics.lines,
         songDuration: _songDuration,
+        provisional: _audioProvisional,
       );
     } else if (_audioSegments.isNotEmpty) {
       finalSegments = _mergeCachedAudioAndLyrics(_audioSegments, _lyricSegments);
@@ -262,9 +367,14 @@ class HighlightService extends ChangeNotifier {
       finalSegments = _lyricSegments;
     }
 
-    final status = (_lyricDone || _audioDone)
-        ? HighlightStatus.completed
-        : HighlightStatus.analyzing;
+    final HighlightStatus status;
+    if (_audioProvisional && !_audioDone) {
+      status = HighlightStatus.provisional;
+    } else if (_lyricDone || _audioDone) {
+      status = HighlightStatus.completed;
+    } else {
+      status = HighlightStatus.analyzing;
+    }
 
     final next = HighlightResult(
       songId: songId,
@@ -275,7 +385,7 @@ class HighlightService extends ChangeNotifier {
           ? Duration(milliseconds: _audioTrack!.decodedDurationMs)
           : null,
       lyricSource: _currentLyrics.source,
-      complete: _lyricDone || _audioDone,
+      complete: (_lyricDone || _audioDone) && !_audioProvisional,
     );
     _publish(next);
   }
@@ -342,6 +452,8 @@ class HighlightService extends ChangeNotifier {
     _cancelActiveAudioTask();
     unawaited(_cacheSub?.cancel());
     _cacheSub = null;
+    unawaited(_progressSub?.cancel());
+    _progressSub = null;
     super.dispose();
   }
 }

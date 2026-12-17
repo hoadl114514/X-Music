@@ -20,19 +20,30 @@ import 'package:netease_client/state/settings.dart';
 import '../../support/fakes.dart';
 
 class _FakeAudioBackend implements AudioFeatureBackend {
-  final calls = <(String path, int taskId)>[];
+  final calls = <(String path, int taskId, int? maxBytes)>[];
   final cancelled = <int>[];
   bool shouldThrow = false;
-  Future<AudioFeatureTrack?> Function(String path, int taskId)? handler;
+  Future<AudioFeatureTrack?> Function(
+    String path,
+    int taskId,
+    int? maxBytes,
+    void Function(AudioFeatureTrack partial)? onProgress,
+  )?
+  handler;
 
   @override
   bool get isSupported => true;
 
   @override
-  Future<AudioFeatureTrack?> extract(String filePath, {required int taskId}) async {
-    calls.add((filePath, taskId));
+  Future<AudioFeatureTrack?> extract(
+    String filePath, {
+    required int taskId,
+    int? maxBytes,
+    void Function(AudioFeatureTrack partial)? onProgress,
+  }) async {
+    calls.add((filePath, taskId, maxBytes));
     if (shouldThrow) throw StateError('decode failed');
-    if (handler != null) return handler!(filePath, taskId);
+    if (handler != null) return handler!(filePath, taskId, maxBytes, onProgress);
     const count = 480; // 120s @ 250ms
     final rms = Float32List(count);
     final flux = Float32List(count);
@@ -136,7 +147,7 @@ void main() {
       await audioCache.init();
       final backend = _FakeAudioBackend();
       final gateA1 = Completer<AudioFeatureTrack?>();
-      backend.handler = (path, taskId) {
+      backend.handler = (path, taskId, maxBytes, onProgress) {
         if (taskId == 1) return gateA1.future;
         return _FakeAudioBackend().extract(path, taskId: taskId);
       };
@@ -187,6 +198,118 @@ void main() {
       );
       expect(service.current.segments, isNotEmpty);
       expect(service.current.segments.first.source, HighlightSource.audio);
+    });
+
+    test('增量解码每定位到一处高潮即刻发布 provisional，不等待整首解码完成', () async {
+      final dir = await Directory.systemTemp.createTemp('xmusic_hl_stream_');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/55_exhigh_exhigh.mp3');
+      await file.writeAsBytes(List.filled(64, 3), flush: true);
+
+      AudioFeatureTrack makeTrack(int seconds, List<(int, int)> peaks) {
+        final count = seconds * 4; // 250ms per frame
+        final rms = Float32List(count);
+        final flux = Float32List(count);
+        final bass = Float32List(count);
+        for (var i = 0; i < count; i++) {
+          final sec = i / 4.0;
+          final hot = peaks.any((p) => sec >= p.$1 && sec < p.$2);
+          rms[i] = hot ? 0.78 : 0.08;
+          flux[i] = hot ? 0.65 : 0.04;
+          bass[i] = hot ? 0.55 : 0.04;
+        }
+        return AudioFeatureTrack(
+          frameDurationMs: 250,
+          decodedDurationMs: seconds * 1000,
+          rms: rms,
+          flux: flux,
+          bass: bass,
+        );
+      }
+
+      final finishGate = Completer<AudioFeatureTrack?>();
+      void Function(AudioFeatureTrack)? capturedProgress;
+      final backend = _FakeAudioBackend();
+      backend.handler = (path, taskId, maxBytes, onProgress) {
+        capturedProgress = onProgress;
+        return finishGate.future;
+      };
+
+      final data = DataCache();
+      final service = HighlightService(data: data, audioBackend: backend);
+      addTearDown(service.dispose);
+
+      final snapshots = <HighlightResult>[];
+      service.addListener(() => snapshots.add(service.current));
+
+      service.onSongChanged(songId: '55', generation: 1, duration: const Duration(seconds: 180));
+      final future = service.submitAudioFile(
+        songId: '55',
+        generation: 1,
+        file: file,
+        quality: AudioQuality.exhigh,
+        songDuration: const Duration(seconds: 180),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(capturedProgress, isNotNull);
+
+      // 第一批解码到 70s，包含第一处高潮（35..55s）-> 立即发布 provisional。
+      capturedProgress!(makeTrack(70, const [(35, 55)]));
+      expect(service.current.status, HighlightStatus.provisional);
+      expect(service.current.complete, isFalse);
+      expect(service.current.segments.length, 1);
+      expect(service.current.segments.first.start.inSeconds, inInclusiveRange(30, 40));
+
+      // 第二批解码到 145s，新增第二处高潮（105..125s）-> 立即更新为 2 段。
+      capturedProgress!(makeTrack(145, const [(35, 55), (105, 125)]));
+      expect(service.current.status, HighlightStatus.provisional);
+      expect(service.current.segments.length, 2);
+
+      // 整首解码完成后转为 completed。
+      finishGate.complete(makeTrack(180, const [(35, 55), (105, 125)]));
+      await future;
+      expect(service.current.status, HighlightStatus.completed);
+      expect(service.current.complete, isTrue);
+      expect(service.current.segments.length, 2);
+      expect(snapshots.any((r) => r.status == HighlightStatus.provisional), isTrue);
+    });
+
+    test('.part 检查点触发前缀增量分析并传入 readableBytes，且不写入持久化缓存', () async {
+      final dir = await Directory.systemTemp.createTemp('xmusic_hl_part_');
+      addTearDown(() => dir.delete(recursive: true));
+
+      final audioCache = AudioCache(directory: Future.value(dir), limit: () => 10 << 20);
+      await audioCache.init();
+      final backend = _FakeAudioBackend();
+      final data = DataCache();
+      final service = HighlightService(
+        data: data,
+        audioCache: audioCache,
+        audioBackend: backend,
+      );
+      addTearDown(() {
+        service.dispose();
+        audioCache.dispose();
+      });
+
+      service.onSongChanged(songId: '77', generation: 1, duration: const Duration(seconds: 120));
+      final slot = await audioCache.slot(
+        '77',
+        AudioQuality.exhigh,
+        AudioQuality.exhigh,
+        'https://x/77.mp3',
+      );
+      final part = slot!.partFile(1024 * 1024);
+      await part.writeAsBytes(List.filled(600 * 1024, 1), flush: true);
+
+      slot.progressed(part, 1024 * 1024, 512 * 1024);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(backend.calls.length, 1);
+      expect(backend.calls.first.$3, 512 * 1024);
+      expect(service.current.status, HighlightStatus.provisional);
+      expect(service.current.segments, isNotEmpty);
+      expect(await data.store.usedBytes(), 0);
     });
 
     test('音频分析异常静默降级，保留已有歌词候选', () async {

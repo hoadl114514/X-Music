@@ -159,6 +159,38 @@ private final class AudioHighlightChannel {
     var rmsList: [Float] = []
     var fluxList: [Float] = []
     var bassList: [Float] = []
+    var lastEmittedBuckets = 0
+
+    func emitProgressIfNeeded() {
+      let count = rmsList.count
+      guard count >= 96 && count - lastEmittedBuckets >= 48 else { return }
+      lastEmittedBuckets = count
+      let decodedMs = max(
+        Int(Double(totalSamples) * 1000.0 / Self.targetSampleRate),
+        count * Self.bucketMs
+      )
+      let rmsCopy = rmsList
+      let fluxCopy = fluxList
+      let bassCopy = bassList
+      let payload: [String: Any] = [
+        "taskId": taskId,
+        "frameDurationMs": Self.bucketMs,
+        "decodedDurationMs": decodedMs,
+        "rms": FlutterStandardTypedData(
+          float32: rmsCopy.withUnsafeBufferPointer { Data(buffer: $0) }
+        ),
+        "flux": FlutterStandardTypedData(
+          float32: fluxCopy.withUnsafeBufferPointer { Data(buffer: $0) }
+        ),
+        "bass": FlutterStandardTypedData(
+          float32: bassCopy.withUnsafeBufferPointer { Data(buffer: $0) }
+        ),
+      ]
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self, !self.isCancelled(taskId) else { return }
+        self.channel.invokeMethod("onProgress", arguments: payload)
+      }
+    }
 
     func flushBucket() {
       guard bucketCount > 0 else { return }
@@ -169,6 +201,7 @@ private final class AudioHighlightChannel {
       bucketFluxSum = 0
       bucketBassSum = 0
       bucketCount = 0
+      emitProgressIfNeeded()
     }
 
     func processFrame() {

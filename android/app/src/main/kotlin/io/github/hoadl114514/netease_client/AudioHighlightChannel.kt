@@ -12,6 +12,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileInputStream
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -25,10 +26,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * 离线完整缓存音频特征提取通道（Android MediaExtractor + MediaCodec）。
+ * 离线完整缓存或增量 `.part` 音频特征提取通道（Android MediaExtractor + MediaCodec）。
  *
  * - 独立于 just_audio 渲染链，在低优先级单线程后台运行（并发上限 1）。
  * - 降采样到 22050 Hz 单声道，FFT 2048、hop 512，按 250ms 聚合 RMS / Spectral Flux / Bass。
+ * - 解码期间每累计一段新特征即通过 `onProgress` 回调通知 Dart 层实时定位并展示高潮。
  * - 不经 MethodChannel 传原始 PCM，只返回紧凑的 FloatArray 特征数组和解码时长。
  */
 class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCallHandler {
@@ -52,6 +54,7 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
             "extractFeatures" -> {
                 val path = call.argument<String>("path")
                 val taskId = call.argument<Int>("taskId") ?: -1
+                val maxBytes = call.argument<Number>("maxBytes")?.toLong()
                 if (path.isNullOrBlank() || taskId < 0) {
                     result.success(null)
                     return
@@ -69,7 +72,7 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
                         val output = if (cancelFlag.get() || activeTaskId.get() != taskId) {
                             null
                         } else {
-                            extract(path, taskId, cancelFlag)
+                            extract(path, taskId, maxBytes, cancelFlag)
                         }
                         mainHandler.post { result.success(output) }
                     } catch (_: Throwable) {
@@ -103,15 +106,23 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
     private fun extract(
         filePath: String,
         taskId: Int,
+        maxBytes: Long?,
         cancelled: AtomicBoolean,
     ): Map<String, Any>? {
         val file = File(filePath)
-        if (!file.exists() || !file.isFile || file.length() <= 0L) return null
+        val fileLen = file.length()
+        if (!file.exists() || !file.isFile || fileLen <= 0L) return null
 
         val extractor = MediaExtractor()
+        var fis: FileInputStream? = null
         var codec: MediaCodec? = null
         try {
-            extractor.setDataSource(filePath)
+            if (maxBytes != null && maxBytes > 0L && maxBytes < fileLen) {
+                fis = FileInputStream(file)
+                extractor.setDataSource(fis.fd, 0L, maxBytes)
+            } else {
+                extractor.setDataSource(filePath)
+            }
             var trackIndex = -1
             var trackFormat: MediaFormat? = null
             for (i in 0 until extractor.trackCount) {
@@ -140,7 +151,18 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
                 pcmEncoding = trackFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
             }
 
-            val accumulator = FeatureAccumulator()
+            val accumulator = FeatureAccumulator { snapshot ->
+                if (!cancelled.get() && activeTaskId.get() == taskId) {
+                    val payload = HashMap<String, Any>(snapshot).apply {
+                        put("taskId", taskId)
+                    }
+                    mainHandler.post {
+                        if (!cancelled.get() && activeTaskId.get() == taskId) {
+                            channel.invokeMethod("onProgress", payload)
+                        }
+                    }
+                }
+            }
             val bufferInfo = MediaCodec.BufferInfo()
             var inputEos = false
             var outputEos = false
@@ -269,10 +291,16 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
                 extractor.release()
             } catch (_: Throwable) {
             }
+            try {
+                fis?.close()
+            } catch (_: Throwable) {
+            }
         }
     }
 
-    private class FeatureAccumulator {
+    private class FeatureAccumulator(
+        private val onProgress: ((Map<String, Any>) -> Unit)? = null,
+    ) {
         private val ring = FloatArray(FFT_SIZE)
         private var ringCount = 0
 
@@ -290,6 +318,7 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
         private val rmsList = ArrayList<Float>(1024)
         private val fluxList = ArrayList<Float>(1024)
         private val bassList = ArrayList<Float>(1024)
+        private var lastEmittedBuckets = 0
 
         fun pushSample(sample: Float) {
             ring[ringCount++] = sample
@@ -355,6 +384,25 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
             bucketFluxSum = 0.0
             bucketBassSum = 0.0
             bucketCount = 0
+            emitProgressIfNeeded()
+        }
+
+        private fun emitProgressIfNeeded() {
+            val cb = onProgress ?: return
+            val count = rmsList.size
+            if (count < PROGRESS_MIN_BUCKETS || count - lastEmittedBuckets < PROGRESS_STEP_BUCKETS) {
+                return
+            }
+            lastEmittedBuckets = count
+            cb(
+                mapOf(
+                    "frameDurationMs" to BUCKET_MS,
+                    "decodedDurationMs" to count * BUCKET_MS,
+                    "rms" to rmsList.toFloatArray(),
+                    "flux" to fluxList.toFloatArray(),
+                    "bass" to bassList.toFloatArray(),
+                ),
+            )
         }
 
         fun finish(decodedDurationMs: Int): Map<String, Any>? {
@@ -379,6 +427,9 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
         const val BUCKET_MS = 250
         // 22050 / 512 ≈ 43.066 hops/s -> 每 250ms 约 11 个 hop。
         const val HOPS_PER_BUCKET = 11
+        // 至少解码 24 秒（96 帧）后开始增量上报，此后每新增约 12 秒（48 帧）上报一次。
+        const val PROGRESS_MIN_BUCKETS = 96
+        const val PROGRESS_STEP_BUCKETS = 48
         // 20 Hz .. 250 Hz 对应的 FFT bin（df = 22050 / 2048 ≈ 10.77 Hz）。
         const val BASS_BIN_START = 2
         const val BASS_BIN_END = 24

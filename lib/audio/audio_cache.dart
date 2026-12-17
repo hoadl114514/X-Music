@@ -23,6 +23,25 @@ class AudioCacheCompletedEvent {
   final int bytes;
 }
 
+/// `.part` 半截缓存文件落盘检查点通知：仅报告已 flush 的可靠可读前缀长度 [readableBytes]。
+class AudioCacheProgressEvent {
+  const AudioCacheProgressEvent({
+    required this.songId,
+    required this.quality,
+    required this.file,
+    required this.fileName,
+    required this.readableBytes,
+    required this.totalBytes,
+  });
+
+  final String songId;
+  final AudioQuality quality;
+  final File file;
+  final String fileName;
+  final int readableBytes;
+  final int totalBytes;
+}
+
 /// 本地缓存里的一首歌。
 class CachedAudio {
   const CachedAudio(this.file, this.quality);
@@ -74,6 +93,10 @@ class CacheSlot {
 
   /// 边写边更新索引里半截文件的大小。
   void grew(int total, int length) => _cache._grow('$base.$total.part', length);
+
+  /// 半截文件已完成一次 flush 检查点，发出可靠可读边界通知。
+  void progressed(File part, int total, int readableBytes) =>
+      _cache._emitProgress(base, part, total, readableBytes);
 
   /// 开始写一个新的半截文件。
   void started(int total) => _cache._record('$base.$total.part', 0);
@@ -142,9 +165,13 @@ class AudioCache extends ChangeNotifier {
   String? _protected;
 
   final _completed = StreamController<AudioCacheCompletedEvent>.broadcast();
+  final _progress = StreamController<AudioCacheProgressEvent>.broadcast();
 
   /// 完整音频缓存文件落盘并成功转正后的低频事件流（不走 notifyListeners）。
   Stream<AudioCacheCompletedEvent> get completed => _completed.stream;
+
+  /// `.part` 文件每次 flush 检查点后的低频事件流（不走 notifyListeners）。
+  Stream<AudioCacheProgressEvent> get progress => _progress.stream;
 
   /// 上限（字节）。0 表示不缓存。
   int get limit => _limit();
@@ -296,9 +323,26 @@ class AudioCache extends ChangeNotifier {
     );
   }
 
+  void _emitProgress(String base, File part, int totalBytes, int readableBytes) {
+    if (_progress.isClosed || readableBytes <= 0) return;
+    final parsed = _parse(base);
+    if (parsed == null) return;
+    _progress.add(
+      AudioCacheProgressEvent(
+        songId: parsed.songId,
+        quality: parsed.served,
+        file: part,
+        fileName: base,
+        readableBytes: readableBytes,
+        totalBytes: totalBytes,
+      ),
+    );
+  }
+
   @override
   void dispose() {
     unawaited(_completed.close());
+    unawaited(_progress.close());
     super.dispose();
   }
 
