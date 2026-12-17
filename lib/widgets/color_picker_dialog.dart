@@ -10,7 +10,7 @@ Future<Color?> showCustomColorDialog(
   BuildContext context, {
   required Color initialColor,
   String title = '自定义颜色',
-}) => showAppDialog<Color>(
+}) => showDialog<Color>(
   context: context,
   builder: (context) => _CustomColorDialog(initialColor: initialColor, title: title),
 );
