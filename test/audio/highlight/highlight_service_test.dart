@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:netease_client/app/app.dart';
 import 'package:netease_client/audio/audio_cache.dart';
 import 'package:netease_client/audio/highlight/audio_highlight_analyzer.dart';
 import 'package:netease_client/audio/highlight/highlight_cache.dart';
@@ -12,6 +13,7 @@ import 'package:netease_client/audio/highlight/highlight_service.dart';
 import 'package:netease_client/data/models.dart';
 import 'package:netease_client/data/track_cache.dart';
 import 'package:netease_client/pages/now_playing/player_controls.dart';
+import 'package:netease_client/pages/settings_page.dart';
 import 'package:netease_client/state/player_controller.dart';
 import 'package:netease_client/state/settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -249,7 +251,7 @@ void main() {
                 controller: player,
                 child: const Padding(
                   padding: EdgeInsets.all(16),
-                  child: SeekBar(),
+                  child: SeekBar(center: HighlightPill()),
                 ),
               ),
             ),
@@ -271,12 +273,12 @@ void main() {
       expect(player.highlightSegments.first.start, const Duration(seconds: 40));
       expect(find.byTooltip('跳至高潮'), findsOneWidget);
 
-      // 用户点击高潮按钮才主动 seek 到 40s。
+      // 用户点击高潮胶囊才主动 seek 到 40s。
       await tester.tap(find.byTooltip('跳至高潮'));
       await tester.pump();
       expect(player.position, const Duration(seconds: 40));
 
-      // 切到无歌词的歌曲 2：不显示高潮按钮。
+      // 切到无歌词的歌曲 2：不显示高潮胶囊。
       await player.jumpTo(1);
       await player.pause();
       await tester.pump(const Duration(milliseconds: 50));
@@ -293,6 +295,59 @@ void main() {
       await tester.tap(find.byTooltip('跳至高潮'));
       await tester.pump();
       expect(player.position, const Duration(seconds: 5));
+    });
+
+    testWidgets('主题设置包含高潮显示开关与自定义颜色选择（主题色与高潮色）', (tester) async {
+      final f = await fakeServices();
+      addTearDown(f.services.dispose);
+      final settings = f.services.settings;
+
+      await tester.pumpWidget(
+        AppScope(
+          services: f.services,
+          child: const MaterialApp(
+            home: Scaffold(body: ThemeSettingsPage()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // 自定义 Miuix 强调色。
+      await tester.tap(find.byTooltip('自定义强调色'));
+      await tester.pumpAndSettle();
+      expect(find.text('自定义强调色'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '12AB34');
+      await tester.pump();
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(settings.miuixAccent, const Color(0xFF12AB34));
+
+      // 滚到「高潮显示」区域并验证开关与自定义高潮颜色。
+      await tester.scrollUntilVisible(find.text('高潮颜色'), 300);
+      await tester.pumpAndSettle();
+      expect(find.text('高潮显示'), findsOneWidget);
+      expect(find.text('高潮段落显示'), findsOneWidget);
+      expect(find.text('歌词高潮变色'), findsOneWidget);
+      expect(find.text('高潮胶囊'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('自定义高潮颜色'));
+      await tester.pumpAndSettle();
+      expect(find.text('自定义高潮颜色'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'FF5500');
+      await tester.pump();
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(settings.highlightColor, const Color(0xFFFF5500));
+
+      // 切回自动渐变。
+      await tester.tap(find.byTooltip('自动渐变'));
+      await tester.pump();
+      expect(settings.highlightColor, isNull);
+
+      // 关闭高潮胶囊开关。
+      await tester.tap(find.text('高潮胶囊'));
+      await tester.pump();
+      expect(settings.showHighlightPill, isFalse);
     });
   });
 }

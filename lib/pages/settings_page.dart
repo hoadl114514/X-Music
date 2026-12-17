@@ -12,9 +12,11 @@ import '../data/format.dart';
 import '../data/models.dart';
 import '../state/account_controller.dart';
 import '../state/player_controller.dart';
+import '../state/settings.dart';
 import '../theme/app_theme.dart';
 import '../theme/miuix_theme.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/color_picker_dialog.dart';
 import '../widgets/share.dart';
 import 'export_page.dart';
 import 'login_page.dart';
@@ -213,6 +215,20 @@ class ThemeSettingsPage extends StatelessWidget {
     final miuixDynamic = supported && settings.miuixDynamicColor;
     // Material 3：动态取色、主题色。
     final md3Dynamic = supported && settings.dynamicColor;
+    final isCustomMiuix = !MiuixTheme.accents.any((e) => e.$2 == settings.miuixAccent);
+    final isCustomSeed = !AppTheme.seeds.any((e) => e.$2 == settings.seedColor);
+    final hlColor = settings.highlightColor;
+    final isCustomHighlight =
+        hlColor != null && !AppSettings.highlightColors.any((e) => e.$2 == hlColor);
+
+    Future<void> pickCustomColor({
+      required Color initial,
+      required String title,
+      required ValueChanged<Color> onPicked,
+    }) async {
+      final picked = await showCustomColorDialog(context, initialColor: initial, title: title);
+      if (picked != null) onPicked(picked);
+    }
 
     Widget swatches(List<Widget> children) => Padding(
       padding: const EdgeInsets.only(top: 8),
@@ -277,6 +293,20 @@ class ThemeSettingsPage extends StatelessWidget {
                         onTap: () => settings.miuixAccent = color,
                         ring: ring,
                       ),
+                    CustomColorSwatch(
+                      selectedColor: settings.miuixAccent,
+                      selected: !miuixDynamic && isCustomMiuix,
+                      enabled: !miuixDynamic,
+                      ring: ring,
+                      tooltip: '自定义强调色',
+                      onTap: () => unawaited(
+                        pickCustomColor(
+                          initial: settings.miuixAccent,
+                          title: '自定义强调色',
+                          onPicked: (c) => settings.miuixAccent = c,
+                        ),
+                      ),
+                    ),
                   ]),
                 ),
                 SwitchListTile(
@@ -327,12 +357,150 @@ class ThemeSettingsPage extends StatelessWidget {
                         onTap: () => settings.seedColor = color,
                         ring: ring,
                       ),
+                    CustomColorSwatch(
+                      selectedColor: settings.seedColor,
+                      selected: !md3Dynamic && isCustomSeed,
+                      enabled: !md3Dynamic,
+                      ring: ring,
+                      tooltip: '自定义主题色',
+                      onTap: () => unawaited(
+                        pickCustomColor(
+                          initial: settings.seedColor,
+                          title: '自定义主题色',
+                          onPicked: (c) => settings.seedColor = c,
+                        ),
+                      ),
+                    ),
                   ]),
                 ),
               ],
             ),
+        _Section(
+          title: '高潮显示',
+          children: [
+            SwitchListTile(
+              secondary: const AppIcon(Icons.equalizer_rounded),
+              title: const Text('高潮段落显示'),
+              subtitle: const Text('优先显示 AMLL 高潮标注，没有标注时分析本地音频'),
+              value: settings.showHighlight,
+              onChanged: (v) => settings.showHighlight = v,
+            ),
+            SwitchListTile(
+              secondary: const AppIcon(Icons.title_rounded),
+              title: const Text('歌词高潮变色'),
+              subtitle: const Text('歌词页中的高潮段落同步使用高潮颜色高亮显示'),
+              value: settings.highlightLyricColor,
+              onChanged: settings.showHighlight ? (v) => settings.highlightLyricColor = v : null,
+            ),
+            SwitchListTile(
+              secondary: const AppIcon(Icons.open_in_new_rounded),
+              title: const Text('高潮胶囊'),
+              subtitle: const Text('在播放页音质标签旁显示高潮状态与一键跳转胶囊'),
+              value: settings.showHighlightPill,
+              onChanged: settings.showHighlight ? (v) => settings.showHighlightPill = v : null,
+            ),
+            ListTile(
+              enabled: settings.showHighlight,
+              leading: const AppIcon(Icons.palette_outlined),
+              title: const Text('高潮颜色'),
+              subtitle: swatches([
+                _GradientDot(
+                  name: '自动渐变',
+                  colors: AppSettings.autoHighlightGradient,
+                  selected: settings.showHighlight && hlColor == null,
+                  enabled: settings.showHighlight,
+                  onTap: () => settings.highlightColor = null,
+                  ring: ring,
+                ),
+                for (final (name, color) in AppSettings.highlightColors)
+                  _AccentDot(
+                    name: name,
+                    color: color,
+                    selected: settings.showHighlight && hlColor == color,
+                    enabled: settings.showHighlight,
+                    onTap: () => settings.highlightColor = color,
+                    ring: ring,
+                  ),
+                CustomColorSwatch(
+                  selectedColor: hlColor,
+                  selected: settings.showHighlight && isCustomHighlight,
+                  enabled: settings.showHighlight,
+                  ring: ring,
+                  tooltip: '自定义高潮颜色',
+                  onTap: () => unawaited(
+                    pickCustomColor(
+                      initial: hlColor ?? AppSettings.highlightColors.first.$2,
+                      title: '自定义高潮颜色',
+                      onPicked: (c) => settings.highlightColor = c,
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ],
+        ),
         const SizedBox(height: 24),
       ],
+    );
+  }
+}
+
+/// 渐变色圆点（用于高潮颜色「自动渐变」选项）。
+class _GradientDot extends StatelessWidget {
+  const _GradientDot({
+    required this.name,
+    required this.colors,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+    required this.ring,
+  });
+
+  final String name;
+  final List<Color> colors;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+  final Color ring;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: name,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: name,
+        child: InkResponse(
+          onTap: enabled ? onTap : null,
+          radius: 26,
+          child: Opacity(
+            opacity: enabled ? 1 : 0.38,
+            child: Container(
+              width: 44,
+              height: 44,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: selected ? ring : Colors.transparent, width: 2),
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: colors,
+                  ),
+                ),
+                child: selected
+                    ? const AppIcon(Icons.check_rounded, color: Colors.white, size: 20)
+                    : null,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

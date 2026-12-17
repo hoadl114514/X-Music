@@ -1202,25 +1202,34 @@ class _QualityPill extends StatelessWidget {
       if (q != null) q.label else if (player.isLoading) '加载中' else '音质',
       if (player.trial != null) '试听',
     ].join(' · ');
-    return Material(
-      color: m != null ? scheme.primaryContainer : Colors.white.withValues(alpha: 0.12),
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: player.qualities.isEmpty ? null : () => showQualitySheet(context),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: m != null ? 11 : 10, vertical: m != null ? 4 : 3),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: m != null ? 11.5 : 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.5,
-              color: m != null ? scheme.primary : Colors.white70,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Material(
+          color: m != null ? scheme.primaryContainer : Colors.white.withValues(alpha: 0.12),
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: player.qualities.isEmpty ? null : () => showQualitySheet(context),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: m != null ? 11 : 10,
+                vertical: m != null ? 4 : 3,
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: m != null ? 11.5 : 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                  color: m != null ? scheme.primary : Colors.white70,
+                ),
+              ),
             ),
           ),
         ),
-      ),
+        const HighlightPill(),
+      ],
     );
   }
 }

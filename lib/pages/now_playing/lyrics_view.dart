@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../app/app.dart';
+import '../../audio/highlight/highlight_models.dart';
 import '../../data/models.dart';
 import '../../state/player_controller.dart';
+import '../../state/settings.dart';
 import '../../theme/miuix_theme.dart';
 import 'karaoke_text.dart';
 import 'lyrics_copy.dart';
@@ -166,6 +168,18 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
     final showTranslation = settings.showTranslation;
     final showRomaji = settings.showRomaji;
     final mask = settings.obsceneMask;
+    final tintHighlights = settings.showHighlight && settings.highlightLyricColor;
+    final hlSegments = tintHighlights ? player.highlightResult.segments : const <HighlightSegment>[];
+    final hlColor = settings.highlightColor ?? AppSettings.autoHighlightGradient.first;
+    bool inHighlight(LyricLine line) {
+      if (hlSegments.isEmpty) return false;
+      final mid = line.start + (line.end - line.start) ~/ 2;
+      for (final seg in hlSegments) {
+        if (mid >= seg.start && mid <= seg.end) return true;
+      }
+      return false;
+    }
+
     final dotsAfter = {for (final x in _interludes) x.after: x};
     Widget dots(LyricInterlude x) => _InterludeDots(
       interlude: x,
@@ -214,6 +228,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
                   showTranslation: showTranslation,
                   showRomaji: showRomaji,
                   fade: depth ? _fadeFor((i - focus).abs()) : 1,
+                  highlightColor: inHighlight(line) ? hlColor : null,
                   onTap: widget.interactive
                       ? () {
                           player.seek(
@@ -295,6 +310,7 @@ class _LyricLine extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.mask = ObsceneMask.off,
+    this.highlightColor,
   });
 
   final LyricLine line;
@@ -316,13 +332,18 @@ class _LyricLine extends StatelessWidget {
   /// 不雅用语怎么显示。
   final ObsceneMask mask;
 
+  /// 非 null 时表示该行属于高潮段落且开启了「歌词高潮变色」。
+  final Color? highlightColor;
+
   @override
   Widget build(BuildContext context) {
     final m = context.miuix;
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final sung = m != null ? scheme.primary : _sung;
-    final dim = m != null ? scheme.onSurface.withValues(alpha: dark ? 0.36 : 0.34) : _dim;
+    final hl = highlightColor;
+    final sung = hl ?? (m != null ? scheme.primary : _sung);
+    final baseDim = m != null ? scheme.onSurface.withValues(alpha: dark ? 0.36 : 0.34) : _dim;
+    final dim = hl != null ? hl.withValues(alpha: m != null ? (dark ? 0.50 : 0.48) : 0.56) : baseDim;
     final subActive = m != null ? scheme.onSurface.withValues(alpha: 0.78) : _sung.withValues(alpha: 0.8);
     // 距离淡出直接乘进文字颜色，不建离屏层；用补间让切行时平滑过渡。
     return TweenAnimationBuilder<double>(

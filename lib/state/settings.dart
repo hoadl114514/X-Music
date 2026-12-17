@@ -42,6 +42,10 @@ class AppSettings extends ChangeNotifier {
   static const _kMiuixSlide = 'miuix_slide_transition';
   static const _kDynamicColor = 'dynamic_color';
   static const _kSeedColor = 'seed_color';
+  static const _kShowHighlight = 'show_highlight';
+  static const _kHighlightLyricColor = 'highlight_lyric_color';
+  static const _kShowHighlightPill = 'show_highlight_pill';
+  static const _kHighlightColor = 'highlight_color';
   static const _kMobileQuality = 'mobile_quality';
   static const _kOutputDeviceType = 'output_device_type';
   static const _kOutputDeviceName = 'output_device_name';
@@ -240,6 +244,45 @@ class AppSettings extends ChangeNotifier {
   /// 不用动态取色时的种子色，默认樱花粉。
   Color get seedColor => Color(_prefs.getInt(_kSeedColor) ?? AppTheme.sakura.toARGB32());
   set seedColor(Color v) => _set(() => _prefs.setInt(_kSeedColor, v.toARGB32()));
+
+  /// 高潮预设颜色（不含「自动渐变」和「自定义」）。
+  static const List<(String, Color)> highlightColors = [
+    ('琥珀橙', Color(0xFFF39C12)),
+    ('珊瑚红', Color(0xFFE74C3C)),
+    ('薰衣草紫', Color(0xFF7B61FF)),
+    ('湖水青', Color(0xFF17A2B8)),
+    ('翡翠绿', Color(0xFF2DB866)),
+    ('晴空蓝', Color(0xFF3A7DFF)),
+    ('樱花粉', Color(0xFFEC5F95)),
+  ];
+
+  /// 自动渐变高潮色的起止色。
+  static const List<Color> autoHighlightGradient = [
+    Color(0xFFF59E0B),
+    Color(0xFF9B6BFF),
+  ];
+
+  /// 高潮段落显示开关（进度条标记与分析展示），默认开。
+  bool get showHighlight => _prefs.getBool(_kShowHighlight) ?? true;
+  set showHighlight(bool v) => _set(() => _prefs.setBool(_kShowHighlight, v));
+
+  /// 歌词页中的高潮段落同步使用高潮颜色高亮显示，默认开。
+  bool get highlightLyricColor => _prefs.getBool(_kHighlightLyricColor) ?? true;
+  set highlightLyricColor(bool v) => _set(() => _prefs.setBool(_kHighlightLyricColor, v));
+
+  /// 在播放页音质标签旁显示高潮状态与一键跳转胶囊，默认开。
+  bool get showHighlightPill => _prefs.getBool(_kShowHighlightPill) ?? true;
+  set showHighlightPill(bool v) => _set(() => _prefs.setBool(_kShowHighlightPill, v));
+
+  /// 高潮颜色；为 null 时表示使用默认的自动渐变色。
+  Color? get highlightColor {
+    final v = _prefs.getInt(_kHighlightColor);
+    return v == null ? null : Color(v);
+  }
+
+  set highlightColor(Color? v) => _set(
+    () => v == null ? _prefs.remove(_kHighlightColor) : _prefs.setInt(_kHighlightColor, v.toARGB32()),
+  );
 
   /// SharedPreferences 的 set 会先更新内存缓存再异步落盘，所以读到的值立即是新的。
   void _set(Future<bool> Function() write) {

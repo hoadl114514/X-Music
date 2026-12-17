@@ -3,9 +3,11 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../app/app.dart';
 import '../../audio/highlight/highlight_models.dart';
 import '../../data/format.dart';
 import '../../state/player_controller.dart';
+import '../../state/settings.dart';
 import '../../theme/miuix_theme.dart';
 import '../../widgets/miuix_widgets.dart';
 import '../../widgets/motion.dart';
@@ -28,10 +30,21 @@ class _SeekBarState extends State<SeekBar> {
 
   @override
   Widget build(BuildContext context) {
+    final settings = AppScope.maybeOf(context)?.settings;
+    if (settings == null) return _buildBar(context, null);
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => _buildBar(context, settings),
+    );
+  }
+
+  Widget _buildBar(BuildContext context, AppSettings? settings) {
     final player = PlayerScope.ticking(context);
     final total = player.duration;
     final value = _dragging ?? player.progress;
-    final highlights = player.highlightSegments;
+    final showHighlight = settings?.showHighlight ?? true;
+    final highlights = showHighlight ? player.highlightSegments : const <HighlightSegment>[];
+    final customColor = settings?.highlightColor;
     final m = context.miuix;
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -51,33 +64,14 @@ class _SeekBarState extends State<SeekBar> {
     final thumbColor = m != null ? scheme.primary : Colors.white;
     final overlayColor = m != null ? scheme.primary.withValues(alpha: 0.14) : Colors.white12;
 
-    final explicitHighlightColor = m != null
-        ? scheme.tertiary.withValues(alpha: dark ? 0.72 : 0.65)
-        : const Color(0xFFFFD54F).withValues(alpha: 0.78);
-    final inferredHighlightColor = m != null
-        ? scheme.tertiary.withValues(alpha: dark ? 0.36 : 0.32)
-        : const Color(0xFFFFD54F).withValues(alpha: 0.42);
-    final explicitEdgeColor = m != null
-        ? scheme.tertiary
-        : const Color(0xFFFFE082);
+    final baseColor = customColor ?? AppSettings.autoHighlightGradient.first;
+    final explicitHighlightColor = baseColor.withValues(alpha: m != null ? (dark ? 0.78 : 0.72) : 0.82);
+    final inferredHighlightColor = baseColor.withValues(alpha: m != null ? (dark ? 0.42 : 0.36) : 0.46);
+    final explicitEdgeColor = customColor ?? AppSettings.autoHighlightGradient.first;
+    final gradientColors = customColor == null ? AppSettings.autoHighlightGradient : null;
 
     final elapsed = Text(formatDuration(total * value), style: timeStyle);
     final remaining = Text('-${formatDuration(total * (1 - value))}', style: timeStyle);
-
-    final leftSlot = highlights.isEmpty
-        ? elapsed
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              elapsed,
-              const SizedBox(width: 6),
-              _HighlightJumpButton(
-                explicit: highlights.any((s) => s.source.isExplicit),
-                miuix: m != null,
-                onTap: () => unawaited(player.seekToNextHighlight()),
-              ),
-            ],
-          );
 
     return Column(
       children: [
@@ -92,6 +86,7 @@ class _SeekBarState extends State<SeekBar> {
               explicitColor: explicitHighlightColor,
               inferredColor: inferredHighlightColor,
               explicitEdgeColor: explicitEdgeColor,
+              gradientColors: gradientColors,
             ),
             thumbColor: thumbColor,
             overlayColor: overlayColor,
@@ -119,7 +114,7 @@ class _SeekBarState extends State<SeekBar> {
           Row(
             children: [
               Expanded(
-                child: Align(alignment: Alignment.centerLeft, child: leftSlot),
+                child: Align(alignment: Alignment.centerLeft, child: elapsed),
               ),
               widget.center!,
               Expanded(
@@ -130,7 +125,7 @@ class _SeekBarState extends State<SeekBar> {
         else
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [leftSlot, remaining],
+            children: [elapsed, remaining],
           ),
       ],
     );
@@ -145,6 +140,7 @@ class _HighlightSliderTrackShape extends RoundedRectSliderTrackShape {
     required this.explicitColor,
     required this.inferredColor,
     required this.explicitEdgeColor,
+    this.gradientColors,
   });
 
   final List<HighlightSegment> segments;
@@ -152,6 +148,7 @@ class _HighlightSliderTrackShape extends RoundedRectSliderTrackShape {
   final Color explicitColor;
   final Color inferredColor;
   final Color explicitEdgeColor;
+  final List<Color>? gradientColors;
 
   @override
   void paint(
@@ -208,9 +205,15 @@ class _HighlightSliderTrackShape extends RoundedRectSliderTrackShape {
       final right = min(trackRect.right, max(left + 3.0, trackRect.left + trackRect.width * endFrac));
       final segRect = Rect.fromLTRB(left, trackRect.top, right, trackRect.bottom);
 
-      final paint = Paint()
-        ..color = seg.source.isExplicit ? explicitColor : inferredColor
-        ..style = PaintingStyle.fill;
+      final paint = Paint()..style = PaintingStyle.fill;
+      if (gradientColors case final colors?) {
+        final alpha = seg.source.isExplicit ? 0.82 : 0.48;
+        paint.shader = LinearGradient(
+          colors: [for (final c in colors) c.withValues(alpha: alpha)],
+        ).createShader(segRect);
+      } else {
+        paint.color = seg.source.isExplicit ? explicitColor : inferredColor;
+      }
       canvas.drawRect(segRect, paint);
 
       if (seg.source.isExplicit) {
@@ -229,54 +232,74 @@ class _HighlightSliderTrackShape extends RoundedRectSliderTrackShape {
   }
 }
 
-/// 主动跳转到下一个高潮区间的轻量化按钮（用户点击才触发 seek，不自动跳转）。
-class _HighlightJumpButton extends StatelessWidget {
-  const _HighlightJumpButton({
-    required this.explicit,
-    required this.miuix,
-    required this.onTap,
-  });
+/// 音质标签旁的高潮状态与一键跳转胶囊（受「高潮段落显示」与「高潮胶囊」设置控制）。
+class HighlightPill extends StatelessWidget {
+  const HighlightPill({super.key, this.leadingGap = 6});
 
-  final bool explicit;
-  final bool miuix;
-  final VoidCallback onTap;
+  /// 与左侧音质胶囊之间的间距；显示胶囊时生效。
+  final double leadingGap;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final fg = miuix ? scheme.tertiary : const Color(0xFFFFE082);
-    final bg = miuix
-        ? scheme.tertiary.withValues(alpha: explicit ? 0.16 : 0.10)
-        : Colors.white.withValues(alpha: explicit ? 0.16 : 0.10);
-    return Tooltip(
-      message: '跳至高潮',
-      child: Material(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  explicit ? Icons.auto_awesome_rounded : Icons.bolt_rounded,
-                  size: 11,
-                  color: fg,
-                ),
-                const SizedBox(width: 2),
-                Text(
-                  '高潮',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
+    final settings = AppScope.maybeOf(context)?.settings;
+    if (settings == null) return _buildPill(context, null);
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => _buildPill(context, settings),
+    );
+  }
+
+  Widget _buildPill(BuildContext context, AppSettings? settings) {
+    final show = (settings?.showHighlight ?? true) && (settings?.showHighlightPill ?? true);
+    if (!show) return const SizedBox.shrink();
+    final player = PlayerScope.of(context);
+    final highlights = player.highlightSegments;
+    if (highlights.isEmpty) return const SizedBox.shrink();
+
+    final explicit = highlights.any((s) => s.source.isExplicit);
+    final customColor = settings?.highlightColor;
+    final m = context.miuix;
+    final accent = customColor ?? AppSettings.autoHighlightGradient.first;
+    final fg = m != null ? accent : (customColor ?? const Color(0xFFFFE082));
+    final bg = m != null
+        ? accent.withValues(alpha: explicit ? 0.16 : 0.11)
+        : (customColor ?? Colors.white).withValues(alpha: explicit ? 0.18 : 0.12);
+
+    return Padding(
+      padding: EdgeInsets.only(left: leadingGap),
+      child: Tooltip(
+        message: '跳至高潮',
+        child: Material(
+          color: bg,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => unawaited(player.seekToNextHighlight()),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: m != null ? 10 : 9,
+                vertical: m != null ? 4 : 3,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    explicit ? Icons.auto_awesome_rounded : Icons.bolt_rounded,
+                    size: m != null ? 12.5 : 11.5,
                     color: fg,
-                    height: 1.15,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 3),
+                  Text(
+                    '高潮',
+                    style: TextStyle(
+                      fontSize: m != null ? 11.5 : 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.4,
+                      color: fg,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
