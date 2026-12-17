@@ -170,7 +170,12 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
     final mask = settings.obsceneMask;
     final tintHighlights = settings.showHighlight && settings.highlightLyricColor;
     final hlSegments = tintHighlights ? player.highlightResult.segments : const <HighlightSegment>[];
-    final hlColor = settings.highlightColor ?? AppSettings.autoHighlightGradient.first;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final hlColor = AppSettings.resolveHighlightColor(
+      settings.highlightColor,
+      palette: player.palette,
+      dark: dark || m == null,
+    );
     bool inHighlight(LyricLine line) {
       if (hlSegments.isEmpty) return false;
       final mid = line.start + (line.end - line.start) ~/ 2;
@@ -344,7 +349,9 @@ class _LyricLine extends StatelessWidget {
     final sung = hl ?? (m != null ? scheme.primary : _sung);
     final baseDim = m != null ? scheme.onSurface.withValues(alpha: dark ? 0.36 : 0.34) : _dim;
     final dim = hl != null ? hl.withValues(alpha: m != null ? (dark ? 0.50 : 0.48) : 0.56) : baseDim;
-    final subActive = m != null ? scheme.onSurface.withValues(alpha: 0.78) : _sung.withValues(alpha: 0.8);
+    final subActive = hl != null
+        ? hl.withValues(alpha: m != null ? 0.86 : 0.88)
+        : (m != null ? scheme.onSurface.withValues(alpha: 0.78) : _sung.withValues(alpha: 0.8));
     // 距离淡出直接乘进文字颜色，不建离屏层；用补间让切行时平滑过渡。
     return TweenAnimationBuilder<double>(
       tween: Tween(end: fade),

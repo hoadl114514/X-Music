@@ -64,11 +64,14 @@ class _SeekBarState extends State<SeekBar> {
     final thumbColor = m != null ? scheme.primary : Colors.white;
     final overlayColor = m != null ? scheme.primary.withValues(alpha: 0.14) : Colors.white12;
 
-    final baseColor = customColor ?? AppSettings.autoHighlightGradient.first;
+    final baseColor = AppSettings.resolveHighlightColor(
+      customColor,
+      palette: player.palette,
+      dark: dark || m == null,
+    );
     final explicitHighlightColor = baseColor.withValues(alpha: m != null ? (dark ? 0.78 : 0.72) : 0.82);
     final inferredHighlightColor = baseColor.withValues(alpha: m != null ? (dark ? 0.42 : 0.36) : 0.46);
-    final explicitEdgeColor = customColor ?? AppSettings.autoHighlightGradient.first;
-    final gradientColors = customColor == null ? AppSettings.autoHighlightGradient : null;
+    final explicitEdgeColor = baseColor;
 
     final elapsed = Text(formatDuration(total * value), style: timeStyle);
     final remaining = Text('-${formatDuration(total * (1 - value))}', style: timeStyle);
@@ -86,7 +89,6 @@ class _SeekBarState extends State<SeekBar> {
               explicitColor: explicitHighlightColor,
               inferredColor: inferredHighlightColor,
               explicitEdgeColor: explicitEdgeColor,
-              gradientColors: gradientColors,
             ),
             thumbColor: thumbColor,
             overlayColor: overlayColor,
@@ -140,7 +142,6 @@ class _HighlightSliderTrackShape extends RoundedRectSliderTrackShape {
     required this.explicitColor,
     required this.inferredColor,
     required this.explicitEdgeColor,
-    this.gradientColors,
   });
 
   final List<HighlightSegment> segments;
@@ -148,7 +149,6 @@ class _HighlightSliderTrackShape extends RoundedRectSliderTrackShape {
   final Color explicitColor;
   final Color inferredColor;
   final Color explicitEdgeColor;
-  final List<Color>? gradientColors;
 
   @override
   void paint(
@@ -205,15 +205,9 @@ class _HighlightSliderTrackShape extends RoundedRectSliderTrackShape {
       final right = min(trackRect.right, max(left + 3.0, trackRect.left + trackRect.width * endFrac));
       final segRect = Rect.fromLTRB(left, trackRect.top, right, trackRect.bottom);
 
-      final paint = Paint()..style = PaintingStyle.fill;
-      if (gradientColors case final colors?) {
-        final alpha = seg.source.isExplicit ? 0.82 : 0.48;
-        paint.shader = LinearGradient(
-          colors: [for (final c in colors) c.withValues(alpha: alpha)],
-        ).createShader(segRect);
-      } else {
-        paint.color = seg.source.isExplicit ? explicitColor : inferredColor;
-      }
+      final paint = Paint()
+        ..color = seg.source.isExplicit ? explicitColor : inferredColor
+        ..style = PaintingStyle.fill;
       canvas.drawRect(segRect, paint);
 
       if (seg.source.isExplicit) {
@@ -250,20 +244,24 @@ class HighlightPill extends StatelessWidget {
   }
 
   Widget _buildPill(BuildContext context, AppSettings? settings) {
-    final show = (settings?.showHighlight ?? true) && (settings?.showHighlightPill ?? true);
+    final show = (settings?.showHighlight ?? true) && (settings?.showHighlightPill ?? false);
     if (!show) return const SizedBox.shrink();
     final player = PlayerScope.of(context);
     final highlights = player.highlightSegments;
     if (highlights.isEmpty) return const SizedBox.shrink();
 
     final explicit = highlights.any((s) => s.source.isExplicit);
-    final customColor = settings?.highlightColor;
     final m = context.miuix;
-    final accent = customColor ?? AppSettings.autoHighlightGradient.first;
-    final fg = m != null ? accent : (customColor ?? const Color(0xFFFFE082));
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppSettings.resolveHighlightColor(
+      settings?.highlightColor,
+      palette: player.palette,
+      dark: dark || m == null,
+    );
+    final fg = accent;
     final bg = m != null
         ? accent.withValues(alpha: explicit ? 0.16 : 0.11)
-        : (customColor ?? Colors.white).withValues(alpha: explicit ? 0.18 : 0.12);
+        : accent.withValues(alpha: explicit ? 0.20 : 0.14);
 
     return Padding(
       padding: EdgeInsets.only(left: leadingGap),

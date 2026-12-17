@@ -256,11 +256,39 @@ class AppSettings extends ChangeNotifier {
     ('樱花粉', Color(0xFFEC5F95)),
   ];
 
-  /// 自动渐变高潮色的起止色。
-  static const List<Color> autoHighlightGradient = [
+  /// 「跟随封面」选项图标使用的示意渐变色。
+  static const List<Color> coverHighlightPreviewGradient = [
     Color(0xFFF59E0B),
     Color(0xFF9B6BFF),
   ];
+
+  /// 根据当前设置与歌曲封面主色解析最终高潮颜色：
+  /// - 用户选了预设或自定义色时直接返回；
+  /// - 为 null（跟随封面）时从 [palette] 取最鲜明的主色，并按明暗背景调整可读性。
+  static Color resolveHighlightColor(
+    Color? customColor, {
+    required List<Color> palette,
+    required bool dark,
+  }) {
+    if (customColor != null) return customColor;
+    Color? picked;
+    var bestScore = -1.0;
+    for (final c in palette) {
+      final hsl = HSLColor.fromColor(c);
+      // 优先选择饱和度高、不过暗也不过白的主色。
+      final lPenalty = (hsl.lightness - 0.5).abs();
+      final score = hsl.saturation * 1.4 - lPenalty * 0.5;
+      if (score > bestScore) {
+        bestScore = score;
+        picked = c;
+      }
+    }
+    final base = picked ?? highlightColors.first.$2;
+    final hsl = HSLColor.fromColor(base);
+    final sat = hsl.saturation < 0.08 ? hsl.saturation : hsl.saturation.clamp(0.45, 0.92);
+    final light = dark ? hsl.lightness.clamp(0.58, 0.78) : hsl.lightness.clamp(0.36, 0.54);
+    return hsl.withSaturation(sat).withLightness(light).toColor();
+  }
 
   /// 高潮段落显示开关（进度条标记与分析展示），默认开。
   bool get showHighlight => _prefs.getBool(_kShowHighlight) ?? true;
@@ -270,11 +298,11 @@ class AppSettings extends ChangeNotifier {
   bool get highlightLyricColor => _prefs.getBool(_kHighlightLyricColor) ?? true;
   set highlightLyricColor(bool v) => _set(() => _prefs.setBool(_kHighlightLyricColor, v));
 
-  /// 在播放页音质标签旁显示高潮状态与一键跳转胶囊，默认开。
-  bool get showHighlightPill => _prefs.getBool(_kShowHighlightPill) ?? true;
+  /// 在播放页音质标签旁显示高潮状态与一键跳转胶囊，默认关。
+  bool get showHighlightPill => _prefs.getBool(_kShowHighlightPill) ?? false;
   set showHighlightPill(bool v) => _set(() => _prefs.setBool(_kShowHighlightPill, v));
 
-  /// 高潮颜色；为 null 时表示使用默认的自动渐变色。
+  /// 高潮颜色；为 null 时表示跟随当前歌曲封面取色。
   Color? get highlightColor {
     final v = _prefs.getInt(_kHighlightColor);
     return v == null ? null : Color(v);

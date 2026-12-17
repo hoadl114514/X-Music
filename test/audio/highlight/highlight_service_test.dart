@@ -16,7 +16,6 @@ import 'package:netease_client/pages/now_playing/player_controls.dart';
 import 'package:netease_client/pages/settings_page.dart';
 import 'package:netease_client/state/player_controller.dart';
 import 'package:netease_client/state/settings.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/fakes.dart';
 
@@ -223,35 +222,33 @@ void main() {
   });
 
   group('PlayerController 与 SeekBar 集成', () {
-    testWidgets('有高潮时显示跳转按钮且点击才 seek，试听坐标正确映射，无高潮时不显示按钮', (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final settings = await AppSettings.load();
-      final engine = FakeEngine();
-      final backend = FakeBackend();
+    testWidgets('高潮胶囊默认关闭，开启后显示且点击才 seek，试听坐标正确映射', (tester) async {
+      final f = await fakeServices();
+      addTearDown(f.services.dispose);
+      final settings = f.services.settings;
+      final backend = f.backend;
+      final player = f.services.player;
       backend.lyricsMap[('1', LyricSource.netease)] = _chorusLyrics();
       // 歌曲 2 无歌词，无高潮。
       // 歌曲 3 是试听歌曲：试听 35..70s，歌词高潮 40..62s -> 映射后为 5..27s。
       backend.lyricsMap[('3', LyricSource.netease)] = _chorusLyrics();
       backend.trials['3'] = (start: const Duration(seconds: 35), end: const Duration(seconds: 70));
 
-      final player = PlayerController(
-        engine: engine,
-        backend: backend,
-        settings: settings,
-        data: DataCache(),
-      );
-      addTearDown(player.dispose);
+      expect(settings.showHighlightPill, isFalse);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: PlayerScope(
-              controller: player,
-              child: PlayerTickScope(
+        AppScope(
+          services: f.services,
+          child: MaterialApp(
+            home: Scaffold(
+              body: PlayerScope(
                 controller: player,
-                child: const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: SeekBar(center: HighlightPill()),
+                child: PlayerTickScope(
+                  controller: player,
+                  child: const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: SeekBar(center: HighlightPill()),
+                  ),
                 ),
               ),
             ),
@@ -259,7 +256,7 @@ void main() {
         ),
       );
 
-      // 播放歌曲 1：解析出 40..62s 副歌，不自动跳转。
+      // 播放歌曲 1：默认关闭高潮胶囊时不显示按钮。
       await player.playQueue([
         song('1', seconds: 180),
         song('2', seconds: 180),
@@ -271,9 +268,13 @@ void main() {
       expect(player.position, Duration.zero);
       expect(player.highlightSegments.length, 1);
       expect(player.highlightSegments.first.start, const Duration(seconds: 40));
+      expect(find.byTooltip('跳至高潮'), findsNothing);
+
+      // 开启高潮胶囊后显示，点击才主动 seek 到 40s。
+      settings.showHighlightPill = true;
+      await tester.pump();
       expect(find.byTooltip('跳至高潮'), findsOneWidget);
 
-      // 用户点击高潮胶囊才主动 seek 到 40s。
       await tester.tap(find.byTooltip('跳至高潮'));
       await tester.pump();
       expect(player.position, const Duration(seconds: 40));
@@ -297,10 +298,26 @@ void main() {
       expect(player.position, const Duration(seconds: 5));
     });
 
-    testWidgets('主题设置包含高潮显示开关与自定义颜色选择（主题色与高潮色）', (tester) async {
+    testWidgets('主题设置包含高潮显示开关、跟随封面取色与自定义颜色选择', (tester) async {
       final f = await fakeServices();
       addTearDown(f.services.dispose);
       final settings = f.services.settings;
+
+      // 跟随封面取色：根据歌曲封面主色生成高潮色。
+      final coverBlue = AppSettings.resolveHighlightColor(
+        null,
+        palette: const [Color(0xFF222222), Color(0xFF1E88E5)],
+        dark: true,
+      );
+      expect(HSLColor.fromColor(coverBlue).hue, inInclusiveRange(195, 225));
+      expect(
+        AppSettings.resolveHighlightColor(
+          const Color(0xFFFF5500),
+          palette: const [Color(0xFF1E88E5)],
+          dark: true,
+        ),
+        const Color(0xFFFF5500),
+      );
 
       await tester.pumpWidget(
         AppScope(
@@ -329,6 +346,7 @@ void main() {
       expect(find.text('高潮段落显示'), findsOneWidget);
       expect(find.text('歌词高潮变色'), findsOneWidget);
       expect(find.text('高潮胶囊'), findsOneWidget);
+      expect(settings.showHighlightPill, isFalse);
 
       await tester.tap(find.byTooltip('自定义高潮颜色'));
       await tester.pumpAndSettle();
@@ -339,15 +357,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.highlightColor, const Color(0xFFFF5500));
 
-      // 切回自动渐变。
-      await tester.tap(find.byTooltip('自动渐变'));
+      // 切回跟随封面。
+      await tester.tap(find.byTooltip('跟随封面'));
       await tester.pump();
       expect(settings.highlightColor, isNull);
 
-      // 关闭高潮胶囊开关。
+      // 打开高潮胶囊开关。
       await tester.tap(find.text('高潮胶囊'));
       await tester.pump();
-      expect(settings.showHighlightPill, isFalse);
+      expect(settings.showHighlightPill, isTrue);
     });
   });
 }

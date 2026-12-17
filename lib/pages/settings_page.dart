@@ -405,8 +405,8 @@ class ThemeSettingsPage extends StatelessWidget {
               title: const Text('高潮颜色'),
               subtitle: swatches([
                 _GradientDot(
-                  name: '自动渐变',
-                  colors: AppSettings.autoHighlightGradient,
+                  name: '跟随封面',
+                  colors: AppSettings.coverHighlightPreviewGradient,
                   selected: settings.showHighlight && hlColor == null,
                   enabled: settings.showHighlight,
                   onTap: () => settings.highlightColor = null,
