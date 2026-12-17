@@ -107,7 +107,7 @@ class HighlightCache {
         // 缓存写失败不影响播放和展示。
       } finally {
         if (identical(_pendingWrites[key], next)) {
-          _pendingWrites.remove(key);
+          unawaited(_pendingWrites.remove(key));
         }
       }
     }();
