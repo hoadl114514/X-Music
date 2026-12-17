@@ -233,32 +233,27 @@ class _SvPalette extends StatelessWidget {
   final HSVColor hsv;
   final void Function(double s, double v) onChanged;
 
-  void _handle(Offset local, Size size) {
-    final s = (local.dx / size.width).clamp(0.0, 1.0);
-    final v = (1.0 - local.dy / size.height).clamp(0.0, 1.0);
+  static const _size = Size(280, 168);
+
+  void _handle(Offset local) {
+    final s = (local.dx / _size.width).clamp(0.0, 1.0);
+    final v = (1.0 - local.dy / _size.height).clamp(0.0, 1.0);
     onChanged(s, v);
   }
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final size = Size(constraints.maxWidth, 168);
-        return GestureDetector(
-          onPanDown: (d) => _handle(d.localPosition, size),
-          onPanUpdate: (d) => _handle(d.localPosition, size),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: SizedBox(
-              width: size.width,
-              height: size.height,
-              child: CustomPaint(
-                painter: _SvPainter(hsv: hsv),
-              ),
-            ),
-          ),
-        );
-      },
+    return GestureDetector(
+      onPanDown: (d) => _handle(d.localPosition),
+      onPanUpdate: (d) => _handle(d.localPosition),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(
+          width: _size.width,
+          height: _size.height,
+          child: CustomPaint(painter: _SvPainter(hsv: hsv)),
+        ),
+      ),
     );
   }
 }
@@ -319,25 +314,22 @@ class _HueBar extends StatelessWidget {
   final double hue;
   final ValueChanged<double> onChanged;
 
-  void _handle(Offset local, double width) {
-    onChanged(((local.dx / width).clamp(0.0, 1.0)) * 360.0);
+  static const _width = 280.0;
+
+  void _handle(Offset local) {
+    onChanged(((local.dx / _width).clamp(0.0, 1.0)) * 360.0);
   }
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        return GestureDetector(
-          onPanDown: (d) => _handle(d.localPosition, width),
-          onPanUpdate: (d) => _handle(d.localPosition, width),
-          child: SizedBox(
-            height: 26,
-            width: width,
-            child: CustomPaint(painter: _HuePainter(hue: hue)),
-          ),
-        );
-      },
+    return GestureDetector(
+      onPanDown: (d) => _handle(d.localPosition),
+      onPanUpdate: (d) => _handle(d.localPosition),
+      child: SizedBox(
+        height: 26,
+        width: _width,
+        child: CustomPaint(painter: _HuePainter(hue: hue)),
+      ),
     );
   }
 }
