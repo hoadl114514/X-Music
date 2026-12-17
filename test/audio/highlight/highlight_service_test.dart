@@ -255,6 +255,7 @@ void main() {
 
       // 第一批解码到 70s，包含第一处高潮（35..55s）-> 立即发布 provisional。
       capturedProgress!(makeTrack(70, const [(35, 55)]));
+      await Future<void>.delayed(const Duration(milliseconds: 120));
       expect(service.current.status, HighlightStatus.provisional);
       expect(service.current.complete, isFalse);
       expect(service.current.segments.length, 1);
@@ -262,12 +263,14 @@ void main() {
 
       // 第二批解码到 145s，新增第二处高潮（105..125s）-> 立即更新为 2 段。
       capturedProgress!(makeTrack(145, const [(35, 55), (105, 125)]));
+      await Future<void>.delayed(const Duration(milliseconds: 120));
       expect(service.current.status, HighlightStatus.provisional);
       expect(service.current.segments.length, 2);
 
       // 整首解码完成后转为 completed。
       finishGate.complete(makeTrack(180, const [(35, 55), (105, 125)]));
       await future;
+      await Future<void>.delayed(const Duration(milliseconds: 120));
       expect(service.current.status, HighlightStatus.completed);
       expect(service.current.complete, isTrue);
       expect(service.current.segments.length, 2);
@@ -303,7 +306,7 @@ void main() {
       await part.writeAsBytes(List.filled(600 * 1024, 1), flush: true);
 
       slot.progressed(part, 1024 * 1024, 512 * 1024);
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await Future<void>.delayed(const Duration(milliseconds: 150));
 
       expect(backend.calls.length, 1);
       expect(backend.calls.first.$3, 512 * 1024);

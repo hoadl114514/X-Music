@@ -2,6 +2,7 @@ package io.github.hoadl114514.netease_client
 
 import android.media.AudioFormat
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.Build
@@ -21,14 +22,14 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * 离线完整缓存或增量 `.part` 音频特征提取通道（Android MediaExtractor + MediaCodec）。
+ * 离线完整缓存或增量 `.part` 音频特征提取通道（Android MediaExtractor + 纯软件 MediaCodec）。
  *
- * - 独立于 just_audio 渲染链，在低优先级单线程后台运行（并发上限 1）。
+ * - 独立于 just_audio 渲染链，显式选用纯软件解码器（避免与播放器的硬件/DSP 解码器冲突导致静音）。
+ * - 在最低优先级单线程后台运行（并发上限 1），并周期性让出 CPU，优先保障播放流畅。
  * - 降采样到 22050 Hz 单声道，FFT 2048、hop 512，按 250ms 聚合 RMS / Spectral Flux / Bass。
  * - 解码期间每累计一段新特征即通过 `onProgress` 回调通知 Dart 层实时定位并展示高潮。
  * - 不经 MethodChannel 传原始 PCM，只返回紧凑的 FloatArray 特征数组和解码时长。
@@ -38,7 +39,7 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread({
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST)
             runnable.run()
         }, "xmusic-highlight-audio").apply { isDaemon = true }
     }
@@ -103,6 +104,36 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
         channel.setMethodCallHandler(null)
     }
 
+    /**
+     * 显式寻找支持 [mime] 的纯软件解码器（如 `c2.android.*` / `OMX.google.*`），
+     * 绝不抢占硬件/DSP 解码器实例，防止导致正在播放的音频静音或卡顿。
+     */
+    private fun findSoftwareDecoderName(mime: String): String? {
+        val list = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        var fallback: String? = null
+        for (info in list) {
+            if (info.isEncoder) continue
+            val supportsMime = info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+            if (!supportsMime) continue
+            val name = info.name
+            val isSoft = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                info.isSoftwareOnly
+            } else {
+                name.startsWith("OMX.google.", ignoreCase = true) ||
+                    name.startsWith("c2.android.", ignoreCase = true)
+            }
+            if (isSoft) {
+                if (name.startsWith("c2.android.", ignoreCase = true) ||
+                    name.startsWith("OMX.google.", ignoreCase = true)
+                ) {
+                    return name
+                }
+                if (fallback == null) fallback = name
+            }
+        }
+        return fallback
+    }
+
     private fun extract(
         filePath: String,
         taskId: Int,
@@ -136,9 +167,10 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
             }
             if (trackIndex < 0 || trackFormat == null) return null
             val mime = trackFormat.getString(MediaFormat.KEY_MIME) ?: return null
+            val decoderName = findSoftwareDecoderName(mime) ?: return null
 
             extractor.selectTrack(trackIndex)
-            codec = MediaCodec.createDecoderByType(mime)
+            codec = MediaCodec.createByCodecName(decoderName)
             codec.configure(trackFormat, null, null, 0)
             codec.start()
 
@@ -167,6 +199,7 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
             var inputEos = false
             var outputEos = false
             var decodedFramesTotal = 0L
+            var decodedBuffers = 0
 
             // 线性重采样状态（源采样率 -> 22050 Hz）。
             var resamplePos = 0.0
@@ -264,6 +297,8 @@ class AudioHighlightChannel(messenger: BinaryMessenger) : MethodChannel.MethodCa
                             }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
+                        decodedBuffers++
+                        if ((decodedBuffers and 31) == 0) Thread.yield()
                         if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                             outputEos = true
                         }

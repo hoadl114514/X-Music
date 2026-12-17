@@ -212,7 +212,7 @@ class _Writer {
   int length;
   final IOSink _sink;
   Future<void>? _stopped;
-  Future<void>? _flushing;
+  bool _checkingProgress = false;
   int _lastCheckpoint;
 
   void add(List<int> data) {
@@ -227,34 +227,29 @@ class _Writer {
     slot.grew(total, length);
     if (length == total) {
       unawaited(stop());
-    } else if (_flushing == null && length - _lastCheckpoint >= _checkpointBytes) {
-      final snap = length;
-      _flushing = _flushCheckpoint(snap);
+    } else if (!_checkingProgress && length - _lastCheckpoint >= _checkpointBytes) {
+      _checkingProgress = true;
+      unawaited(_emitDiskProgress());
     }
   }
 
-  Future<void> _flushCheckpoint(int snapLength) async {
+  /// 不在边播边写过程中调 `_sink.flush()`（避免阻塞转发流），仅异步查询已落盘字节数。
+  Future<void> _emitDiskProgress() async {
     try {
-      await _sink.flush();
-      if (_stopped == null) {
-        _lastCheckpoint = snapLength;
-        slot.progressed(file, total, snapLength);
+      final diskBytes = await file.length();
+      if (_stopped == null && diskBytes > _lastCheckpoint) {
+        _lastCheckpoint = diskBytes;
+        slot.progressed(file, total, diskBytes);
       }
     } catch (_) {
-      // 检查点 flush 失败不影响播放与继续下载。
+      // 查询失败不影响播放与下载。
     } finally {
-      _flushing = null;
+      _checkingProgress = false;
     }
   }
 
   /// 停止写入并落盘；写满了就转正。可以重复调用。
   Future<void> stop() => _stopped ??= () async {
-    final pendingFlush = _flushing;
-    if (pendingFlush != null) {
-      try {
-        await pendingFlush;
-      } catch (_) {}
-    }
     var flushed = false;
     try {
       await _sink.flush();

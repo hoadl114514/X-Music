@@ -106,7 +106,7 @@ class HighlightService extends ChangeNotifier {
     _audioDone = false;
     _lastPartAnalyzedBytes = 0;
     _partDecodeUnsupported = false;
-    _rebuildAndPublish();
+    unawaited(_rebuildAndPublish());
   }
 
   /// 提交当前歌曲的歌词进行分析（支持手动切源后更新）。
@@ -123,7 +123,7 @@ class HighlightService extends ChangeNotifier {
     if (lyrics.isEmpty) {
       _lyricSegments = const [];
       _lyricDone = true;
-      _rebuildAndPublish();
+      await _rebuildAndPublish();
       return;
     }
 
@@ -161,13 +161,13 @@ class HighlightService extends ChangeNotifier {
       if (_isStale(songId, generation)) return;
       _lyricSegments = segments;
       _lyricDone = true;
-      _rebuildAndPublish();
+      await _rebuildAndPublish();
     } catch (_) {
       // 歌词分析失败静默降级，不影响播放。
       if (_isStale(songId, generation)) return;
       _lyricSegments = const [];
       _lyricDone = true;
-      _rebuildAndPublish();
+      await _rebuildAndPublish();
     }
   }
 
@@ -204,7 +204,7 @@ class HighlightService extends ChangeNotifier {
         _audioSegments = cached.segments;
         _audioProvisional = false;
         _audioDone = true;
-        _rebuildAndPublish();
+        await _rebuildAndPublish();
         return;
       }
 
@@ -224,16 +224,22 @@ class HighlightService extends ChangeNotifier {
       if (track == null) {
         _audioProvisional = false;
         _audioDone = true;
-        _rebuildAndPublish();
+        await _rebuildAndPublish();
         return;
       }
 
       _audioTrack = track;
       _audioProvisional = false;
-      final pureAudioSegments = AudioHighlightAnalyzer.scoreFeatures(
-        track,
-        songDuration: _songDuration,
-      );
+      final pureAudioSegments = track.frameCount > 120
+          ? await compute(_scoreAudioIsolate, (
+              track: track,
+              lyricCandidates: const <HighlightSegment>[],
+              lyricLines: const <LyricLine>[],
+              songDuration: _songDuration,
+              provisional: false,
+            ))
+          : AudioHighlightAnalyzer.scoreFeatures(track, songDuration: _songDuration);
+      if (_isStale(songId, generation)) return;
       _audioSegments = pureAudioSegments;
       _audioDone = true;
 
@@ -247,13 +253,13 @@ class HighlightService extends ChangeNotifier {
         complete: true,
       );
       unawaited(_cache?.writeAudio(songId, fp, toCache));
-      _rebuildAndPublish();
+      await _rebuildAndPublish();
     } catch (_) {
       // 音频分析失败静默降级，退回歌词候选。
       if (_isStale(songId, generation)) return;
       _audioProvisional = false;
       _audioDone = true;
-      _rebuildAndPublish();
+      await _rebuildAndPublish();
     }
   }
 
@@ -302,7 +308,7 @@ class HighlightService extends ChangeNotifier {
 
       _audioTrack = track;
       _audioProvisional = true;
-      _rebuildAndPublish();
+      await _rebuildAndPublish();
     } catch (_) {
       _partDecodeUnsupported = true;
     }
@@ -318,7 +324,7 @@ class HighlightService extends ChangeNotifier {
     if (_audioTrack != null && partial.frameCount <= _audioTrack!.frameCount) return;
     _audioTrack = partial;
     _audioProvisional = true;
-    _rebuildAndPublish();
+    unawaited(_rebuildAndPublish());
   }
 
   void _onCacheCompleted(AudioCacheCompletedEvent event) {
@@ -348,25 +354,57 @@ class HighlightService extends ChangeNotifier {
     );
   }
 
-  void _rebuildAndPublish() {
+  Future<void> _rebuildAndPublish() {
     final songId = _songId;
-    if (songId == null || _disposed) return;
+    if (songId == null || _disposed) return Future.value();
 
-    final List<HighlightSegment> finalSegments;
-    if (_audioTrack != null) {
-      finalSegments = AudioHighlightAnalyzer.scoreFeatures(
-        _audioTrack!,
+    if (_audioTrack case final track?) {
+      if (track.frameCount > 120) {
+        return _scoreAudioAsync(songId, _generation, track);
+      }
+      final segs = AudioHighlightAnalyzer.scoreFeatures(
+        track,
         lyricCandidates: _lyricSegments,
         lyricLines: _currentLyrics.lines,
         songDuration: _songDuration,
         provisional: _audioProvisional,
       );
-    } else if (_audioSegments.isNotEmpty) {
-      finalSegments = _mergeCachedAudioAndLyrics(_audioSegments, _lyricSegments);
-    } else {
-      finalSegments = _lyricSegments;
+      _publishResolved(songId, segs);
+      return Future.value();
     }
 
+    final finalSegments = _audioSegments.isNotEmpty
+        ? _mergeCachedAudioAndLyrics(_audioSegments, _lyricSegments)
+        : _lyricSegments;
+    _publishResolved(songId, finalSegments);
+    return Future.value();
+  }
+
+  int _scoreSeq = 0;
+
+  Future<void> _scoreAudioAsync(String songId, int generation, AudioFeatureTrack track) async {
+    final seq = ++_scoreSeq;
+    final provisional = _audioProvisional;
+    final lyrics = List<HighlightSegment>.of(_lyricSegments);
+    final lines = List<LyricLine>.of(_currentLyrics.lines);
+    final dur = _songDuration;
+    try {
+      final segs = await compute(_scoreAudioIsolate, (
+        track: track,
+        lyricCandidates: lyrics,
+        lyricLines: lines,
+        songDuration: dur,
+        provisional: provisional,
+      ));
+      if (_isStale(songId, generation) || seq != _scoreSeq) return;
+      _publishResolved(songId, segs);
+    } catch (_) {
+      // 评分失败静默降级。
+    }
+  }
+
+  void _publishResolved(String songId, List<HighlightSegment> finalSegments) {
+    if (_disposed || _songId != songId) return;
     final HighlightStatus status;
     if (_audioProvisional && !_audioDone) {
       status = HighlightStatus.provisional;
@@ -460,3 +498,20 @@ class HighlightService extends ChangeNotifier {
 
 List<HighlightSegment> _analyzeLyricsIsolate(({Lyrics lyrics, Duration? duration}) input) =>
     LyricHighlightAnalyzer.analyze(input.lyrics, songDuration: input.duration);
+
+List<HighlightSegment> _scoreAudioIsolate(
+  ({
+    AudioFeatureTrack track,
+    List<HighlightSegment> lyricCandidates,
+    List<LyricLine> lyricLines,
+    Duration? songDuration,
+    bool provisional,
+  })
+  input,
+) => AudioHighlightAnalyzer.scoreFeatures(
+  input.track,
+  lyricCandidates: input.lyricCandidates,
+  lyricLines: input.lyricLines,
+  songDuration: input.songDuration,
+  provisional: input.provisional,
+);
