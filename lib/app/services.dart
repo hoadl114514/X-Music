@@ -7,6 +7,8 @@ import '../api/netease_api.dart';
 import '../audio/audio_cache.dart';
 import '../audio/audio_engine.dart';
 import '../audio/audio_output.dart';
+import '../audio/highlight/audio_highlight_analyzer.dart';
+import '../audio/highlight/highlight_service.dart';
 import '../audio/listen_cache.dart';
 import '../audio/system_media.dart';
 import '../data/track_cache.dart';
@@ -28,11 +30,13 @@ class AppServices {
     required this.account,
     required this.player,
     this.audioCache,
+    HighlightService? highlights,
     PlaylistTracks? tracks,
     DataCache? data,
     this.listenCache,
     this.updates,
-  }) : tracks = tracks ?? PlaylistTracks(api),
+  }) : highlights = highlights ?? player.highlights,
+       tracks = tracks ?? PlaylistTracks(api),
        data = data ?? DataCache();
 
   /// 正式环境：真实网络 + just_audio。
@@ -59,6 +63,11 @@ class AppServices {
     listenCache.audio = audioCache;
     unawaited(listenCache.refresh());
     unawaited(audioCache.init());
+    final highlights = HighlightService(
+      data: data,
+      audioCache: audioCache,
+      audioBackend: const PlatformAudioFeatureBackend(),
+    );
     await JustAudioEngine.configureSession(mixWithOthers: settings.mixWithOthers);
     final player = PlayerController(
       engine: JustAudioEngine(mixWithOthers: () => settings.mixWithOthers),
@@ -66,6 +75,7 @@ class AppServices {
       settings: settings,
       cache: audioCache,
       data: data,
+      highlights: highlights,
       output: const AudioOutput(),
     );
     // 播放器建好前先把输出设置（设备、位深、采样率、USB 独占）告诉原生端。
@@ -79,6 +89,7 @@ class AppServices {
       account: account,
       player: player,
       audioCache: audioCache,
+      highlights: highlights,
       tracks: PlaylistTracks(api, store: store),
       data: data,
       listenCache: listenCache,
@@ -97,6 +108,9 @@ class AppServices {
   /// 听歌缓存。测试里为 null。
   final AudioCache? audioCache;
 
+  /// 歌曲高潮分析服务。
+  final HighlightService highlights;
+
   /// 歌单歌曲（带本地缓存）。
   final PlaylistTracks tracks;
 
@@ -112,6 +126,7 @@ class AppServices {
   void dispose() {
     listen.dispose();
     player.dispose();
+    highlights.dispose();
     audioCache?.dispose();
     listenCache?.dispose();
     account.dispose();

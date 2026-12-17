@@ -6,6 +6,23 @@ import 'package:path_provider/path_provider.dart';
 
 import '../data/models.dart';
 
+/// 完整缓存文件落盘并转正后的通知。
+class AudioCacheCompletedEvent {
+  const AudioCacheCompletedEvent({
+    required this.songId,
+    required this.quality,
+    required this.file,
+    required this.fileName,
+    required this.bytes,
+  });
+
+  final String songId;
+  final AudioQuality quality;
+  final File file;
+  final String fileName;
+  final int bytes;
+}
+
 /// 本地缓存里的一首歌。
 class CachedAudio {
   const CachedAudio(this.file, this.quality);
@@ -69,9 +86,11 @@ class CacheSlot {
         await _cache._delete(partName);
         return;
       }
-      await part.rename(file.path);
+      final target = file;
+      await part.rename(target.path);
       _cache._forget(partName);
       _cache._record(base, total);
+      _cache._emitCompleted(base, target, total);
       await _cache.prune();
     } catch (_) {
       // 改名失败（例如刚被清空）就算了，下次重新下载。
@@ -121,6 +140,11 @@ class AudioCache extends ChangeNotifier {
 
   /// 正在放的那首（文件名前缀），清理时跳过。
   String? _protected;
+
+  final _completed = StreamController<AudioCacheCompletedEvent>.broadcast();
+
+  /// 完整音频缓存文件落盘并成功转正后的低频事件流（不走 notifyListeners）。
+  Stream<AudioCacheCompletedEvent> get completed => _completed.stream;
 
   /// 上限（字节）。0 表示不缓存。
   int get limit => _limit();
@@ -255,6 +279,27 @@ class AudioCache extends ChangeNotifier {
 
   void _forget(String name) {
     if (_entries.remove(name) != null) notifyListeners();
+  }
+
+  void _emitCompleted(String name, File file, int bytes) {
+    if (_completed.isClosed) return;
+    final parsed = _parse(name);
+    if (parsed == null) return;
+    _completed.add(
+      AudioCacheCompletedEvent(
+        songId: parsed.songId,
+        quality: parsed.served,
+        file: file,
+        fileName: name,
+        bytes: bytes,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_completed.close());
+    super.dispose();
   }
 
   Future<void> _delete(String name) async {

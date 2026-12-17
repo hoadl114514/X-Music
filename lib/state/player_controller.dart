@@ -8,6 +8,8 @@ import '../audio/audio_cache.dart';
 import '../audio/audio_engine.dart';
 import '../audio/audio_output.dart';
 import '../audio/flac_probe.dart';
+import '../audio/highlight/highlight_models.dart';
+import '../audio/highlight/highlight_service.dart';
 import '../data/models.dart';
 import '../data/retry.dart';
 import '../data/track_cache.dart';
@@ -99,10 +101,13 @@ class PlayerController extends ChangeNotifier {
     required this._settings,
     this.cache,
     this.data,
+    HighlightService? highlights,
     this.output,
     this.retryDelays = defaultRetryDelays,
-  }) {
+  }) : _highlights = highlights ?? HighlightService(data: data, audioCache: cache),
+       _ownsHighlights = highlights == null {
     _applyMode(_savedMode);
+    _highlights.addListener(_onHighlightsChanged);
     _subs = [
       _engine.completed.listen((_) => _onCompleted()),
       _engine.errors.listen(_onEngineError),
@@ -115,6 +120,19 @@ class PlayerController extends ChangeNotifier {
 
   /// 音质列表、位深的本地缓存（也算在听歌缓存里）。为 null 时不缓存。
   final DataCache? data;
+
+  final HighlightService _highlights;
+  final bool _ownsHighlights;
+  int _highlightGeneration = 0;
+  bool _disposed = false;
+
+  /// 歌曲高潮分析服务。
+  HighlightService get highlights => _highlights;
+
+  void _onHighlightsChanged() {
+    if (_disposed || !_ready) return;
+    notifyListeners();
+  }
 
   /// 取音质列表：有缓存先用缓存，同时后台取最新的写回缓存。
   Future<List<QualityInfo>> _fetchQualities(String songId) async {
@@ -412,6 +430,22 @@ class PlayerController extends ChangeNotifier {
 
   Lyrics get lyrics => _lyrics;
   bool get lyricsLoading => _lyricsLoading;
+
+  /// 当前歌曲的高潮分析原始结果（全曲绝对坐标）。
+  HighlightResult get highlightResult => _highlights.current;
+
+  /// 已映射到当前播放时间轴（含试听裁剪与偏移）的高潮区间；未就绪或时长未知时为空。
+  List<HighlightSegment> get highlightSegments {
+    final cur = current;
+    if (!_ready || cur == null) return const [];
+    final res = _highlights.current;
+    if (res.songId != cur.id || res.segments.isEmpty) return const [];
+    return projectHighlightsForPlayback(
+      res.segments,
+      playbackDuration: duration,
+      trial: _trial,
+    );
+  }
 
   /// 歌词时间轴偏移。正值表示歌词提前。
   Duration get lyricOffset => _lyricOffset;
@@ -780,6 +814,12 @@ class PlayerController extends ChangeNotifier {
     _loading = true;
     _stopTicker();
     if (changingSong) {
+      _highlightGeneration++;
+      _highlights.onSongChanged(
+        songId: song.id,
+        generation: _highlightGeneration,
+        duration: song.duration,
+      );
       _qualities = const [];
       _quality = null;
       _trial = null;
@@ -795,6 +835,13 @@ class PlayerController extends ChangeNotifier {
           }),
         );
       }
+    } else {
+      _highlightGeneration++;
+      _highlights.onResourceChanged(
+        songId: song.id,
+        generation: _highlightGeneration,
+        duration: song.duration,
+      );
     }
     if (!keepLyrics) {
       _lyrics = Lyrics.empty;
@@ -900,7 +947,20 @@ class PlayerController extends ChangeNotifier {
     _quality = local.quality;
     _trial = null;
     if (offline) _notices.add('网络不可用，正在播放本地缓存（${local.quality.label}）');
+    final cur = current;
+    final gen = _highlightGeneration;
     await _loaded();
+    if (!_disposed && cur != null && current?.id == cur.id && gen == _highlightGeneration) {
+      unawaited(
+        _highlights.submitAudioFile(
+          songId: cur.id,
+          generation: gen,
+          file: local.file,
+          quality: local.quality,
+          songDuration: cur.duration,
+        ),
+      );
+    }
   }
 
   /// 地址装进内核之后：标记就绪，按需开始播放。
@@ -932,7 +992,7 @@ class PlayerController extends ChangeNotifier {
     List<LyricSource>? order,
   }) async {
     final request = ++_lyricsRequest;
-    bool stale() => request != _lyricsRequest || current?.id != song.id;
+    bool stale() => _disposed || request != _lyricsRequest || current?.id != song.id;
     _lyricsLoading = true;
     try {
       final l = await _backend.lyrics(song, source, fallback: fallback, order: order);
@@ -942,6 +1002,14 @@ class PlayerController extends ChangeNotifier {
         return;
       }
       _lyrics = l;
+      unawaited(
+        _highlights.submitLyrics(
+          songId: song.id,
+          generation: _highlightGeneration,
+          lyrics: l,
+          songDuration: song.duration,
+        ),
+      );
     } catch (e) {
       if (stale()) return;
       if (!fallback) {
@@ -1088,6 +1156,16 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> seekBy(Duration delta) => seek(_position + delta);
 
+  /// 用户主动跳转到下一个高潮候选起点（无后续候选时回到第一个）。
+  Future<void> seekToNextHighlight() {
+    final next = pickNextHighlight(highlightSegments, _position);
+    if (next == null) return Future.value();
+    return seek(next.start);
+  }
+
+  /// 用户主动跳转到指定高潮区间起点。
+  Future<void> seekToHighlight(HighlightSegment segment) => seek(segment.start);
+
   /// 切换音质并设为默认（移动网络下设为移动网络音质）。保持进度和播放状态。
   Future<void> setQuality(AudioQuality q) {
     if (_onCellular) {
@@ -1148,6 +1226,9 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _highlights.removeListener(_onHighlightsChanged);
+    if (_ownsHighlights) _highlights.dispose();
     _stopTicker();
     _ticks.dispose();
     _retryTimer?.cancel();

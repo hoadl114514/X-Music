@@ -224,10 +224,12 @@ class _Writer {
 
   /// 停止写入并落盘；写满了就转正。可以重复调用。
   Future<void> stop() => _stopped ??= () async {
+    var flushed = false;
     try {
       await _sink.flush();
       await _sink.close();
+      flushed = true;
     } catch (_) {}
-    if (length == total) await slot.completed(file, total);
+    if (flushed && length == total) await slot.completed(file, total);
   }();
 }

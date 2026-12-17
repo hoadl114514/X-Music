@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
+import '../../audio/highlight/highlight_models.dart';
 import '../../data/format.dart';
 import '../../state/player_controller.dart';
 import '../../theme/miuix_theme.dart';
@@ -27,6 +31,7 @@ class _SeekBarState extends State<SeekBar> {
     final player = PlayerScope.ticking(context);
     final total = player.duration;
     final value = _dragging ?? player.progress;
+    final highlights = player.highlightSegments;
     final m = context.miuix;
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -46,8 +51,33 @@ class _SeekBarState extends State<SeekBar> {
     final thumbColor = m != null ? scheme.primary : Colors.white;
     final overlayColor = m != null ? scheme.primary.withValues(alpha: 0.14) : Colors.white12;
 
+    final explicitHighlightColor = m != null
+        ? scheme.tertiary.withValues(alpha: dark ? 0.72 : 0.65)
+        : const Color(0xFFFFD54F).withValues(alpha: 0.78);
+    final inferredHighlightColor = m != null
+        ? scheme.tertiary.withValues(alpha: dark ? 0.36 : 0.32)
+        : const Color(0xFFFFD54F).withValues(alpha: 0.42);
+    final explicitEdgeColor = m != null
+        ? scheme.tertiary
+        : const Color(0xFFFFE082);
+
     final elapsed = Text(formatDuration(total * value), style: timeStyle);
     final remaining = Text('-${formatDuration(total * (1 - value))}', style: timeStyle);
+
+    final leftSlot = highlights.isEmpty
+        ? elapsed
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              elapsed,
+              const SizedBox(width: 6),
+              _HighlightJumpButton(
+                explicit: highlights.any((s) => s.source.isExplicit),
+                miuix: m != null,
+                onTap: () => unawaited(player.seekToNextHighlight()),
+              ),
+            ],
+          );
 
     return Column(
       children: [
@@ -56,7 +86,13 @@ class _SeekBarState extends State<SeekBar> {
             trackHeight: trackHeight,
             activeTrackColor: activeTrack,
             inactiveTrackColor: inactiveTrack,
-            trackShape: const RoundedRectSliderTrackShape(),
+            trackShape: _HighlightSliderTrackShape(
+              segments: highlights,
+              totalDuration: total,
+              explicitColor: explicitHighlightColor,
+              inferredColor: inferredHighlightColor,
+              explicitEdgeColor: explicitEdgeColor,
+            ),
             thumbColor: thumbColor,
             overlayColor: overlayColor,
             thumbShape: RoundSliderThumbShape(
@@ -83,7 +119,7 @@ class _SeekBarState extends State<SeekBar> {
           Row(
             children: [
               Expanded(
-                child: Align(alignment: Alignment.centerLeft, child: elapsed),
+                child: Align(alignment: Alignment.centerLeft, child: leftSlot),
               ),
               widget.center!,
               Expanded(
@@ -94,9 +130,157 @@ class _SeekBarState extends State<SeekBar> {
         else
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [elapsed, remaining],
+            children: [leftSlot, remaining],
           ),
       ],
+    );
+  }
+}
+
+/// 在实际轨道 rect 上绘制高潮候选区间：明确标签与推测候选视觉可区分，无候选时与原轨道完全一致。
+class _HighlightSliderTrackShape extends RoundedRectSliderTrackShape {
+  const _HighlightSliderTrackShape({
+    required this.segments,
+    required this.totalDuration,
+    required this.explicitColor,
+    required this.inferredColor,
+    required this.explicitEdgeColor,
+  });
+
+  final List<HighlightSegment> segments;
+  final Duration totalDuration;
+  final Color explicitColor;
+  final Color inferredColor;
+  final Color explicitEdgeColor;
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required TextDirection textDirection,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isDiscrete = false,
+    bool isEnabled = false,
+    double additionalActiveTrackHeight = 2,
+  }) {
+    super.paint(
+      context,
+      offset,
+      parentBox: parentBox,
+      sliderTheme: sliderTheme,
+      enableAnimation: enableAnimation,
+      textDirection: textDirection,
+      thumbCenter: thumbCenter,
+      secondaryOffset: secondaryOffset,
+      isDiscrete: isDiscrete,
+      isEnabled: isEnabled,
+      additionalActiveTrackHeight: additionalActiveTrackHeight,
+    );
+
+    if (segments.isEmpty || totalDuration <= Duration.zero) return;
+
+    final trackRect = getPreferredRect(
+      parentBox: parentBox,
+      offset: offset,
+      sliderTheme: sliderTheme,
+      isEnabled: isEnabled,
+      isDiscrete: isDiscrete,
+    );
+    if (trackRect.width <= 0 || trackRect.height <= 0) return;
+
+    final totalUs = totalDuration.inMicroseconds;
+    final canvas = context.canvas;
+    final clipRRect = RRect.fromRectAndRadius(trackRect, Radius.circular(trackRect.height / 2));
+
+    canvas.save();
+    canvas.clipRRect(clipRRect);
+
+    for (final seg in segments) {
+      final startFrac = (seg.start.inMicroseconds / totalUs).clamp(0.0, 1.0);
+      final endFrac = (seg.end.inMicroseconds / totalUs).clamp(0.0, 1.0);
+      if (endFrac <= startFrac) continue;
+
+      final left = trackRect.left + trackRect.width * startFrac;
+      final right = min(trackRect.right, max(left + 3.0, trackRect.left + trackRect.width * endFrac));
+      final segRect = Rect.fromLTRB(left, trackRect.top, right, trackRect.bottom);
+
+      final paint = Paint()
+        ..color = seg.source.isExplicit ? explicitColor : inferredColor
+        ..style = PaintingStyle.fill;
+      canvas.drawRect(segRect, paint);
+
+      if (seg.source.isExplicit) {
+        final edgeWidth = min(2.0, segRect.width);
+        final edgePaint = Paint()
+          ..color = explicitEdgeColor
+          ..style = PaintingStyle.fill;
+        canvas.drawRect(
+          Rect.fromLTWH(segRect.left, trackRect.top, edgeWidth, trackRect.height),
+          edgePaint,
+        );
+      }
+    }
+
+    canvas.restore();
+  }
+}
+
+/// 主动跳转到下一个高潮区间的轻量化按钮（用户点击才触发 seek，不自动跳转）。
+class _HighlightJumpButton extends StatelessWidget {
+  const _HighlightJumpButton({
+    required this.explicit,
+    required this.miuix,
+    required this.onTap,
+  });
+
+  final bool explicit;
+  final bool miuix;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fg = miuix ? scheme.tertiary : const Color(0xFFFFE082);
+    final bg = miuix
+        ? scheme.tertiary.withValues(alpha: explicit ? 0.16 : 0.10)
+        : Colors.white.withValues(alpha: explicit ? 0.16 : 0.10);
+    return Tooltip(
+      message: '跳至高潮',
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  explicit ? Icons.auto_awesome_rounded : Icons.bolt_rounded,
+                  size: 11,
+                  color: fg,
+                ),
+                const SizedBox(width: 2),
+                Text(
+                  '高潮',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                    height: 1.15,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

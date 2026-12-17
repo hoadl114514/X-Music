@@ -22,6 +22,7 @@ import java.io.File
 // 继承 AudioServiceActivity，让界面和后台播放服务共用同一个 FlutterEngine。
 class MainActivity : AudioServiceActivity() {
     private var recognition: AudioRecognitionChannel? = null
+    private var audioHighlight: AudioHighlightChannel? = null
     private var linksChannel: MethodChannel? = null
     private var pendingLink: String? = null
 
@@ -89,6 +90,7 @@ class MainActivity : AudioServiceActivity() {
         }
         AudioOutputChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         recognition = AudioRecognitionChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        audioHighlight = AudioHighlightChannel(flutterEngine.dartExecutor.binaryMessenger)
         linksChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LINKS_CHANNEL).apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -260,7 +262,11 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onDestroy() {
         // 界面没了录音也就没人用了；不然前台服务和录屏授权会一直挂着。
-        if (isFinishing) recognition?.stop()
+        if (isFinishing) {
+            recognition?.stop()
+            audioHighlight?.dispose()
+            audioHighlight = null
+        }
         super.onDestroy()
     }
 
