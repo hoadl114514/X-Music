@@ -22,13 +22,11 @@ class HighlightService extends ChangeNotifier {
     AudioCache? audioCache,
     AudioFeatureBackend? audioBackend,
   }) : _cache = data == null ? null : HighlightCache(data),
-       _audioCache = audioCache,
        _audioBackend = audioBackend ?? const NoopAudioFeatureBackend() {
-    _cacheSub = _audioCache?.completed.listen(_onCacheCompleted);
+    _cacheSub = audioCache?.completed.listen(_onCacheCompleted);
   }
 
   final HighlightCache? _cache;
-  final AudioCache? _audioCache;
   final AudioFeatureBackend _audioBackend;
 
   StreamSubscription<AudioCacheCompletedEvent>? _cacheSub;

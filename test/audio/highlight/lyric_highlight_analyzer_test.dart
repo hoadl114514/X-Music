@@ -21,10 +21,10 @@ LyricLine _line(
 void main() {
   group('HighlightModels 序列化往返', () {
     test('HighlightSegment 与 HighlightResult JSON 往返正确', () {
-      final result = HighlightResult(
+      const result = HighlightResult(
         songId: '1001',
         status: HighlightStatus.completed,
-        segments: const [
+        segments: [
           HighlightSegment(
             start: Duration(seconds: 42),
             end: Duration(seconds: 72),
@@ -89,10 +89,10 @@ void main() {
         source: LyricSource.amll,
         wordSynced: false,
         lines: [
-          LyricLine(
-            start: const Duration(seconds: -5),
-            end: const Duration(seconds: 10),
-            words: const [LyricWord('非法负时间', Duration(seconds: -5), Duration(seconds: 10))],
+          const LyricLine(
+            start: Duration(seconds: -5),
+            end: Duration(seconds: 10),
+            words: [LyricWord('非法负时间', Duration(seconds: -5), Duration(seconds: 10))],
             songPart: 'Chorus',
           ),
           _line(40, 48, '副歌重叠行一', part: 'Chorus'),

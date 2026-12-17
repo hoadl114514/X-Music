@@ -93,9 +93,14 @@ class HighlightCache {
     if (!result.complete || result.status == HighlightStatus.provisional) {
       return Future.value();
     }
-    final prev = _pendingWrites[key] ?? Future<void>.value();
+    final prev = _pendingWrites[key];
     late final Future<void> next;
-    next = prev.catchError((Object _) {}).then((_) async {
+    next = () async {
+      if (prev != null) {
+        try {
+          await prev;
+        } catch (_) {}
+      }
       try {
         await _data.write(key, result.toJson());
       } catch (_) {
@@ -105,7 +110,7 @@ class HighlightCache {
           _pendingWrites.remove(key);
         }
       }
-    });
+    }();
     _pendingWrites[key] = next;
     return next;
   }

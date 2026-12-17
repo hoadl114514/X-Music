@@ -211,7 +211,7 @@ abstract final class AudioHighlightAnalyzer {
     if (!hasDynamic && !hasLyrics) return const [];
 
     // 6. 按可用证据分配权重。
-    final audioWeightSum = weightRms + weightFlux + weightBass + weightLift;
+    const audioWeightSum = weightRms + weightFlux + weightBass + weightLift;
     final wRms = hasLyrics ? weightRms : weightRms / audioWeightSum;
     final wFlux = hasLyrics ? weightFlux : weightFlux / audioWeightSum;
     final wBass = hasLyrics ? weightBass : weightBass / audioWeightSum;
