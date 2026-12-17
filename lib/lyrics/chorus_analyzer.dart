@@ -3,8 +3,9 @@ import 'dart:math' as math;
 import '../audio/audio_energy.dart';
 import '../audio/song_structure.dart';
 import '../data/models.dart';
+import 'chorus_fusion.dart';
 
-/// AMLL 明确标注优先。未标注时只从本地音频提取高潮，不使用歌词内容或行时间。
+/// AMLL 人工标注优先，其次为音频与歌词一致的重复段落，证据不足时回退到纯音频结构分析。
 abstract final class ChorusAnalyzer {
   static const _mergeGap = Duration(milliseconds: 1200);
   static const _minRange = Duration(seconds: 5);
@@ -27,10 +28,19 @@ abstract final class ChorusAnalyzer {
       );
     }
     if (energy == null || !energy.isValid) return const [];
-    return _normalize(
-      _audioSections(energy),
-      duration > Duration.zero ? duration : energy.duration,
+    final span = duration > Duration.zero ? duration : energy.duration;
+    final sections = _energySections(energy);
+    final fused = ChorusFusion.detect(
+      lyrics: lyrics,
+      audio: energy,
+      sections: sections,
+      offset: lyricOffset,
     );
+    if (fused.isNotEmpty) {
+      final normalized = _normalize(fused, span);
+      if (normalized.length >= 2) return normalized;
+    }
+    return _normalize(_audioSections(energy, sections), span);
   }
 
   static LyricLine _onSongClock(LyricLine line, Duration offset) => LyricLine(
@@ -74,9 +84,9 @@ abstract final class ChorusAnalyzer {
       lyrics.source == LyricSource.amll &&
       lyrics.lines.any((line) => line.end > line.start && isChorusPartTag(line.songPart));
 
-  static List<ChorusRange> _audioSections(AudioEnergyProfile energy) {
+  static List<ChorusRange> _audioSections(AudioEnergyProfile energy, List<ChorusRange> sections) {
     final structure = SongStructure.recurring(energy);
-    final peaks = _energyPeaks(energy);
+    final peaks = _energyPeaks(energy, sections);
     if (structure.isEmpty) {
       // 多个响度峰值的旋律互不匹配时，不把每个响段都当作副歌。
       if (energy.hasChroma && peaks.length > 1) return const [];
@@ -94,7 +104,7 @@ abstract final class ChorusAnalyzer {
     ];
   }
 
-  static List<ChorusRange> _energyPeaks(AudioEnergyProfile energy) {
+  static List<ChorusRange> _energySections(AudioEnergyProfile energy) {
     final bins = energy.bins;
     final mean = energy.meanEnergy;
     final sorted = bins.toList()..sort();
@@ -143,6 +153,11 @@ abstract final class ChorusAnalyzer {
       if (raw.length >= _minRange) sections.add(raw);
     }
 
+    return sections;
+  }
+
+  static List<ChorusRange> _energyPeaks(AudioEnergyProfile energy, List<ChorusRange> sections) {
+    final mean = energy.meanEnergy;
     // 只比较实际候选段落，避免高分辨率下逐采样点做全曲两两比较。
     final accepted = <ChorusRange>[];
     for (final r in sections) {

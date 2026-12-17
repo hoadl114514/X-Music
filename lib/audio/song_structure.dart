@@ -232,3 +232,26 @@ abstract final class SongStructure {
     return [for (final i in accepted.toList()..sort()) parts[i]];
   }
 }
+
+/// Repeat comparisons for lyric-aligned candidates. Missing or static pitch
+/// is inconclusive and must not be scored as a melodic mismatch.
+class MelodyMatcher {
+  MelodyMatcher(this.audio);
+  final AudioEnergyProfile audio;
+  late final _pitch = SongStructure._centerPitch(audio.chroma!);
+
+  double? compare(ChorusRange a, ChorusRange b) {
+    if (!audio.hasChroma) return null;
+    int frame(Duration t) => (t.inMicroseconds * audio.bins.length / audio.duration.inMicroseconds)
+        .round()
+        .clamp(0, audio.bins.length);
+    final i = frame(a.start), j = frame(b.start);
+    final length = math.min(frame(a.end) - i, frame(b.end) - j);
+    if (length < 6 ||
+        !SongStructure._hasMovement(_pitch, i, i + length) ||
+        !SongStructure._hasMovement(_pitch, j, j + length)) {
+      return null;
+    }
+    return SongStructure._pitchMatch(_pitch, i, i + length, j, j + length);
+  }
+}

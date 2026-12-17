@@ -1267,13 +1267,13 @@ class PlayerController extends ChangeNotifier {
 
   void adjustLyricOffset(Duration delta) {
     _lyricOffset += delta;
-    if (ChorusAnalyzer.hasExplicitChorusTags(_lyrics)) _recomputeChorus();
+    if (!_lyrics.isEmpty) _recomputeChorus();
     notifyListeners();
   }
 
   void resetLyricOffset() {
     _lyricOffset = Duration.zero;
-    if (ChorusAnalyzer.hasExplicitChorusTags(_lyrics)) _recomputeChorus();
+    if (!_lyrics.isEmpty) _recomputeChorus();
     notifyListeners();
   }
 
