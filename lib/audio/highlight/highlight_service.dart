@@ -75,7 +75,7 @@ class HighlightService {
 
   Future<List<Highlight>> _cached(String identity, int duration,
       Future<List<Highlight>?> Function() run) async {
-    final key = 'highlight_v3_$identity';
+    final key = 'highlight_v4_$identity';
     try {
       final cached = await cache?.read<List<Highlight>>(key, (json) {
         if (json is! List) return null;

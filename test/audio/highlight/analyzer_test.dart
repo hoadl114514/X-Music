@@ -67,19 +67,42 @@ void main() {
     expect(analyzeStructure(input), isEmpty);
   });
 
-  test('Foote separates adjacent repeating sections at constant energy', () {
-    final input = Float32List(320 * featureStride);
-    for (var i = 0; i < 320; i++) {
-      final offset = i * featureStride;
-      input[offset] = 0.1;
-      final band = [2, 18, 35, 2][i ~/ 80];
-      input[offset + band + i % 2] = 0.3;
+  test('picks every occurrence of the most repeated loud section', () {
+    // 前奏 16s、主歌 20s、副歌 20s、主歌、副歌、桥段 16s、副歌。副歌更响、出现三次。
+    const sections = [('intro', 16), ('verse', 20), ('chorus', 20), ('verse', 20),
+        ('chorus', 20), ('bridge', 16), ('chorus', 20)];
+    // 每段用不同的和弦性质和音区，移调后也不会彼此相同。
+    const voicing = {
+      'intro': (notes: [0], octave: 0),
+      'verse': (notes: [0, 3], octave: 1),
+      'chorus': (notes: [0, 4, 7, 10], octave: 2),
+      'bridge': (notes: [0, 1, 2], octave: 3),
+    };
+    const roots = [0, 5, 7, 3];
+    final frames = sections.fold(0, (sum, s) => sum + s.$2 * 4);
+    final input = Float32List(frames * featureStride);
+    var frame = 0;
+    for (final (name, seconds) in sections) {
+      final v = voicing[name]!;
+      for (var i = 0; i < seconds * 4; i++, frame++) {
+        final offset = frame * featureStride;
+        final loud = name == 'chorus';
+        input[offset] = loud ? 0.2 : 0.03;
+        final root = roots[i ~/ 16 % 4];
+        for (final note in v.notes) {
+          input[offset + 1 + v.octave * 12 + (root + note) % 12] = loud ? 0.6 : 0.3;
+        }
+      }
     }
     final ranges = analyzeStructure(input);
-    expect(ranges, hasLength(2));
-    expect(ranges.first.start, closeTo(20000, 500));
-    expect(ranges.first.end, ranges.last.start);
-    expect(ranges.last.end, closeTo(60000, 500));
+    expect(ranges.map((h) => h.source), everyElement(Evidence.audio));
+    expect(ranges, hasLength(3));
+    for (final (h, start) in [
+      for (final (i, s) in [36, 76, 112].indexed) (ranges[i], s * 1000)
+    ]) {
+      expect(h.start, closeTo(start, 2000));
+      expect(h.end, closeTo(start + 20000, 2000));
+    }
   });
 
   test('repeated pickup retains the second ending and aligns a shared boundary', () {

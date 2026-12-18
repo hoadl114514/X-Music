@@ -264,6 +264,9 @@ class PlayerController extends ChangeNotifier {
   List<Highlight> _sound = const [];
   List<Highlight> _ranges = const [];
 
+  /// 音频分析已结束但没有结果（解码失败或没找到重复段落）。
+  bool _audioFailed = false;
+
   (bool, bool, bool, Color?) get _options => (_settings.showHighlights, _settings.highlightLyrics,
       _settings.highlightPill, _settings.highlightColor);
   late (bool, bool, bool, Color?) _highlightOptions;
@@ -298,9 +301,17 @@ class PlayerController extends ChangeNotifier {
     await seek(Duration(milliseconds: next.start));
   }
 
+  /// 每首歌只出一个结果，不在不同来源之间来回切换：
+  /// TTML 标了副歌就用标注；否则等音频分析，歌词重复只在音频分析失败时兜底。
   void _combine() {
     final tagged = _structure.isNotEmpty && _structure.first.source == Evidence.chorus;
-    _ranges = tagged || _sound.isEmpty ? _structure : alignHighlights(_sound, _lyrics);
+    if (tagged) {
+      _ranges = _structure;
+    } else if (_sound.isNotEmpty) {
+      _ranges = alignHighlights(_sound, _lyrics);
+    } else {
+      _ranges = _audioFailed ? _structure : const [];
+    }
   }
 
   ({File file, int? size})? _completeAudio;
@@ -337,6 +348,7 @@ class PlayerController extends ChangeNotifier {
     _audioRequest++;
     unawaited(_detector.cancel());
     _sound = const [];
+    _audioFailed = false;
     _combine();
   }
 
@@ -344,13 +356,16 @@ class PlayerController extends ChangeNotifier {
     final request = ++_audioRequest;
     try {
       final result = await _detector.audio(song.id, song.duration.inMilliseconds, file, size);
-      if (request != _audioRequest || result.isEmpty) return;
+      if (request != _audioRequest) return;
       _sound = result;
-      _combine();
-      notifyListeners();
+      _audioFailed = result.isEmpty;
     } catch (_) {
-      // 系统解码器不可用或缓存已淘汰，保留歌词候选。
+      // 系统解码器不可用或缓存已淘汰，改用歌词重复兜底。
+      if (request != _audioRequest) return;
+      _audioFailed = true;
     }
+    _combine();
+    notifyListeners();
   }
 
   Future<void> _analyzeLyrics(Song track, Lyrics lyrics, int request) async {
