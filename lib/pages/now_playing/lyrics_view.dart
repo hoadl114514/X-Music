@@ -339,7 +339,7 @@ class _LyricLine extends StatelessWidget {
     return TweenAnimationBuilder<double>(
       tween: Tween(end: fade),
       duration: const Duration(milliseconds: 450),
-      builder: (context, f, _) => _build(f, sung: sung, dim: dim, subActive: subActive),
+      builder: (context, f, _) => _build(f, sung: sung, dim: dim, subActive: highlight ?? subActive),
     );
   }
 
