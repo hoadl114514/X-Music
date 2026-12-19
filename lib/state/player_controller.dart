@@ -365,7 +365,8 @@ class PlayerController extends ChangeNotifier {
   Future<void> _analyzeAudio(File file, int? size) async {
     final request = ++_audioRequest;
     try {
-      final result = await _detector.audio(song.id, song.duration.inMilliseconds, file, size);
+      final result =
+          await _detector.audio(song.id, song.duration.inMilliseconds, file, size, _lyrics);
       if (request != _audioRequest) return;
       _sound = result;
       _audioFailed = result.isEmpty;

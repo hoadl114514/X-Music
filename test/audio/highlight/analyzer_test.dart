@@ -105,6 +105,21 @@ void main() {
     }
   });
 
+  test('repeated lyric lines skip credits and cap each line at eight seconds', () {
+    final lines = [
+      (start: 0, text: '作词：某人'),
+      (start: 1000, text: '作曲：某人'),
+      (start: 10000, text: '第一句'),
+      (start: 14000, text: '墨花开，天清朗'),
+      (start: 17000, text: '第二句'),
+      (start: 20000, text: '第三句'),
+      (start: 23000, text: '墨花开 天清朗'),
+      (start: 40000, text: '尾声'),
+    ];
+    expect(repeatedLyricLines(lines), [(start: 14000, end: 17000), (start: 23000, end: 31000)]);
+    expect(repeatedLyricLines(lines.take(5).toList()), isEmpty);
+  });
+
   test('repeated pickup retains the second ending and aligns a shared boundary', () {
     const audio = [
       (start: 1000, end: 19800, source: Evidence.audio),

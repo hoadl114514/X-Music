@@ -18,12 +18,14 @@ int _steps(double seconds) => (seconds * 1000 / _stepMs).floor();
 /// 2. 自相似矩阵：音级取 12 种移调里最相似的一种，按 3:1 和音色相似度混合。
 /// 3. 沿对角线做 ±3 秒平滑后，统计每个时刻在全曲其它位置（至少隔 8 秒）
 ///    找到了几处、多像的重复，乘上响度得到"副歌度"。
-/// 4. 在 10～45 秒里找副歌度总和最高的一段，再用这段当模板，
+/// 4. 歌词里重复出现的行（[repeatedLines]）额外加分。
+/// 5. 在 10～28 秒里找副歌度总和最高的一段，再用这段当模板，
 ///    在全曲找出它的每一次出现。
-/// 5. 每次出现的起点挪到附近响度上升最明显的位置，终点挪到响度下降处。
+/// 6. 每次出现的起点挪到附近响度上升最明显的位置，终点挪到响度下降处。
 ///
 /// 结果是同一组段落，不再把桥段、间奏这类单次出现的段落混进来。
-List<Highlight> analyzeStructure(Float32List data) {
+List<Highlight> analyzeStructure(Float32List data,
+    [List<({int start, int end})> repeatedLines = const []]) {
   final total = data.length ~/ featureStride;
   if (total < 64 || total > 4800 || data.length % featureStride != 0 ||
       data.any((x) => !x.isFinite || x < 0)) {
@@ -75,6 +77,18 @@ List<Highlight> analyzeStructure(Float32List data) {
     final loud = ((features.db[i] - median) / 6).clamp(-1.0, 1.0);
     chorusness[i] = repeat[i] * (1 + 0.5 * loud);
   }
+  if (repeatedLines.isNotEmpty) {
+    final bonus = 0.5 * _quantile(Float64List.fromList([...repeat]..sort()), 0.9);
+    final marked = Uint8List(n);
+    for (final l in repeatedLines) {
+      for (var i = max(0, l.start ~/ _stepMs); i < min(n, l.end ~/ _stepMs); i++) {
+        marked[i] = 1;
+      }
+    }
+    for (var i = 0; i < n; i++) {
+      if (marked[i] == 1) chorusness[i] += bonus;
+    }
+  }
   final score = _boxSmooth(chorusness, _steps(4));
   final top = score.reduce(max);
   if (top <= 0) return const [];
@@ -86,7 +100,7 @@ List<Highlight> analyzeStructure(Float32List data) {
   }
   var best = double.negativeInfinity;
   var start = 0, length = 0;
-  for (var len = _steps(10); len <= min(n, _steps(45)); len++) {
+  for (var len = _steps(10); len <= min(n, _steps(28)); len++) {
     for (var a = 0; a + len <= n; a++) {
       final v = prefix[a + len] - prefix[a];
       if (v > best) {
@@ -144,8 +158,8 @@ List<Highlight> _refine(List<(int, int)> segments, Float64List db, int n) {
     var result = 0;
     for (var d = -reach; d <= reach; d++) {
       final v = sign * rise[(p + d).clamp(0, n - 1)];
-      // 平局时少挪。
-      if (v > best || (v == best && d.abs() < result.abs())) {
+      // 起点平局取最早的；终点平局时少挪（例如副歌一直唱到歌曲结尾）。
+      if (v > best || (sign < 0 && v == best && d.abs() < result.abs())) {
         best = v;
         result = d;
       }
@@ -341,4 +355,30 @@ double _quantile(Float64List sorted, double q) {
 double _median(List<double> sorted) {
   final n = sorted.length;
   return n.isOdd ? sorted[n ~/ 2] : (sorted[n ~/ 2 - 1] + sorted[n ~/ 2]) / 2;
+}
+
+/// 歌词里出现两次以上的行（忽略标点和大小写、跳过「作词：」这类署名），
+/// 每行最多算 8 秒，给 [analyzeStructure] 加分用。全曲毫秒坐标。
+List<({int start, int end})> repeatedLyricLines(List<({int start, String text})> lines) {
+  final credit = RegExp(r'^[^:：]{1,15}[:：]');
+  final punctuation = RegExp(r'[^\p{L}\p{N}\p{M}]', unicode: true);
+  final kept = [
+    for (final l in lines)
+      if (!credit.hasMatch(l.text.trim()))
+        (start: l.start, key: l.text.toLowerCase().replaceAll(punctuation, '')),
+  ].where((l) => l.key.length >= 2).toList()
+    ..sort((a, b) => a.start.compareTo(b.start));
+  if (kept.length < 6) return const [];
+  final counts = <String, int>{};
+  for (final l in kept) {
+    counts[l.key] = (counts[l.key] ?? 0) + 1;
+  }
+  return [
+    for (final (i, l) in kept.indexed)
+      if (counts[l.key]! >= 2)
+        (
+          start: l.start,
+          end: min(i + 1 < kept.length ? kept[i + 1].start : l.start + 5000, l.start + 8000),
+        ),
+  ];
 }
