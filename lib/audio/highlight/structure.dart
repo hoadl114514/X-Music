@@ -3,262 +3,382 @@ import 'dart:typed_data';
 
 import 'analyzer.dart';
 
-// 每 250 ms：全声道均方能量 + C3 起五个八度的半音幅度。
+// 原生解码端的帧格式：每 250 ms 一帧，全声道均方能量 + C3 起五个八度的半音幅度。
 const featureStride = 61;
-const _dimensions = 45;
-typedef _Frame = Float64List;
 
-double _dot(_Frame a, _Frame b) {
-  var sum = 0.0;
-  for (var k = 0; k < a.length; k++) {
-    sum += a[k] * b[k];
+// 分析步长 0.5 秒（两帧合一）。下面的时长参数都按这个步长换算。
+const _frames = 2;
+const _stepMs = 250 * _frames;
+int _steps(double seconds) => (seconds * 1000 / _stepMs).floor();
+
+/// 高潮检测：副歌是全曲重复次数最多、又偏响的那段。
+///
+/// 1. 每 0.5 秒取 12 维音级（八度折叠，对转调不敏感）和 10 段频带能量（音色），
+///    各自做 4 秒平滑。
+/// 2. 自相似矩阵：音级取 12 种移调里最相似的一种，按 3:1 和音色相似度混合。
+/// 3. 沿对角线做 ±3 秒平滑后，统计每个时刻在全曲其它位置（至少隔 8 秒）
+///    找到了几处、多像的重复，乘上响度得到"副歌度"。
+/// 4. 歌词里重复出现的行（[repeatedLines]）额外加分。
+/// 5. 在 10～28 秒里找副歌度总和最高的一段，再用这段当模板，
+///    在全曲找出它的每一次出现。
+/// 6. 每次出现的起点挪到附近响度上升最明显的位置，终点挪到响度下降处。
+///
+/// 结果是同一组段落，不再把桥段、间奏这类单次出现的段落混进来。
+List<Highlight> analyzeStructure(Float32List data,
+    [List<({int start, int end})> repeatedLines = const []]) {
+  final total = data.length ~/ featureStride;
+  if (total < 64 || total > 4800 || data.length % featureStride != 0 ||
+      data.any((x) => !x.isFinite || x < 0)) {
+    return const [];
   }
-  return sum;
-}
+  final features = _Features(data, total);
+  final n = features.length;
+  final sortedDb = [...features.db]..sort();
+  if (sortedDb[n * 9 ~/ 10] < -60) return const [];
 
-double _unit(double x) => x.clamp(0.0, 1.0);
+  final s = _similarity(features);
+  final c = _diagonalSums(s, n);
+  final smooth = _smoothDiagonals(c, n, _steps(3));
 
-/// 将半音谱投影到 20 个 Mel 三角滤波器，附加 13 个倒谱系数和 12 维音级。
-class _Features {
-  static double _mel(int i) => log(1 + 440 * pow(2, (i - 21) / 12) / 700);
-  final weights = List.generate(60, (i) => _mel(i) / _mel(59) * 21);
-  final dct = List.generate(13, (k) => Float64List.fromList(
-      List.generate(20, (j) => cos(pi * (j + 0.5) * (k + 1) / 20))));
-
-  _Frame project(Float32List data, int offset) {
-    final f = Float64List(_dimensions);
-    var total = 1e-6;
-    for (var i = 0; i < 60; i++) {
-      final x = data[offset + 1 + i];
-      final pos = weights[i];
-      final left = pos.floor();
-      final fraction = pos - left;
-      if (left >= 1 && left <= 20) f[left - 1] += x * x * (1 - fraction);
-      if (left < 20) f[left] += x * x * fraction;
-      f[33 + i % 12] += x;
-      total += x;
-    }
-    for (var i = 0; i < 20; i++) {
-      f[i] = log(f[i] + 1e-6);
-    }
-    for (var i = 0; i < 13; i++) {
-      f[20 + i] = _dot(dct[i], f);
-    }
-    for (var i = 33; i < _dimensions; i++) {
-      f[i] /= total;
-    }
-    return f;
-  }
-}
-
-void _normalize(List<_Frame> frames) {
-  for (var k = 0; k < _dimensions; k++) {
-    var sum = 0.0, squares = 0.0;
-    for (final f in frames) {
-      sum += f[k];
-      squares += f[k] * f[k];
-    }
-    final mean = sum / frames.length;
-    final scale = sqrt(max(0.0004, squares / frames.length - mean * mean));
-    for (final f in frames) {
-      f[k] = ((f[k] - mean) / scale).clamp(-3.0, 3.0);
+  final upper = Float64List(n * (n - 1) ~/ 2);
+  var u = 0;
+  for (var i = 0; i < n; i++) {
+    for (var j = i + 1; j < n; j++) {
+      upper[u++] = smooth[i * n + j];
     }
   }
-  for (final f in frames) {
-    final norm = max(1e-6, sqrt(_dot(f, f)));
-    for (var k = 0; k < _dimensions; k++) {
-      f[k] /= norm;
+  upper.sort();
+  final base = _quantile(upper, 0.5);
+  final peak = _quantile(upper, 0.8);
+  final occurrence = _quantile(upper, 0.75);
+  // 整首几乎没有起伏（单一音色、单一和弦）时没有可比的段落。
+  if (peak - base < 1e-3) return const [];
+
+  // 每个时刻的重复强度：这一行里距离至少 8 秒、高于阈值的峰。
+  final separation = _steps(8);
+  final repeat = Float64List(n);
+  final row = Float64List(n);
+  for (var i = 0; i < n; i++) {
+    for (var j = 0; j < n; j++) {
+      row[j] = smooth[i * n + j];
+    }
+    _suppress(row, i, separation);
+    while (true) {
+      final j = _argmax(row);
+      if (row[j] < peak) break;
+      repeat[i] += row[j] - base;
+      _suppress(row, j, separation);
     }
   }
-}
 
-/// Foote 棋盘格：对单位向量 X，余弦自相似矩阵 S = XXᵀ。
-/// 可分离高斯核的响应 hᵀSh = ||Xᵀh||²，无需分配整张 N×N 矩阵。
-List<double> _novelty(List<_Frame> frames) {
-  final curve = List.filled(frames.length, 0.0);
-  final delta = Float64List(_dimensions);
-  for (final radius in [16, 32, 64]) {
-    final w = List.generate(radius, (j) => exp(-2 * pow((j + 0.5) / radius, 2)));
-    final sum = w.reduce((a, b) => a + b);
-    for (var t = radius; t <= frames.length - radius; t++) {
-      delta.fillRange(0, delta.length, 0);
-      for (var j = 0; j < radius; j++) {
-        final right = frames[t + j], left = frames[t - j - 1];
-        for (var k = 0; k < _dimensions; k++) {
-          delta[k] += w[j] * (right[k] - left[k]);
-        }
-      }
-      curve[t] += _dot(delta, delta) / (3 * sum * sum);
-    }
+  final median = _median(sortedDb);
+  final chorusness = Float64List(n);
+  for (var i = 0; i < n; i++) {
+    final loud = ((features.db[i] - median) / 6).clamp(-1.0, 1.0);
+    chorusness[i] = repeat[i] * (1 + 0.5 * loud);
   }
-  return curve;
-}
-
-List<int> _boundaries(List<double> curve) {
-  final peaks = <int>[];
-  for (var i = 24; i <= curve.length - 24; i++) {
-    if (curve[i] > 0.245 && curve[i] == curve.getRange(i - 8, i + 9).reduce(max)) {
-      peaks.add(i);
-    }
-  }
-  peaks.sort((a, b) => curve[b].compareTo(curve[a]));
-  final cuts = [0, curve.length];
-  for (final p in peaks) {
-    if (cuts.every((t) => (p - t).abs() >= 16)) cuts.add(p);
-  }
-  return cuts..sort();
-}
-
-// 按秒汇总已融合的 Mel、倒谱和音级向量。沿自相似矩阵的每条
-// 非局部对角线滑动，找连续相似的 6 秒乐句，只保留一条对角线。
-List<double> _recurrence(List<_Frame> frames) {
-  final n = frames.length ~/ 4;
-  final seconds = List.generate(n, (i) {
-    final f = Float64List(_dimensions);
-    for (var j = 0; j < 4; j++) {
-      final frame = frames[i * 4 + j];
-      for (var k = 0; k < f.length; k++) {
-        f[k] += frame[k];
+  if (repeatedLines.isNotEmpty) {
+    final bonus = 0.5 * _quantile(Float64List.fromList([...repeat]..sort()), 0.9);
+    final marked = Uint8List(n);
+    for (final l in repeatedLines) {
+      for (var i = max(0, l.start ~/ _stepMs); i < min(n, l.end ~/ _stepMs); i++) {
+        marked[i] = 1;
       }
     }
-    final norm = max(1e-6, sqrt(_dot(f, f)));
-    for (var k = 0; k < f.length; k++) {
-      f[k] /= norm;
+    for (var i = 0; i < n; i++) {
+      if (marked[i] == 1) chorusness[i] += bonus;
     }
-    return f;
-  });
-  final matches = List.filled(n, 0.0);
-  final diagonal = Float64List(n);
-  for (var gap = 16; gap <= n - 6; gap++) {
-    var sum = 0.0;
-    for (var i = 0; i + gap < n; i++) {
-      diagonal[i] = _dot(seconds[i], seconds[i + gap]);
-      sum += diagonal[i];
-      if (i >= 6) sum -= diagonal[i - 6];
-      if (i < 5 || sum < 3.6) continue;
-      for (var j = i - 5; j <= i; j++) {
-        matches[j] = max(matches[j], sum / 6);
-        matches[j + gap] = max(matches[j + gap], sum / 6);
+  }
+  final score = _boxSmooth(chorusness, _steps(4));
+  final top = score.reduce(max);
+  if (top <= 0) return const [];
+
+  // 副歌度减去 60% 峰值后，找总和最大的一段。
+  final prefix = Float64List(n + 1);
+  for (var i = 0; i < n; i++) {
+    prefix[i + 1] = prefix[i] + score[i] - 0.6 * top;
+  }
+  var best = double.negativeInfinity;
+  var start = 0, length = 0;
+  for (var len = _steps(10); len <= min(n, _steps(28)); len++) {
+    for (var a = 0; a + len <= n; a++) {
+      final v = prefix[a + len] - prefix[a];
+      if (v > best) {
+        best = v;
+        start = a;
+        length = len;
       }
     }
   }
-  return matches;
+  if (length == 0) return const [];
+
+  // 拿选中的段落当模板，找它在全曲的每一次出现。
+  final profile = Float64List(n - length + 1);
+  for (var t = 0; t < profile.length; t++) {
+    profile[t] = (c[(start + length) * (n + 1) + t + length] - c[start * (n + 1) + t]) / length;
+  }
+  final width = (length * 0.8).floor();
+  final found = <({int at, double value})>[(at: start, value: double.infinity)];
+  _suppress(profile, start, width);
+  while (true) {
+    final t = _argmax(profile);
+    if (profile[t] < occurrence) break;
+    found.add((at: t, value: profile[t]));
+    _suppress(profile, t, width);
+  }
+  found.sort((a, b) => b.value.compareTo(a.value));
+  final starts = [for (final f in found.take(6)) f.at]..sort();
+
+  final segments = <(int, int)>[];
+  for (final t in starts) {
+    var a = t;
+    final b = min(n, t + length);
+    if (segments.isNotEmpty && a < segments.last.$2) a = segments.last.$2;
+    if (b - a >= _steps(6)) segments.add((a, b));
+  }
+  return _refine(segments, features.db, n);
 }
 
-// 长距离重复给出结构锚点，优先采用附近的精细声学边界。
-void _addAnchors(List<int> cuts, List<double> matches) {
-  for (var i = 1; i < matches.length; i++) {
-    if ((matches[i] > 0) == (matches[i - 1] > 0)) continue;
-    final t = i * 4;
-    if (cuts.every((cut) => (cut - t).abs() >= 24)) cuts.add(t);
+/// 每次出现的起点挪到 ±8 秒内响度上升最明显处，终点挪到响度下降处。
+/// 挪完不足 10 秒的保留原边界。
+List<Highlight> _refine(List<(int, int)> segments, Float64List db, int n) {
+  final window = _steps(4);
+  final rise = Float64List(n);
+  for (var t = window; t < n - window; t++) {
+    var before = 0.0, after = 0.0;
+    for (var k = 0; k < window; k++) {
+      before += db[t - window + k];
+      after += db[t + k];
+    }
+    rise[t] = ((after - before) / window / 6).clamp(-1.0, 1.0);
   }
-  cuts.sort();
-}
+  final reach = _steps(8);
+  int shift(int p, double sign) {
+    var best = double.negativeInfinity;
+    var result = 0;
+    for (var d = -reach; d <= reach; d++) {
+      final v = sign * rise[(p + d).clamp(0, n - 1)];
+      // 起点平局取最早的；终点平局时少挪（例如副歌一直唱到歌曲结尾）。
+      if (v > best || (sign < 0 && v == best && d.abs() < result.abs())) {
+        best = v;
+        result = d;
+      }
+    }
+    return result;
+  }
 
-// 段内相隔 4～16 秒的乐句是否重复，至少比较四秒。
-double _repetition(List<_Frame> frames, int a, int b) {
-  var best = 0.0;
-  for (var lag = 16; lag <= min(64, b - a - 16); lag++) {
-    var sum = 0.0;
-    for (var i = a; i < b - lag; i++) {
-      sum += _dot(frames[i], frames[i + lag]);
-    }
-    best = max(best, sum / (b - a - lag));
-  }
-  return best;
-}
-
-// 用半音谱重心的持续下移微调独立段落的收尾。共享边界不单独移动。
-int _release(Float32List data, int end) {
-  if (end < 16 || end + 16 > data.length ~/ featureStride) return end;
-  final centers = Float64List(32);
-  for (var i = 0; i < centers.length; i++) {
-    final offset = (end - 16 + i) * featureStride;
-    var weight = 0.0;
-    for (var k = 0; k < 60; k++) {
-      final x = data[offset + 1 + k];
-      centers[i] += k * x;
-      weight += x;
-    }
-    if (weight < 1e-6) return end;
-    centers[i] /= weight;
-  }
-  double drop(int t) {
-    var delta = 0.0;
-    for (var i = 0; i < 12; i++) {
-      delta += centers[t - 12 + i] - centers[t + i];
-    }
-    return delta / 12;
-  }
-  var best = max(4.0, drop(16) + 1);
-  var result = end;
-  for (var t = 12; t <= 20; t++) {
-    final value = drop(t);
-    if (value > best) {
-      best = value;
-      result = end + t - 16;
-    }
+  final result = <Highlight>[];
+  var last = 0;
+  for (final (a, b) in segments) {
+    var start = max(0, a + shift(a, 1));
+    var end = min(n, b + shift(b, -1));
+    // 挪完太短就保留原边界。
+    if (end - start < _steps(10)) (start, end) = (a, b);
+    if (result.isNotEmpty && start < last) start = last;
+    if (end - start < _steps(6)) continue;
+    result.add((start: start * _stepMs, end: end * _stepMs, source: Evidence.audio));
+    last = end;
   }
   return result;
 }
 
-List<Highlight> analyzeStructure(Float32List data) {
-  final n = data.length ~/ featureStride;
-  if (n < 64 || n > 4800 || data.length % featureStride != 0 ||
-      data.any((x) => !x.isFinite || x < 0)) {
-    return const [];
+class _Features {
+  _Features(Float32List data, int total) : length = total ~/ _frames {
+    final n = length;
+    db = Float64List(n);
+    chroma = List.generate(n, (_) => Float64List(12));
+    timbre = List.generate(n, (_) => Float64List(10));
+    final semitones = Float64List(60);
+    for (var i = 0; i < n; i++) {
+      semitones.fillRange(0, 60, 0);
+      var energy = 0.0;
+      for (var f = 0; f < _frames; f++) {
+        final offset = (i * _frames + f) * featureStride;
+        energy += data[offset];
+        for (var k = 0; k < 60; k++) {
+          semitones[k] += data[offset + 1 + k];
+        }
+      }
+      db[i] = 10 * log(energy / _frames + 1e-9) / ln10;
+      for (var k = 0; k < 60; k++) {
+        final x = semitones[k] / _frames;
+        chroma[i][k % 12] += log(1 + 100 * x);
+        timbre[i][k ~/ 6] += x;
+      }
+      for (var b = 0; b < 10; b++) {
+        timbre[i][b] = log(timbre[i][b] * timbre[i][b] + 1e-8);
+      }
+      _unit(chroma[i]);
+    }
+    for (var b = 0; b < 10; b++) {
+      var sum = 0.0, squares = 0.0;
+      for (final t in timbre) {
+        sum += t[b];
+        squares += t[b] * t[b];
+      }
+      final mean = sum / n;
+      final std = sqrt(max(0.0, squares / n - mean * mean)) + 1e-6;
+      for (final t in timbre) {
+        t[b] = (t[b] - mean) / std;
+      }
+    }
+    chroma = _hannSmooth(chroma, 8);
+    timbre = _hannSmooth(timbre, 8);
   }
-  final db = List.generate(n, (i) => 10 * log(data[i * featureStride] + 1e-9) / ln10);
-  final sorted = [...db]..sort();
-  if (sorted[n * 9 ~/ 10] < -60) return const [];
-  final features = _Features();
-  final frames = List.generate(n, (i) => features.project(data, i * featureStride));
-  final motion = List.filled(n, 0.0);
-  for (var i = 1; i < n; i++) {
+
+  final int length;
+  late final Float64List db;
+  late List<Float64List> chroma;
+  late List<Float64List> timbre;
+}
+
+void _unit(Float64List v) {
+  var norm = 0.0;
+  for (final x in v) {
+    norm += x * x;
+  }
+  norm = sqrt(norm) + 1e-9;
+  for (var k = 0; k < v.length; k++) {
+    v[k] /= norm;
+  }
+}
+
+/// 沿时间做 k 点 Hann 平滑（两端按边缘值延伸），再归一化成单位向量。
+List<Float64List> _hannSmooth(List<Float64List> frames, int k) {
+  final w = List.generate(k, (j) => 0.5 - 0.5 * cos(2 * pi * (j + 1) / (k + 1)));
+  final sum = w.reduce((a, b) => a + b);
+  final n = frames.length, d = frames.first.length;
+  return List.generate(n, (t) {
+    final out = Float64List(d);
+    for (var j = 0; j < k; j++) {
+      final src = frames[(t + j - k ~/ 2).clamp(0, n - 1)];
+      for (var c = 0; c < d; c++) {
+        out[c] += src[c] * w[j] / sum;
+      }
+    }
+    _unit(out);
+    return out;
+  });
+}
+
+/// n×n 相似度，行优先。音级取 12 种移调里的最大值，对转调后的副歌也能认出来。
+Float64List _similarity(_Features f) {
+  final n = f.length;
+  final s = Float64List(n * n);
+  for (var i = 0; i < n; i++) {
+    final a = f.chroma[i], ta = f.timbre[i];
+    for (var j = i; j < n; j++) {
+      final b = f.chroma[j], tb = f.timbre[j];
+      var best = double.negativeInfinity;
+      for (var shift = 0; shift < 12; shift++) {
+        var dot = 0.0;
+        for (var c = 0; c < 12; c++) {
+          dot += a[c] * b[(c - shift + 12) % 12];
+        }
+        if (dot > best) best = dot;
+      }
+      var tone = 0.0;
+      for (var c = 0; c < 10; c++) {
+        tone += ta[c] * tb[c];
+      }
+      final v = 0.75 * best + 0.25 * (tone + 1) / 2;
+      s[i * n + j] = v;
+      s[j * n + i] = v;
+    }
+  }
+  return s;
+}
+
+/// 对角线前缀和：C[i+1][j+1] = C[i][j] + S[i][j]，(n+1)×(n+1)。
+Float64List _diagonalSums(Float64List s, int n) {
+  final m = n + 1;
+  final c = Float64List(m * m);
+  for (var i = 0; i < n; i++) {
+    for (var j = 0; j < n; j++) {
+      c[(i + 1) * m + j + 1] = c[i * m + j] + s[i * n + j];
+    }
+  }
+  return c;
+}
+
+/// 沿对角线 ±h 步取平均，到矩阵边缘时截短窗口。
+Float64List _smoothDiagonals(Float64List c, int n, int h) {
+  final m = n + 1;
+  final out = Float64List(n * n);
+  for (var i = 0; i < n; i++) {
+    for (var j = 0; j < n; j++) {
+      final k0 = min(h, min(i, j));
+      final k1 = min(h, min(n - i, n - j));
+      out[i * n + j] =
+          (c[(i + k1) * m + j + k1] - c[(i - k0) * m + j - k0]) / max(1, k0 + k1);
+    }
+  }
+  return out;
+}
+
+/// 长度为 k 的滑动平均，窗口覆盖 [t - k/2, t + k/2)，越界部分按 0 计。
+Float64List _boxSmooth(Float64List x, int k) {
+  final n = x.length;
+  final out = Float64List(n);
+  for (var t = 0; t < n; t++) {
     var sum = 0.0;
-    for (var k = 33; k < _dimensions; k++) {
-      final d = frames[i][k] - frames[i - 1][k];
-      sum += d * d;
+    for (var i = t - k ~/ 2; i < t - k ~/ 2 + k; i++) {
+      if (i >= 0 && i < n) sum += x[i];
     }
-    motion[i] = sqrt(sum);
+    out[t] = sum / k;
   }
-  _normalize(frames);
-  final curve = _novelty(frames);
-  final cuts = _boundaries(curve);
-  final matches = _recurrence(frames);
-  _addAnchors(cuts, matches);
-  if (cuts.length == 2) return const [];
-  final ranked = <({Highlight range, double score})>[];
-  for (var i = 1; i < cuts.length; i++) {
-    final a = cuts[i - 1], b = cuts[i];
-    final length = b - a;
-    if (length < 24) continue;
-    final level = db.getRange(a, b).reduce((x, y) => x + y) / length;
-    if (level < -60) continue;
-    final change = motion.getRange(a + 1, b).reduce((x, y) => x + y) / (length - 1);
-    final global = matches.getRange(a ~/ 4, b ~/ 4).reduce((x, y) => x + y) / (b ~/ 4 - a ~/ 4);
-    final repetition = max(global, _unit(_repetition(frames, a, b) / 0.4));
-    // 启发式排序，能量只作辅助。允许相邻的器乐段和人声段同时入选。
-    final score = 0.25 * _unit((change - 0.10) / 0.10) +
-        0.20 * max(a == 0 ? 0.0 : global, _unit(curve[a] / 0.55)) +
-        0.20 * repetition +
-        0.20 * _unit(length / 72) +
-        0.15 * _unit((level - sorted[n ~/ 2] + 6) / 8);
-    if (score >= 0.60) {
-      ranked.add((range: (start: a * 250, end: b * 250, source: Evidence.audio), score: score));
-    }
+  return out;
+}
+
+void _suppress(Float64List x, int at, int radius) {
+  for (var i = max(0, at - radius); i <= min(x.length - 1, at + radius); i++) {
+    x[i] = -1;
   }
-  ranked.sort((a, b) => b.score.compareTo(a.score));
-  final limit = min(4, (n / 200).ceil());
-  final selected = ranked.take(limit).map((r) => r.range).toList()
+}
+
+int _argmax(Float64List x) {
+  var best = 0;
+  for (var i = 1; i < x.length; i++) {
+    if (x[i] > x[best]) best = i;
+  }
+  return best;
+}
+
+/// 线性插值分位数，输入需已排序。
+double _quantile(Float64List sorted, double q) {
+  final pos = (sorted.length - 1) * q;
+  final lo = pos.floor();
+  final hi = min(lo + 1, sorted.length - 1);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+double _median(List<double> sorted) {
+  final n = sorted.length;
+  return n.isOdd ? sorted[n ~/ 2] : (sorted[n ~/ 2 - 1] + sorted[n ~/ 2]) / 2;
+}
+
+/// 歌词里出现两次以上的行（忽略标点和大小写、跳过「作词：」这类署名），
+/// 每行最多算 8 秒，给 [analyzeStructure] 加分用。全曲毫秒坐标。
+List<({int start, int end})> repeatedLyricLines(List<({int start, String text})> lines) {
+  final credit = RegExp(r'^[^:：]{1,15}[:：]');
+  final punctuation = RegExp(r'[^\p{L}\p{N}\p{M}]', unicode: true);
+  final kept = [
+    for (final l in lines)
+      if (!credit.hasMatch(l.text.trim()))
+        (start: l.start, key: l.text.toLowerCase().replaceAll(punctuation, '')),
+  ].where((l) => l.key.length >= 2).toList()
     ..sort((a, b) => a.start.compareTo(b.start));
-  for (var i = 0; i < selected.length; i++) {
-    final h = selected[i];
-    if (i + 1 < selected.length && h.end == selected[i + 1].start) continue;
-    final end = _release(data, h.end ~/ 250) * 250;
-    if (end - h.start >= 6000) {
-      selected[i] = (start: h.start, end: end, source: h.source);
-    }
+  if (kept.length < 6) return const [];
+  final counts = <String, int>{};
+  for (final l in kept) {
+    counts[l.key] = (counts[l.key] ?? 0) + 1;
   }
-  return selected;
+  return [
+    for (final (i, l) in kept.indexed)
+      if (counts[l.key]! >= 2)
+        (
+          start: l.start,
+          end: min(i + 1 < kept.length ? kept[i + 1].start : l.start + 5000, l.start + 8000),
+        ),
+  ];
 }

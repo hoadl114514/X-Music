@@ -154,10 +154,11 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
 
     final m = context.miuix;
     final scheme = Theme.of(context).colorScheme;
-    final highlight = player.highlightCurrentLyrics
+    final highlight = player.highlightLyrics
         ? player.highlightColor ?? coverHighlight(context, player.palette)
         : null;
-    final dotColor = highlight ?? (m != null ? scheme.primary : Colors.white);
+    final dotColor = (player.highlightCurrentLyrics ? highlight : null) ??
+        (m != null ? scheme.primary : Colors.white);
 
     if (lines.isEmpty) {
       return Center(
@@ -202,7 +203,8 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
               for (final (i, line) in lines.indexed) ...[
                 _LyricLine(
                   key: _keys[i],
-                  highlight: highlight,
+                  // 高潮段的歌词提前上色：没唱到时是暗色，唱到时亮起。
+                  highlight: highlight != null && player.lyricInHighlight(line) ? highlight : null,
                   line: line,
                   // 间奏时上一句已经唱完，变暗，把焦点让给间奏点。
                   state:
@@ -330,7 +332,8 @@ class _LyricLine extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final sung = highlight ?? (m != null ? scheme.primary : _sung);
-    final dim = m != null ? scheme.onSurface.withValues(alpha: dark ? 0.36 : 0.34) : _dim;
+    final dim = highlight?.withValues(alpha: highlight!.a * 0.5) ??
+        (m != null ? scheme.onSurface.withValues(alpha: dark ? 0.36 : 0.34) : _dim);
     final subActive = m != null ? scheme.onSurface.withValues(alpha: 0.78) : _sung.withValues(alpha: 0.8);
     // 距离淡出直接乘进文字颜色，不建离屏层；用补间让切行时平滑过渡。
     return TweenAnimationBuilder<double>(

@@ -12,6 +12,9 @@ import 'structure.dart';
 
 List<Highlight> _detect((Lyrics, int) input) => analyzeLyrics(input.$1, input.$2);
 
+List<Highlight> _structure((Float32List, List<({int start, int end})>) input) =>
+    analyzeStructure(input.$1, input.$2);
+
 class HighlightService {
   HighlightService(this.cache);
 
@@ -37,7 +40,9 @@ class HighlightService {
         () => compute(_detect, (lyrics, duration)));
   }
 
-  Future<List<Highlight>> audio(String id, int duration, File file, int? expected) async {
+  /// [lyrics] 用来给歌词里重复的行加分；换歌词不会重新分析已缓存的结果。
+  Future<List<Highlight>> audio(String id, int duration, File file, int? expected,
+      [Lyrics lyrics = Lyrics.empty]) async {
     final generation = _generation;
     if (duration < 16000 || duration > 1200000) return const [];
     final size = await file.length();
@@ -54,7 +59,16 @@ class HighlightService {
     } finally {
       await handle.close();
     }
-    final hash = sha256.convert([...utf8.encode(file.uri.pathSegments.last), ...bytes]);
+    final repeated = lyrics.lines.length > 1500
+        ? const <({int start, int end})>[]
+        : repeatedLyricLines([
+            for (final l in lyrics.lines) (start: l.start.inMilliseconds, text: l.text),
+          ]);
+    final hash = sha256.convert([
+      ...utf8.encode(file.uri.pathSegments.last),
+      ...bytes,
+      ...utf8.encode(jsonEncode([for (final r in repeated) [r.start, r.end]])),
+    ]);
     return _cached('audio_${id}_${duration}_${size}_$hash', duration, () async {
       if (generation != _generation) return null;
       _decoding = true;
@@ -64,7 +78,7 @@ class HighlightService {
             (data.length ~/ featureStride * 250 - duration).abs() > 2500 || await file.length() != size) {
           return null;
         }
-        final ranges = await compute(analyzeStructure, data);
+        final ranges = await compute(_structure, (data, repeated));
         if (generation != _generation) return null;
         return visibleHighlights(ranges, 0, duration);
       } finally {
@@ -75,7 +89,7 @@ class HighlightService {
 
   Future<List<Highlight>> _cached(String identity, int duration,
       Future<List<Highlight>?> Function() run) async {
-    final key = 'highlight_v3_$identity';
+    final key = 'highlight_v5_$identity';
     try {
       final cached = await cache?.read<List<Highlight>>(key, (json) {
         if (json is! List) return null;
