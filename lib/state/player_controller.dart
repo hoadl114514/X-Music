@@ -293,6 +293,16 @@ class PlayerController extends ChangeNotifier {
 
   bool get highlightCurrentLyrics => _highlightOptions.$2 && inHighlight;
 
+  /// 歌词页是否给高潮段的歌词上色（开关打开且这首有高潮段）。
+  bool get highlightLyrics => _highlightOptions.$2 && highlights.isNotEmpty;
+
+  /// 这行歌词是否在高潮段里。按行的开始时间换算到播放坐标判断，提前就能知道。
+  bool lyricInHighlight(LyricLine line) {
+    if (!_highlightOptions.$2) return false;
+    final t = (line.start - (_trial?.start ?? Duration.zero) - _lyricOffset).inMilliseconds;
+    return highlights.any((h) => t >= h.start && t < h.end);
+  }
+
   Future<void> seekHighlight() async {
     final ranges = highlights;
     if (ranges.isEmpty) return;

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../audio/highlight/analyzer.dart';
@@ -149,15 +151,32 @@ class _HighlightTrack extends RoundedRectSliderTrackShape {
         additionalActiveTrackHeight: additionalActiveTrackHeight);
     final rect = getPreferredRect(parentBox: parentBox, offset: offset, sliderTheme: sliderTheme,
         isEnabled: isEnabled, isDiscrete: isDiscrete);
-    double x(int ms) => textDirection == TextDirection.ltr
+    final ltr = textDirection == TextDirection.ltr;
+    double x(int ms) => ltr
         ? rect.left + rect.width * ms / duration
         : rect.right - rect.width * ms / duration;
-    final paint = Paint();
+    // 高潮段画在轨道里，和轨道一样粗、两端圆角。已播放的部分亮色，未播放的部分暗色。
+    final canvas = context.canvas;
+    final dim = Paint()..color = color.withValues(alpha: color.a * 0.5);
+    final lit = Paint()..color = color;
+    final played = ltr
+        ? Rect.fromLTRB(rect.left - rect.height, rect.top - 4, thumbCenter.dx, rect.bottom + 4)
+        : Rect.fromLTRB(thumbCenter.dx, rect.top - 4, rect.right + rect.height, rect.bottom + 4);
+    final activeHeight = rect.height + additionalActiveTrackHeight;
     for (final h in ranges) {
-      paint.color = color;
-      paint.strokeWidth = h.source == Evidence.chorus ? 4 : 3;
-      final y = rect.top - 3;
-      context.canvas.drawLine(Offset(x(h.start), y), Offset(x(h.end), y), paint);
+      final a = x(h.start), b = x(h.end);
+      final left = math.min(a, b), right = math.max(a, b);
+      if (right - left < 1) continue;
+      final radius = Radius.circular(rect.height / 2);
+      canvas.drawRRect(
+          RRect.fromLTRBR(left, rect.top, right, rect.bottom, radius), dim);
+      canvas.save();
+      canvas.clipRect(played);
+      canvas.drawRRect(
+          RRect.fromLTRBR(left, rect.center.dy - activeHeight / 2, right,
+              rect.center.dy + activeHeight / 2, Radius.circular(activeHeight / 2)),
+          lit);
+      canvas.restore();
     }
   }
 }
