@@ -153,4 +153,44 @@ void main() {
     expect(server.ranges.length, count);
     s.dispose();
   });
+
+  test('continues buffering ahead into .part while playback stream is paused and emits progress', () async {
+    final bigData = List<int>.generate(120 * 1024, (i) => i % 251);
+    final bigServer = _Server(bigData);
+    await bigServer.start();
+    addTearDown(bigServer.stop);
+
+    final events = <SlotProgress>[];
+    final progressSub = cache.progress.listen(events.add);
+    addTearDown(progressSub.cancel);
+
+    final slot = (await cache.slot(
+      '2',
+      AudioQuality.exhigh,
+      AudioQuality.exhigh,
+      bigServer.uri.toString(),
+    ))!;
+    final s = CachingAudioSource(bigServer.uri, slot);
+    final res = await s.request();
+    final got = <int>[];
+    late StreamSubscription<List<int>> sub;
+    sub = res.stream.listen((chunk) {
+      got.addAll(chunk);
+      if (got.length >= 2000 && !sub.isPaused) {
+        sub.pause();
+      }
+    });
+    // 下游暂停读取后，预读队列仍将这首 120 KB 的小文件写满落盘，并汇报进度。
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(events, isNotEmpty);
+    expect(events.first.active, isTrue);
+    expect(events.first.written, greaterThanOrEqualTo(64 * 1024));
+
+    sub.resume();
+    await sub.asFuture<void>();
+    expect(got, bigData);
+    await settle();
+    expect((await cache.lookup('2', AudioQuality.exhigh))!.file.lengthSync(), bigData.length);
+    s.dispose();
+  });
 }

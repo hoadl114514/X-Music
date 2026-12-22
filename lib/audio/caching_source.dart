@@ -2,6 +2,7 @@
 // ignore_for_file: experimental_member_use
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:just_audio/just_audio.dart';
@@ -138,6 +139,10 @@ class CachingAudioSource extends StreamAudioSource {
 class _Upstream {
   _Upstream(this._response, this.offset, this.total);
 
+  /// 边播边写时允许比播放器读取进度多预取的上限（6 MB），让流式高潮分析不必卡在播放器的 50 秒缓冲窗；
+  /// 切歌或拖动断开连接时仍立即停止下载。
+  static const _readAheadLimit = 6 << 20;
+
   final HttpClientResponse _response;
   final int offset;
   final int? total;
@@ -148,6 +153,18 @@ class _Upstream {
   Stream<List<int>> stream(_Writer? writer, {int skip = 0}) {
     late final StreamController<List<int>> out;
     var toSkip = skip;
+    final limit = writer == null ? 0 : _readAheadLimit;
+    final pending = Queue<List<int>>();
+    var pendingBytes = 0;
+
+    void drainPending() {
+      while (pending.isNotEmpty && !out.isPaused) {
+        final chunk = pending.removeFirst();
+        pendingBytes -= chunk.length;
+        out.add(chunk);
+      }
+    }
+
     out = StreamController<List<int>>(
       onListen: () {
         if (_cancelled) {
@@ -165,22 +182,45 @@ class _Upstream {
               data = data.sublist(toSkip);
               toSkip = 0;
             }
-            out.add(data);
+            if (!out.isPaused && pending.isEmpty) {
+              out.add(data);
+              return;
+            }
+            pending.addLast(data);
+            pendingBytes += data.length;
+            if (pendingBytes >= limit) _sub?.pause();
           },
           onError: (Object e, StackTrace st) {
             writer?.stop();
+            for (final chunk in pending) {
+              out.add(chunk);
+            }
+            pending.clear();
+            pendingBytes = 0;
             out.addError(e, st);
           },
           onDone: () {
             writer?.stop();
+            for (final chunk in pending) {
+              out.add(chunk);
+            }
+            pending.clear();
+            pendingBytes = 0;
             out.close();
           },
           cancelOnError: true,
         );
       },
-      onPause: () => _sub?.pause(),
-      onResume: () => _sub?.resume(),
+      onPause: () {
+        if (pendingBytes >= limit) _sub?.pause();
+      },
+      onResume: () {
+        drainPending();
+        if (!_cancelled && pendingBytes <= limit ~/ 2) _sub?.resume();
+      },
       onCancel: () {
+        pending.clear();
+        pendingBytes = 0;
         writer?.stop();
         return cancel();
       },
@@ -202,23 +242,35 @@ class _Writer {
   _Writer(this.slot, this.file, this.total, this.length)
     : _sink = file.openWrite(mode: FileMode.append);
 
+  static const _minStartBytes = 64 * 1024;
+  static const _notifyStepBytes = 128 * 1024;
+
   final CacheSlot slot;
   final File file;
   final int total;
   int length;
   final IOSink _sink;
+  int _lastReported = 0;
+  bool _discarded = false;
   Future<void>? _stopped;
 
   void add(List<int> data) {
     if (_stopped != null) return;
     if (length + data.length > total) {
       // 比说好的多，文件不对，作废。
+      _discarded = true;
       unawaited(stop().then((_) => slot.discardParts()));
       return;
     }
     _sink.add(data);
     length += data.length;
     slot.grew(total, length);
+    if (length == total ||
+        (length >= _minStartBytes &&
+            (_lastReported == 0 || length - _lastReported >= _notifyStepBytes))) {
+      _lastReported = length;
+      slot.reportProgress(file, total, length, active: true);
+    }
     if (length == total) unawaited(stop());
   }
 
@@ -234,6 +286,11 @@ class _Writer {
       await slot.discardParts();
       return;
     }
-    if (length == total) await slot.completed(file, total);
+    if (_discarded) return;
+    if (length == total) {
+      await slot.completed(file, total);
+    } else {
+      slot.reportProgress(file, total, length, active: false);
+    }
   }();
 }

@@ -152,10 +152,14 @@ class _HighlightTrack extends RoundedRectSliderTrackShape {
     double x(int ms) => textDirection == TextDirection.ltr
         ? rect.left + rect.width * ms / duration
         : rect.right - rect.width * ms / duration;
-    final paint = Paint();
+    final paint = Paint()..strokeCap = StrokeCap.round;
     for (final h in ranges) {
-      paint.color = color;
-      paint.strokeWidth = h.source == Evidence.chorus ? 4 : 3;
+      paint.color = h.source == Evidence.provisional ? color.withValues(alpha: 0.45) : color;
+      paint.strokeWidth = switch (h.source) {
+        Evidence.chorus => 4,
+        Evidence.provisional => 2.2,
+        _ => 3,
+      };
       final y = rect.top - 3;
       context.canvas.drawLine(Offset(x(h.start), y), Offset(x(h.end), y), paint);
     }

@@ -53,10 +53,24 @@ class CacheSlot {
     for (final name in _cache._entries.keys.toList()) {
       if (name.startsWith('$base.') && name.endsWith('.part')) await _cache._delete(name);
     }
+    reportProgress(partFile(0), 0, 0, active: false);
   }
 
   /// 边写边更新索引里半截文件的大小。
   void grew(int total, int length) => _cache._grow('$base.$total.part', length);
+
+  /// 通知半截文件的下载进度；[active] 为 false 表示当前写入连接已停笔。
+  void reportProgress(File part, int total, int written, {required bool active}) {
+    if (!_cache._progress.isClosed) {
+      _cache._progress.add((
+        slot: this,
+        part: part,
+        written: written,
+        total: total,
+        active: active,
+      ));
+    }
+  }
 
   /// 开始写一个新的半截文件。
   void started(int total) => _cache._record('$base.$total.part', 0);
@@ -89,6 +103,15 @@ class CacheSlot {
   }
 }
 
+/// 半截缓存文件的实时写入进度。
+typedef SlotProgress = ({
+  CacheSlot slot,
+  File part,
+  int written,
+  int total,
+  bool active,
+});
+
 /// 听歌缓存：听过的歌存在本机，再听时直接读文件，不耗流量。
 ///
 /// 文件放在系统缓存目录的 `audio_cache/` 下，名字是 `歌曲id_请求的音质_实际音质.扩展名`。
@@ -96,12 +119,15 @@ class CacheSlot {
 /// 取不到目录（网页版、测试）时什么都不做。
 class AudioCache extends ChangeNotifier {
   final _completed = StreamController<({CacheSlot slot, int size})?>.broadcast();
+  final _progress = StreamController<SlotProgress>.broadcast();
   // null 表示清空缓存。
   Stream<({CacheSlot slot, int size})?> get completions => _completed.stream;
+  Stream<SlotProgress> get progress => _progress.stream;
 
   @override
   void dispose() {
     _completed.close();
+    _progress.close();
     super.dispose();
   }
 

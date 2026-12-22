@@ -2,7 +2,8 @@ import 'dart:math';
 
 import '../../data/models.dart';
 
-enum Evidence { chorus, repeat, audio }
+/// [provisional] 表示边下载边算出的预估或外推高潮，待后续音频确认后升为 [audio]。
+enum Evidence { chorus, repeat, audio, provisional }
 
 /// 全曲毫秒坐标。仅展示时转换成试听片段内的坐标。
 typedef Highlight = ({int start, int end, Evidence source});

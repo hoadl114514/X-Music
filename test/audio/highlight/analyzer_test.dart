@@ -123,4 +123,105 @@ void main() {
     expect(visibleHighlights(ranges, 25000, 10000), isEmpty);
     expect(visibleHighlights(ranges, 0, 0), isEmpty);
   });
+
+  test('partial structure detects first chorus early and extrapolates second chorus on onset', () {
+    final full = Float32List(400 * featureStride);
+    for (var i = 0; i < 400; i++) {
+      final offset = i * featureStride;
+      final inChorus1 = i >= 80 && i < 160;
+      final inChorus2 = i >= 240 && i < 320;
+      if (inChorus1 || inChorus2) {
+        full[offset] = 0.16;
+        final note = 18 + (i % 4) * 3;
+        full[offset + note] = 0.4;
+      } else if (i < 80) {
+        full[offset] = 0.015;
+        full[offset + 2] = 0.15;
+      } else {
+        full[offset] = 0.015;
+        full[offset + 6] = 0.15;
+      }
+    }
+
+    // 刚下载到 48 秒（第一段高潮 20~40s 结束不久）：能实时给出预估态的首段高潮。
+    final prefix48s = Float32List.sublistView(full, 0, 192 * featureStride);
+    final early = analyzePartialStructure(prefix48s, 100000);
+    expect(early, hasLength(1));
+    expect(early.single.start, closeTo(20000, 1000));
+    expect(early.single.end, closeTo(40000, 1000));
+    expect(early.single.source, Evidence.provisional);
+
+    // 下载推进到 68 秒（刚进第二段高潮 60s 仅 8 秒）：首段升级为确认态，第二段被提前外推到 ~80s。
+    final prefix68s = Float32List.sublistView(full, 0, 272 * featureStride);
+    final mid = analyzePartialStructure(prefix68s, 100000);
+    expect(mid, hasLength(2));
+    expect(mid.first.start, closeTo(20000, 1000));
+    expect(mid.first.source, Evidence.audio);
+    expect(mid.last.start, closeTo(60000, 1500));
+    expect(mid.last.end, closeTo(80000, 2000));
+    expect(mid.last.source, Evidence.provisional);
+  });
+
+  test('audio-anchored fuzzy lyric projection lights up unbuffered chorus variations', () {
+    final variedLyrics = lyrics([
+      line(4, '安静的街道'), line(8, '路灯拉长影子'),
+      line(20, '穿过夜空的风'), line(24, '把梦全都点亮'), line(28, '我们不再回头望'),
+      line(44, '雨停了之后'), line(48, '脚步慢慢变轻'),
+      // 第二遍副歌微调了字词，纯歌词严格匹配会漏检，但有音频锚点后可模糊投射。
+      line(70, '穿过夜空的晚风'), line(74, '把梦悄悄点亮'), line(78, '我们不再回头望'),
+    ]);
+    expect(analyzeLyrics(variedLyrics, 120000), isEmpty);
+
+    const partial = [(start: 20000, end: 33000, source: Evidence.provisional)];
+    final projected = projectPartialHighlights(partial, variedLyrics, 42000, 120000);
+    expect(projected, hasLength(2));
+    expect(projected.first.start, 20000);
+    expect(projected.first.source, Evidence.audio);
+    expect(projected.last.start, 70000);
+    expect(projected.last.source, Evidence.provisional);
+  });
+
+  test('stabilizeHighlights filters one-shot blips, absorbs sub-second jitter and locks cursor', () {
+    const candidate = (start: 20000, end: 38000, source: Evidence.provisional);
+    // 首次单独出现的预估段先观察，不立刻上屏闪烁。
+    final tick1 = stabilizeHighlights(
+      previous: const [],
+      next: const [candidate],
+      priorRaw: const [],
+      positionMs: 5000,
+      isFinal: false,
+    );
+    expect(tick1, isEmpty);
+
+    // 连续第二次增量窗口仍命中：稳定上屏。
+    const jittered = (start: 20500, end: 37750, source: Evidence.provisional);
+    final tick2 = stabilizeHighlights(
+      previous: tick1,
+      next: const [jittered],
+      priorRaw: const [candidate],
+      positionMs: 8000,
+      isFinal: false,
+    );
+    expect(tick2, const [jittered]);
+
+    // 后续微幅边界抖动（≤ 1s）被吸收，且升级确认后不再降级。
+    final tick3 = stabilizeHighlights(
+      previous: tick2,
+      next: const [(start: 20000, end: 38250, source: Evidence.audio)],
+      priorRaw: const [jittered],
+      positionMs: 12000,
+      isFinal: false,
+    );
+    expect(tick3.single, (start: 20500, end: 37750, source: Evidence.audio));
+
+    final tick4 = stabilizeHighlights(
+      previous: tick3,
+      next: const [(start: 20250, end: 38000, source: Evidence.provisional)],
+      priorRaw: tick3,
+      positionMs: 25000,
+      isFinal: false,
+    );
+    expect(tick4.single.source, Evidence.audio);
+    expect(tick4.single.start, 20500);
+  });
 }

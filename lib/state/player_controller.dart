@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../api/netease_api.dart';
@@ -110,7 +111,7 @@ class PlayerController extends ChangeNotifier {
     _settings.addListener(_onHighlightOptions);
     _applyMode(_savedMode);
     _subs = [
-      if (cache != null)
+      if (cache != null) ...[
         cache!.completions.listen((event) {
           if (event == null) {
             _resetAudio();
@@ -119,6 +120,10 @@ class PlayerController extends ChangeNotifier {
             _complete(event.slot.file, event.size);
           }
         }),
+        cache!.progress.listen((event) {
+          if (event.slot == _slot) _onSlotProgress(event);
+        }),
+      ],
       _engine.completed.listen((_) => _onCompleted()),
       _engine.errors.listen(_onEngineError),
       _engine.playingChanges.listen(_onEnginePlaying),
@@ -262,7 +267,10 @@ class PlayerController extends ChangeNotifier {
   int _audioRequest = 0;
   List<Highlight> _structure = const [];
   List<Highlight> _sound = const [];
+  List<Highlight> _priorPartial = const [];
   List<Highlight> _ranges = const [];
+  int _bufferedAudioMs = 0;
+  bool _soundFinal = false;
 
   (bool, bool, bool, Color?) get _options => (_settings.showHighlights, _settings.highlightLyrics,
       _settings.highlightPill, _settings.highlightColor);
@@ -298,46 +306,166 @@ class PlayerController extends ChangeNotifier {
     await seek(Duration(milliseconds: next.start));
   }
 
-  void _combine() {
+  void _combine({bool partialUpdate = false}) {
     final tagged = _structure.isNotEmpty && _structure.first.source == Evidence.chorus;
-    _ranges = tagged || _sound.isEmpty ? _structure : alignHighlights(_sound, _lyrics);
+    if (tagged || _sound.isEmpty) {
+      _ranges = _structure;
+      return;
+    }
+    if (_soundFinal) {
+      _ranges = stabilizeHighlights(
+        previous: _ranges,
+        next: alignHighlights(_sound, _lyrics),
+        priorRaw: _priorPartial,
+        positionMs: lyricPosition.inMilliseconds,
+        isFinal: true,
+      );
+      return;
+    }
+    final totalMs = current?.duration.inMilliseconds ?? duration.inMilliseconds;
+    final projected = projectPartialHighlights(_sound, _lyrics, _bufferedAudioMs, totalMs);
+    final stabilized = stabilizeHighlights(
+      previous: _ranges,
+      next: projected,
+      priorRaw: _priorPartial,
+      positionMs: lyricPosition.inMilliseconds,
+      isFinal: false,
+    );
+    if (partialUpdate) _priorPartial = projected;
+    if (_structure.isEmpty) {
+      _ranges = stabilized;
+      return;
+    }
+    // 歌词已给出精确重复段时保留作底，叠加不冲突的音频高潮段（如无词器乐高潮）。
+    final merged = [..._structure];
+    for (final h in stabilized) {
+      if (!merged.any((m) => overlaps(m, h))) merged.add(h);
+    }
+    _ranges = merged..sort((a, b) => a.start.compareTo(b.start));
   }
 
   ({File file, int? size})? _completeAudio;
+  ({File part, File finalFile, int total, bool active})? _streamingAudio;
   bool _analyzingLyrics = false;
   bool _audioStarted = false;
+  bool _streamStarted = false;
+
+  void _onSlotProgress(SlotProgress event) {
+    if (event.total <= 0 || event.written <= 0) {
+      _streamingAudio = null;
+      if (_streamStarted) {
+        _audioRequest++;
+        _streamStarted = false;
+        unawaited(_detector.cancel());
+      }
+      return;
+    }
+    _streamingAudio = (
+      part: event.part,
+      finalFile: event.slot.file,
+      total: event.total,
+      active: event.active,
+    );
+    if (!event.active) {
+      if (_streamStarted) unawaited(_detector.finishStream());
+      return;
+    }
+    _syncAnalysis();
+  }
 
   void _complete(File file, int? size) {
     _completeAudio = (file: file, size: size);
+    if (_streamStarted && _detector.isStreaming) {
+      // 流式追尾解码已在进行中：通知原生读完末尾字节即可，不必打断从头重解第二遍。
+      unawaited(_detector.finishStream());
+      return;
+    }
     _syncAnalysis();
   }
 
   void _syncAnalysis() {
     final tagged = _structure.isNotEmpty && _structure.first.source == Evidence.chorus;
     if (!_highlightOptions.$1 || tagged) {
-      if (_audioStarted) {
+      if (_audioStarted || _streamStarted) {
         _audioRequest++;
         _audioStarted = false;
+        _streamStarted = false;
         unawaited(_detector.cancel());
       }
       _sound = const [];
+      _priorPartial = const [];
+      _bufferedAudioMs = 0;
+      _soundFinal = false;
       _combine();
       return;
     }
+    if (_lyricsLoading || _analyzingLyrics || _soundFinal) return;
     final resource = _completeAudio;
-    if (resource == null || _audioStarted || _lyricsLoading || _analyzingLyrics) return;
-    _audioStarted = true;
-    unawaited(_analyzeAudio(resource.file, resource.size));
+    if (resource != null) {
+      if (_audioStarted || (_streamStarted && _detector.isStreaming)) return;
+      _streamStarted = false;
+      _audioStarted = true;
+      unawaited(_analyzeAudio(resource.file, resource.size));
+      return;
+    }
+    final streaming = _streamingAudio;
+    if (streaming == null || !streaming.active || _streamStarted || _audioStarted) return;
+    _streamStarted = true;
+    unawaited(_startStreamingAudio(streaming));
   }
 
   void _resetAudio() {
     _completeAudio = null;
+    _streamingAudio = null;
     _audioStarted = false;
+    _streamStarted = false;
     _slot = null;
     _audioRequest++;
     unawaited(_detector.cancel());
     _sound = const [];
+    _priorPartial = const [];
+    _bufferedAudioMs = 0;
+    _soundFinal = false;
     _combine();
+  }
+
+  Future<void> _startStreamingAudio(
+    ({File part, File finalFile, int total, bool active}) source,
+  ) async {
+    final request = ++_audioRequest;
+    final track = current;
+    if (track == null) {
+      _streamStarted = false;
+      return;
+    }
+    await _detector.startStream(
+      id: track.id,
+      duration: track.duration.inMilliseconds,
+      partFile: source.part,
+      finalFile: source.finalFile,
+      totalBytes: source.total,
+      onUpdate: (ranges, {required bufferedMs, required isFinal}) {
+        if (request != _audioRequest) return;
+        _bufferedAudioMs = bufferedMs;
+        if (isFinal) {
+          _soundFinal = true;
+          _sound = ranges;
+          _combine();
+          notifyListeners();
+          return;
+        }
+        if (ranges.isEmpty && _sound.isEmpty) return;
+        final before = _ranges;
+        _sound = ranges;
+        _combine(partialUpdate: true);
+        if (!listEquals(before, _ranges)) notifyListeners();
+      },
+      onEnded: () {
+        if (request != _audioRequest) return;
+        _streamStarted = false;
+        if (!_soundFinal) _syncAnalysis();
+      },
+    );
   }
 
   Future<void> _analyzeAudio(File file, int? size) async {
@@ -345,6 +473,7 @@ class PlayerController extends ChangeNotifier {
     try {
       final result = await _detector.audio(song.id, song.duration.inMilliseconds, file, size);
       if (request != _audioRequest || result.isEmpty) return;
+      _soundFinal = true;
       _sound = result;
       _combine();
       notifyListeners();
@@ -360,7 +489,11 @@ class PlayerController extends ChangeNotifier {
       final result = await _detector.lyrics(track.id, track.duration.inMilliseconds, lyrics);
       if (request != _lyricsRequest || result.isEmpty) return;
       _structure = result;
-      if (result.first.source == Evidence.chorus) _sound = const [];
+      if (result.first.source == Evidence.chorus) {
+        _sound = const [];
+        _priorPartial = const [];
+        _soundFinal = false;
+      }
       _combine();
       notifyListeners();
     } catch (_) {

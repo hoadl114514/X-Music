@@ -51,7 +51,7 @@ class _Features {
   }
 }
 
-void _normalize(List<_Frame> frames) {
+void _normalize(List<_Frame> frames, {double minVariance = 0.0004}) {
   for (var k = 0; k < _dimensions; k++) {
     var sum = 0.0, squares = 0.0;
     for (final f in frames) {
@@ -59,7 +59,7 @@ void _normalize(List<_Frame> frames) {
       squares += f[k] * f[k];
     }
     final mean = sum / frames.length;
-    final scale = sqrt(max(0.0004, squares / frames.length - mean * mean));
+    final scale = sqrt(max(minVariance, squares / frames.length - mean * mean));
     for (final f in frames) {
       f[k] = ((f[k] - mean) / scale).clamp(-3.0, 3.0);
     }
@@ -94,10 +94,41 @@ List<double> _novelty(List<_Frame> frames) {
   return curve;
 }
 
-List<int> _boundaries(List<double> curve) {
+/// 流式前缀的新颖度曲线：靠近已下载前沿时自动退化到可用的较短核半径（4s / 8s），
+/// 不必等足 16 秒前瞻就能检出刚下载完的段落起点。
+List<double> _partialNovelty(List<_Frame> frames) {
+  final n = frames.length;
+  final curve = List.filled(n, 0.0);
+  final counts = List.filled(n, 0);
+  final delta = Float64List(_dimensions);
+  for (final radius in [16, 32, 64]) {
+    if (n < radius * 2) continue;
+    final w = List.generate(radius, (j) => exp(-2 * pow((j + 0.5) / radius, 2)));
+    final sum = w.reduce((a, b) => a + b);
+    final denom = sum * sum;
+    for (var t = radius; t <= n - radius; t++) {
+      delta.fillRange(0, delta.length, 0);
+      for (var j = 0; j < radius; j++) {
+        final right = frames[t + j], left = frames[t - j - 1];
+        for (var k = 0; k < _dimensions; k++) {
+          delta[k] += w[j] * (right[k] - left[k]);
+        }
+      }
+      curve[t] += _dot(delta, delta) / denom;
+      counts[t]++;
+    }
+  }
+  for (var t = 0; t < n; t++) {
+    if (counts[t] > 0) curve[t] /= counts[t];
+  }
+  return curve;
+}
+
+List<int> _boundaries(List<double> curve, {int tailMargin = 24}) {
   final peaks = <int>[];
-  for (var i = 24; i <= curve.length - 24; i++) {
-    if (curve[i] > 0.245 && curve[i] == curve.getRange(i - 8, i + 9).reduce(max)) {
+  for (var i = 24; i <= curve.length - tailMargin; i++) {
+    final hi = min(curve.length, i + 9);
+    if (curve[i] > 0.245 && curve[i] == curve.getRange(i - 8, hi).reduce(max)) {
       peaks.add(i);
     }
   }
@@ -109,9 +140,11 @@ List<int> _boundaries(List<double> curve) {
   return cuts..sort();
 }
 
+typedef _RecurrenceLink = ({int firstSec, int secondSec, double score});
+
 // 按秒汇总已融合的 Mel、倒谱和音级向量。沿自相似矩阵的每条
 // 非局部对角线滑动，找连续相似的 6 秒乐句，只保留一条对角线。
-List<double> _recurrence(List<_Frame> frames) {
+List<double> _recurrence(List<_Frame> frames, [List<_RecurrenceLink>? links]) {
   final n = frames.length ~/ 4;
   final seconds = List.generate(n, (i) {
     final f = Float64List(_dimensions);
@@ -136,13 +169,70 @@ List<double> _recurrence(List<_Frame> frames) {
       sum += diagonal[i];
       if (i >= 6) sum -= diagonal[i - 6];
       if (i < 5 || sum < 3.6) continue;
+      final avg = sum / 6;
       for (var j = i - 5; j <= i; j++) {
-        matches[j] = max(matches[j], sum / 6);
-        matches[j + gap] = max(matches[j + gap], sum / 6);
+        matches[j] = max(matches[j], avg);
+        matches[j + gap] = max(matches[j + gap], avg);
       }
+      links?.add((firstSec: i - 5, secondSec: i - 5 + gap, score: avg));
     }
   }
   return matches;
+}
+
+// 提取每秒归一化的 12 维音级（Chroma），在 ±2 半音移调内寻找重复乐句（覆盖尾段升调高潮）。
+void _addModulatedRecurrence(
+  List<_Frame> rawFrames,
+  List<double> matches,
+  List<_RecurrenceLink> links,
+) {
+  final n = rawFrames.length ~/ 4;
+  if (n < 22) return;
+  final chromas = List.generate(n, (i) {
+    final c = Float64List(12);
+    for (var j = 0; j < 4; j++) {
+      final frame = rawFrames[i * 4 + j];
+      for (var k = 0; k < 12; k++) {
+        c[k] += frame[33 + k];
+      }
+    }
+    var sumSq = 0.0;
+    for (var k = 0; k < 12; k++) {
+      sumSq += c[k] * c[k];
+    }
+    final norm = max(1e-6, sqrt(sumSq));
+    for (var k = 0; k < 12; k++) {
+      c[k] /= norm;
+    }
+    return c;
+  });
+
+  double shiftedDot(Float64List a, Float64List b, int shift) {
+    var s = 0.0;
+    for (var k = 0; k < 12; k++) {
+      s += a[k] * b[(k + shift + 12) % 12];
+    }
+    return s;
+  }
+
+  for (final shift in [-2, -1, 1, 2]) {
+    for (var gap = 16; gap <= n - 6; gap++) {
+      var sum = 0.0;
+      final diag = Float64List(n);
+      for (var i = 0; i + gap < n; i++) {
+        diag[i] = shiftedDot(chromas[i], chromas[i + gap], shift);
+        sum += diag[i];
+        if (i >= 6) sum -= diag[i - 6];
+        if (i < 5 || sum < 5.25) continue;
+        final avg = (sum / 6) * 0.85;
+        for (var j = i - 5; j <= i; j++) {
+          matches[j] = max(matches[j], avg);
+          matches[j + gap] = max(matches[j + gap], avg);
+        }
+        links.add((firstSec: i - 5, secondSec: i - 5 + gap, score: avg));
+      }
+    }
+  }
 }
 
 // 长距离重复给出结构锚点，优先采用附近的精细声学边界。
@@ -260,5 +350,154 @@ List<Highlight> analyzeStructure(Float32List data) {
       selected[i] = (start: h.start, end: end, source: h.source);
     }
   }
+  return selected;
+}
+
+/// Isolate 入口：对正在下载的前缀频谱做增量高潮分析。
+List<Highlight> analyzePartial((Float32List, int) input) =>
+    analyzePartialStructure(input.$1, input.$2);
+
+/// 边下载边计算：根据已解码的前缀 [data]（每帧 250 ms）与全曲时长 [durationMs] 实时给出高潮区间。
+///
+/// - 已跨段重复验证且收尾已离开缓冲前沿的段落标为 [Evidence.audio]；
+/// - 仅靠前缀局部特征检出、尚未收尾或由新出现的重复开头按首段长度外推的段落标为 [Evidence.provisional]。
+List<Highlight> analyzePartialStructure(Float32List data, int durationMs) {
+  final n = data.length ~/ featureStride;
+  if (n < 96 || n > 4800 || durationMs < 16000 || data.length % featureStride != 0 ||
+      data.any((x) => !x.isFinite || x < 0)) {
+    return const [];
+  }
+  final db = List.generate(n, (i) => 10 * log(data[i * featureStride] + 1e-9) / ln10);
+  final sorted = [...db]..sort();
+  if (sorted[n * 9 ~/ 10] < -60) return const [];
+
+  final features = _Features();
+  final rawFrames = List.generate(n, (i) => features.project(data, i * featureStride));
+  final frames = [for (final f in rawFrames) Float64List.fromList(f)];
+  final motion = List.filled(n, 0.0);
+  for (var i = 1; i < n; i++) {
+    var sum = 0.0;
+    for (var k = 33; k < _dimensions; k++) {
+      final d = rawFrames[i][k] - rawFrames[i - 1][k];
+      sum += d * d;
+    }
+    motion[i] = sqrt(sum);
+  }
+
+  _normalize(frames, minVariance: n < 240 ? 0.0025 : 0.0004);
+  final curve = _partialNovelty(frames);
+  final cuts = _boundaries(curve, tailMargin: 16);
+  final links = <_RecurrenceLink>[];
+  final matches = _recurrence(frames, links);
+  _addModulatedRecurrence(rawFrames, matches, links);
+  _addAnchors(cuts, matches);
+  if (cuts.length == 2) return const [];
+
+  final medianDb = sorted[n ~/ 2];
+  final ranked = <({Highlight range, double score, double global})>[];
+  for (var i = 1; i < cuts.length; i++) {
+    final a = cuts[i - 1], b = cuts[i];
+    final length = b - a;
+    if (length < 24) continue;
+    final level = db.getRange(a, b).reduce((x, y) => x + y) / length;
+    if (level < -55) continue;
+    final secA = a ~/ 4, secB = max(secA + 1, b ~/ 4);
+    final global = secB <= matches.length
+        ? matches.getRange(secA, secB).reduce((x, y) => x + y) / (secB - secA)
+        : 0.0;
+    // 尚无跨段重复佐证时，要求能量显著高于静音与平缓前奏，避免在前奏阶段误报。
+    if (global < 0.35 && (a == 0 || level < max(-46.0, medianDb - 1.0))) continue;
+    final change = motion.getRange(a + 1, b).reduce((x, y) => x + y) / (length - 1);
+    final repetition = max(global, _unit(_repetition(frames, a, b) / 0.4));
+    final score = 0.25 * _unit((change - 0.10) / 0.10) +
+        0.20 * max(a == 0 ? 0.0 : global, _unit(curve[a] / 0.55)) +
+        0.20 * repetition +
+        0.20 * _unit(length / 72) +
+        0.15 * _unit((level - medianDb + 6) / 8);
+    if (score >= 0.60) {
+      final atFrontier = b >= n - 12;
+      final confirmed = global >= 0.45 && !atFrontier;
+      final endMs = min(durationMs, b * 250);
+      if (endMs - a * 250 >= 6000) {
+        ranked.add((
+          range: (
+            start: a * 250,
+            end: endMs,
+            source: confirmed ? Evidence.audio : Evidence.provisional,
+          ),
+          score: score,
+          global: global,
+        ));
+      }
+    }
+  }
+
+  ranked.sort((a, b) => b.score.compareTo(a.score));
+  final totalExpectedFrames = max(n, durationMs ~/ 250);
+  final fullLimit = min(4, (totalExpectedFrames / 200).ceil());
+  final prefixLimit = min(fullLimit, max(1, (n / 160).ceil()));
+  final selected = ranked.take(prefixLimit).map((r) => r.range).toList()
+    ..sort((a, b) => a.start.compareTo(b.start));
+
+  for (var i = 0; i < selected.length; i++) {
+    final h = selected[i];
+    if (h.end >= (n - 16) * 250) continue;
+    if (i + 1 < selected.length && h.end == selected[i + 1].start) continue;
+    final end = min(durationMs, _release(data, h.end ~/ 250) * 250);
+    if (end - h.start >= 6000) {
+      selected[i] = (start: h.start, end: end, source: h.source);
+    }
+  }
+
+  // 当缓冲刚进入第二段副歌开头（≥ 6 秒对角线命中）但第二段尚未下完时，按首段高潮长度提前外推终点，
+  // 同时把已被跨段验证的首段高潮升级为确认态。
+  if (links.isNotEmpty && selected.isNotEmpty) {
+    final bufferedMs = n * 250;
+    final extras = <Highlight>[];
+    for (var i = 0; i < selected.length; i++) {
+      final anchor = selected[i];
+      final span = anchor.end - anchor.start;
+      for (final link in links) {
+        final firstMs = link.firstSec * 1000;
+        if (firstMs < anchor.start - 4000 || firstMs > anchor.end - 4000) continue;
+        final offsetWithinAnchor = max(0, firstMs - anchor.start);
+        final predictedStart = link.secondSec * 1000 - offsetWithinAnchor;
+        if (predictedStart < anchor.end + 10000 || predictedStart >= durationMs - 6000) continue;
+        final predictedEnd = min(durationMs, predictedStart + span);
+        if (predictedEnd - predictedStart < 6000) continue;
+        if (selected[i].source == Evidence.provisional && anchor.end <= bufferedMs - 3000) {
+          selected[i] = (start: anchor.start, end: anchor.end, source: Evidence.audio);
+        }
+        final frontierIdx = selected.indexWhere(
+          (h) =>
+              h.source == Evidence.provisional &&
+              h.end >= bufferedMs - 3000 &&
+              (h.start - predictedStart).abs() <= 4000 &&
+              h.end < predictedEnd,
+        );
+        if (frontierIdx >= 0) {
+          final f = selected[frontierIdx];
+          selected[frontierIdx] = (start: f.start, end: predictedEnd, source: Evidence.provisional);
+          continue;
+        }
+        final candidate = (
+          start: predictedStart,
+          end: predictedEnd,
+          source: Evidence.provisional,
+        );
+        if (!selected.any((h) => overlaps(h, candidate)) &&
+            !extras.any((h) => overlaps(h, candidate)) &&
+            selected.length + extras.length < fullLimit) {
+          extras.add(candidate);
+        }
+      }
+    }
+    if (extras.isNotEmpty) {
+      selected
+        ..addAll(extras)
+        ..sort((a, b) => a.start.compareTo(b.start));
+    }
+  }
+
   return selected;
 }
