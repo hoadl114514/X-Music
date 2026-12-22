@@ -146,17 +146,23 @@ class HighlightService {
           final finishing = streamDone;
           final complete = streamComplete;
           if (finishing) {
-            cleanup();
+            // 全曲校准期间仍占用流式任务，避免缓存完成事件触发第二次解码。
+            _listeners.remove(streamId);
             if (complete && frames >= 64 && (frames * 250 - duration).abs() <= 2500) {
               final snapshot = Float32List.fromList(buffer.sublist(0, frames * featureStride));
               final ranges = await compute(analyzeStructure, snapshot);
               if (generation != _generation) return;
               final visible = visibleHighlights(ranges, 0, duration);
               await _writeCache(songIdentity, visible);
-              if (await finalFile.exists()) {
-                final identity = await _audioIdentity(id, duration, finalFile, totalBytes);
-                if (identity != null) await _writeCache(identity, visible);
+              try {
+                if (await finalFile.exists()) {
+                  final identity = await _audioIdentity(id, duration, finalFile, totalBytes);
+                  if (identity != null) await _writeCache(identity, visible);
+                }
+              } on FileSystemException {
+                // 文件可能已被缓存淘汰，仍可使用本次分析结果。
               }
+              if (generation != _generation) return;
               onUpdate(visible, bufferedMs: duration, isFinal: true);
             } else if (frames >= 96 && frames > lastAnalyzedFrames) {
               final snapshot = Float32List.fromList(buffer.sublist(0, frames * featureStride));
@@ -169,7 +175,6 @@ class HighlightService {
                 isFinal: false,
               );
             }
-            onEnded();
             return;
           }
           if (frames < 96 || frames - lastAnalyzedFrames < 32) return;
@@ -185,6 +190,10 @@ class HighlightService {
         }
       } finally {
         analyzing = false;
+        if (streamDone) {
+          cleanup();
+          if (generation == _generation) onEnded();
+        }
       }
     }
 

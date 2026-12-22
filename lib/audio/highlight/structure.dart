@@ -417,9 +417,13 @@ List<Highlight> analyzePartialStructure(Float32List data, int durationMs) {
     final global = secB <= matches.length
         ? matches.getRange(secA, secB).reduce((x, y) => x + y) / (secB - secA)
         : 0.0;
-    // 尚无跨段重复佐证时，要求能量显著高于静音与平缓前奏，避免在前奏阶段误报。
-    if (global < 0.35 && (a == 0 || level < max(-46.0, medianDb - 1.0))) continue;
     final change = motion.getRange(a + 1, b).reduce((x, y) => x + y) / (length - 1);
+    // 平稳伴奏也能得到很高的段内重复分。缺少跨段佐证且音级变化很小时，
+    // 要求能量高于已缓冲部分的中位数，避免把副歌后的伴奏也标成高潮。
+    if (global < 0.35) {
+      final minLevel = medianDb + (change <= 0.10 ? 1.0 : -1.0);
+      if (a == 0 || level < max(-46.0, minLevel)) continue;
+    }
     final repetition = max(global, _unit(_repetition(frames, a, b) / 0.4));
     final score = 0.25 * _unit((change - 0.10) / 0.10) +
         0.20 * max(a == 0 ? 0.0 : global, _unit(curve[a] / 0.55)) +
