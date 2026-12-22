@@ -173,10 +173,12 @@ void main() {
     final s = CachingAudioSource(bigServer.uri, slot);
     final res = await s.request();
     final got = <int>[];
+    var pausedOnce = false;
     late StreamSubscription<List<int>> sub;
     sub = res.stream.listen((chunk) {
       got.addAll(chunk);
-      if (got.length >= 2000 && !sub.isPaused) {
+      if (!pausedOnce && got.length >= 2000) {
+        pausedOnce = true;
         sub.pause();
       }
     });

@@ -393,6 +393,18 @@ List<Highlight> analyzePartialStructure(Float32List data, int durationMs) {
   _addAnchors(cuts, matches);
   if (cuts.length == 2) return const [];
 
+  bool hasCrossSectionLink(int startMs, int endMs) {
+    for (final link in links) {
+      final firstMs = link.firstSec * 1000;
+      final secondMs = link.secondSec * 1000;
+      final firstIn = firstMs >= startMs - 2000 && firstMs <= endMs - 4000;
+      final secondIn = secondMs >= startMs - 2000 && secondMs <= endMs - 4000;
+      if (firstIn && secondMs >= endMs + 4000) return true;
+      if (secondIn && firstMs + 6000 <= startMs - 4000) return true;
+    }
+    return false;
+  }
+
   final medianDb = sorted[n ~/ 2];
   final ranked = <({Highlight range, double score, double global})>[];
   for (var i = 1; i < cuts.length; i++) {
@@ -415,13 +427,14 @@ List<Highlight> analyzePartialStructure(Float32List data, int durationMs) {
         0.20 * _unit(length / 72) +
         0.15 * _unit((level - medianDb + 6) / 8);
     if (score >= 0.60) {
-      final atFrontier = b >= n - 12;
-      final confirmed = global >= 0.45 && !atFrontier;
+      final startMs = a * 250;
       final endMs = min(durationMs, b * 250);
-      if (endMs - a * 250 >= 6000) {
+      final atFrontier = b >= n - 12;
+      final confirmed = !atFrontier && global >= 0.45 && hasCrossSectionLink(startMs, endMs);
+      if (endMs - startMs >= 6000) {
         ranked.add((
           range: (
-            start: a * 250,
+            start: startMs,
             end: endMs,
             source: confirmed ? Evidence.audio : Evidence.provisional,
           ),
@@ -456,30 +469,50 @@ List<Highlight> analyzePartialStructure(Float32List data, int durationMs) {
     final extras = <Highlight>[];
     for (var i = 0; i < selected.length; i++) {
       final anchor = selected[i];
+      if (anchor.end > bufferedMs - 3000) continue;
       final span = anchor.end - anchor.start;
-      for (final link in links) {
+      final anchorLinks = [
+        for (final link in links)
+          if (link.firstSec * 1000 >= anchor.start - 3000 &&
+              link.firstSec * 1000 <= anchor.end - 4000 &&
+              link.secondSec * 1000 >= anchor.end + 4000)
+            link,
+      ]..sort((a, b) {
+        final da = (a.firstSec * 1000 - anchor.start).abs();
+        final dbDist = (b.firstSec * 1000 - anchor.start).abs();
+        return da != dbDist ? da.compareTo(dbDist) : b.score.compareTo(a.score);
+      });
+      if (anchorLinks.isEmpty) continue;
+
+      if (selected[i].source == Evidence.provisional) {
+        selected[i] = (start: anchor.start, end: anchor.end, source: Evidence.audio);
+      }
+
+      // 若缓冲前沿已切出重复段的声学起点，直接按首段高潮时长补齐它的预估终点。
+      var extendedFrontier = false;
+      for (var fIdx = i + 1; fIdx < selected.length; fIdx++) {
+        final f = selected[fIdx];
+        if (f.source != Evidence.provisional || f.end < bufferedMs - 3000) continue;
+        final matchesFrontier = anchorLinks.any(
+          (l) => l.secondSec * 1000 >= f.start - 3000 && l.secondSec * 1000 <= f.end,
+        );
+        if (matchesFrontier) {
+          final predictedEnd = min(durationMs, f.start + span);
+          if (predictedEnd > f.end) {
+            selected[fIdx] = (start: f.start, end: predictedEnd, source: Evidence.provisional);
+          }
+          extendedFrontier = true;
+        }
+      }
+      if (extendedFrontier) continue;
+
+      for (final link in anchorLinks) {
         final firstMs = link.firstSec * 1000;
-        if (firstMs < anchor.start - 4000 || firstMs > anchor.end - 4000) continue;
         final offsetWithinAnchor = max(0, firstMs - anchor.start);
         final predictedStart = link.secondSec * 1000 - offsetWithinAnchor;
         if (predictedStart < anchor.end + 10000 || predictedStart >= durationMs - 6000) continue;
         final predictedEnd = min(durationMs, predictedStart + span);
         if (predictedEnd - predictedStart < 6000) continue;
-        if (selected[i].source == Evidence.provisional && anchor.end <= bufferedMs - 3000) {
-          selected[i] = (start: anchor.start, end: anchor.end, source: Evidence.audio);
-        }
-        final frontierIdx = selected.indexWhere(
-          (h) =>
-              h.source == Evidence.provisional &&
-              h.end >= bufferedMs - 3000 &&
-              (h.start - predictedStart).abs() <= 4000 &&
-              h.end < predictedEnd,
-        );
-        if (frontierIdx >= 0) {
-          final f = selected[frontierIdx];
-          selected[frontierIdx] = (start: f.start, end: predictedEnd, source: Evidence.provisional);
-          continue;
-        }
         final candidate = (
           start: predictedStart,
           end: predictedEnd,
