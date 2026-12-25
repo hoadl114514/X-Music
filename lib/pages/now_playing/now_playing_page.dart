@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../app/app.dart';
 import '../../app/orientation.dart';
+import '../../app/player_display.dart';
 import '../../data/models.dart';
 import '../../state/account_controller.dart';
 import '../../state/player_controller.dart';
@@ -207,12 +209,15 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
 
     return Scaffold(
       backgroundColor: Colors.black,
-      body: GestureDetector(
-        // 歌词列表、进度条自己的拖动优先；这里只接空白处的快速下滑。
-        onVerticalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) > 700) Navigator.of(context).maybePop();
-        },
-        child: FlowBackground(palette: player.palette, imageUrl: song.coverUrl, child: body),
+      body: PlayerDisplay(
+        settings: AppScope.of(context).settings,
+        child: GestureDetector(
+          // 歌词列表、进度条自己的拖动优先；这里只接空白处的快速下滑。
+          onVerticalDragEnd: (d) {
+            if ((d.primaryVelocity ?? 0) > 700) Navigator.of(context).maybePop();
+          },
+          child: FlowBackground(palette: player.palette, imageUrl: song.coverUrl, child: body),
+        ),
       ),
     );
   }

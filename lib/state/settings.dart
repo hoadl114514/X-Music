@@ -203,6 +203,9 @@ class AppSettings extends ChangeNotifier {
   int get audioCacheLimit => _prefs.getInt(_kAudioCacheLimit) ?? AudioCache.defaultLimit;
   set audioCacheLimit(int v) => _set(() => _prefs.setInt(_kAudioCacheLimit, v < 0 ? 0 : v));
 
+  bool get keepScreenOn => _prefs.getBool('player_keep_screen_on') ?? false;
+  set keepScreenOn(bool v) => _set(() => _prefs.setBool('player_keep_screen_on', v));
+
   bool get showHighlights => _prefs.getBool('show_highlights') ?? true;
   set showHighlights(bool v) => _set(() => _prefs.setBool('show_highlights', v));
 

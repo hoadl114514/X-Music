@@ -59,7 +59,7 @@ class AppServices {
     listenCache.audio = audioCache;
     unawaited(listenCache.refresh());
     unawaited(audioCache.init());
-    await JustAudioEngine.configureSession(mixWithOthers: settings.mixWithOthers);
+    await JustAudioEngine.configureSession();
     final player = PlayerController(
       engine: JustAudioEngine(mixWithOthers: () => settings.mixWithOthers),
       backend: NeteaseBackend(api, lyrics),
@@ -71,7 +71,7 @@ class AppServices {
     // 播放器建好前先把输出设置（设备、位深、采样率、USB 独占）告诉原生端。
     unawaited(player.applyOutput());
     final account = AccountController(api: api, settings: settings, data: data);
-    // 注册系统媒体会话（Android 前台服务 + 通知、iOS 锁屏），保证后台持续播放。
+    // 注册系统媒体会话（Android 前台服务 + 通知），保证后台持续播放。
     await SystemMediaBridge.register(player, account, settings: settings);
     return AppServices(
       settings: settings,

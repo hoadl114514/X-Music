@@ -12,7 +12,7 @@
   <a href="https://github.com/hoadl114514/X-Music/releases/latest">
     <img src="https://img.shields.io/github/v/release/hoadl114514/X-Music?style=flat-square&color=3482FF" alt="Release">
   </a>
-  <img src="https://img.shields.io/badge/Platform-Android%20%7C%20iOS-3482FF?style=flat-square" alt="Platform">
+  <img src="https://img.shields.io/badge/Platform-Android-3482FF?style=flat-square" alt="Platform">
   <img src="https://img.shields.io/badge/Flutter-3.47+-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter">
 </p>
 
@@ -21,7 +21,7 @@
 </p>
 
 > A small personal project — bug reports and suggestions are welcome in [Issues](https://github.com/hoadl114514/X-Music/issues).  
-> Releases provide officially signed Android APKs; iOS binaries are not distributed and must be built locally with Xcode.  
+> Releases provide officially signed Android APKs.
 > This is an unofficial third-party client and is not affiliated with NetEase Cloud Music.
 
 ---
@@ -56,6 +56,7 @@ Download the latest signed Android APK from [Releases](https://github.com/hoadl1
 ### Multi-Source Word-by-Word Lyrics & Song Wiki
 - **Three-Source Scheduler**: Supports NetEase (YRC word-by-word / LRC line-by-line), [AMLL Hub](https://beta.amllhub.bikonoo.com/) (TTML word-by-word with background vocals, right-aligned duets, furigana, and sections), and QQ Music (client-side QRC decryption), with toggles for translations & romaji, customizable source priority, manual source switching, and lyric offset adjustment.
 - **Lyric timing** — Open More → 精细校准 to fine-tune in 50 ms increments. The total combines the saved song/source correction, a global correction, and an Android Bluetooth correction keyed by the reported output name. Devices sharing a name share their correction.
+- **Player display**  Use the More menu to keep the screen awake while the player is open. Landscape playback hides the Android status bar.
 - **Chorus previews**  Both seek bars show detected highlights within the track and brighten them as playback advances. Upcoming chorus lines, translations and romaji use a muted accent. You can change the color or disable lyric tinting in Settings.
 - **Smooth Scrolling & Copy**: Word-by-word highlighting, frame-smooth scrolling, and breathing interlude dots; long-press a line to copy or multi-select lines (with optional translation / romaji), plus long-press copying for titles and artists.
 - **Song Wiki**: Swipe right on Now Playing (or tap **Wiki** at the top) to browse genres, tags, language, BPM, awards, similar tracks, artist info, and related playlists.
@@ -83,7 +84,7 @@ Requirements: Flutter `3.47+` (Dart `3.13+`).
 
 ```bash
 flutter pub get
-flutter run              # Run on a connected Android / iOS device or emulator
+flutter run              # Run on a connected Android device or emulator
 ```
 
 - **Build a Signed Release APK**: Create `android/key.properties` (ignored by `.gitignore`) with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`, then run `flutter build apk --release`. Without this file, builds fall back to debug signing.

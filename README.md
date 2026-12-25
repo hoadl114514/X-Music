@@ -12,7 +12,7 @@
   <a href="https://github.com/hoadl114514/X-Music/releases/latest">
     <img src="https://img.shields.io/github/v/release/hoadl114514/X-Music?style=flat-square&color=3482FF" alt="Release">
   </a>
-  <img src="https://img.shields.io/badge/Platform-Android%20%7C%20iOS-3482FF?style=flat-square" alt="Platform">
+  <img src="https://img.shields.io/badge/Platform-Android-3482FF?style=flat-square" alt="Platform">
   <img src="https://img.shields.io/badge/Flutter-3.47+-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter">
 </p>
 
@@ -21,7 +21,7 @@
 </p>
 
 > 小项目，欢迎在 [Issues](https://github.com/hoadl114514/X-Music/issues) 反馈问题或建议。  
-> Releases 提供正式签名的 Android APK；iOS 暂不提供安装包，需自行使用 Xcode 构建。  
+> Releases 提供正式签名的 Android APK。
 > 本项目为第三方客户端，与网易云音乐官方无关。本项目仅供学习参考。
 
 ---
@@ -57,6 +57,7 @@
 - **自动换源**：在播放页「更多 → 自动获取顺序」排序或停用来源。未找到歌词或请求失败时会尝试下一个来源。手动切换失败时保留已有歌词。
 - **时间校准**：在「更多 → 精细校准」以 50 毫秒为单位调整。偏移按歌曲和歌词来源分别保存，再叠加全局偏移和 Android 当前蓝牙输出的偏移。同名设备共用一份校准，无法识别设备时只用单曲与全局偏移。
 - **三源自动调度**：同时支持网易云（YRC 逐字 / LRC 逐行）、[AMLL Hub](https://beta.amllhub.bikonoo.com/)（TTML 逐字，支持背景人声、对唱靠右、注音与段落）和 QQ 音乐（QRC 逐字客户端解密），支持翻译与罗马音开关、来源排序与手动切换、歌词偏移微调。
+- **播放页显示**　在播放页右上角「更多」中可开启屏幕常亮，退出播放页后恢复系统休眠设置。横屏时自动隐藏 Android 状态栏。
 - **高潮预览**　进度条内直接标出高潮段，播放经过时逐渐点亮。高潮歌词、翻译和罗马音提前着色，唱到时再提亮，可在设置里调整颜色或关闭歌词变色。
 - **丝滑滚动与复制**：逐字填色、逐帧平滑滚动、间奏三点呼吸动画；长按单句复制或批量多选复制（可附带翻译 / 罗马音），也支持长按歌名/歌手或自由选字复制。
 - **歌曲百科**：播放页右滑（或点击顶部「百科」）查看曲风、标签、语种、BPM、获奖记录、相似推荐、艺人信息与相关歌单。
@@ -84,7 +85,7 @@
 
 ```bash
 flutter pub get
-flutter run              # 连接 Android / iOS 设备或模拟器
+flutter run              # 连接 Android 设备或模拟器
 ```
 
 - **构建正式签名 APK**：在 `android/` 下创建 `key.properties`（已被 `.gitignore` 忽略），配置 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`，执行 `flutter build apk --release`。无此文件时将自动回退为 debug 签名。

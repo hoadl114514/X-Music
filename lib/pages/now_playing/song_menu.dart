@@ -396,6 +396,13 @@ class _SongMenu extends StatelessWidget {
                           : [
                               lyrics.source!.label,
                               lyrics.wordSynced ? '逐字' : '逐行',
+                              SwitchListTile(
+                                secondary: const Icon(Icons.light_mode_outlined),
+                                title: const Text('播放页屏幕常亮'),
+                                subtitle: const Text('暂停时也保持亮屏，离开播放页后恢复系统设置'),
+                                value: settings.keepScreenOn,
+                                onChanged: (v) => settings.keepScreenOn = v,
+                              ),
                               if (lyrics.hasTranslation) '翻译',
                               if (lyrics.hasRomaji) '罗马音',
                             ].join(' · '),

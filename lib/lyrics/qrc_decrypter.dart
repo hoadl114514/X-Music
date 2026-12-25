@@ -6,7 +6,7 @@
 // QQ 用的是改过的三重 DES（密钥扩展里有一处 -27 而不是 -28，且按小端 32 位字读写），
 // 标准 TripleDES 解不开。解密后是 zlib 压缩的 UTF-8 文本。
 //
-// 依赖 64 位整数运算，只能跑在 Dart VM / AOT（Android、iOS、测试），不能跑在 Web 上。
+// 依赖 64 位整数运算，只能跑在 Dart VM / AOT（Android、测试），不能跑在 Web 上。
 
 import 'dart:convert';
 import 'dart:io' show ZLibDecoder;

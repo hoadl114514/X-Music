@@ -300,7 +300,7 @@ class AudioCache extends ChangeNotifier {
     '.ogg': 'audio/ogg',
   };
 
-  /// 从地址里取扩展名（iOS 播本地文件要靠它识别格式）。不认识的不加。
+  /// 从地址里取扩展名（用于识别本地文件格式）。不认识的不加。
   static String _extension(String url) {
     final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
     final dot = path.lastIndexOf('.');

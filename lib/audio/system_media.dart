@@ -11,8 +11,7 @@ import '../state/player_controller.dart';
 import '../state/settings.dart';
 
 /// 把 [PlayerController] 注册成系统的媒体会话：
-/// Android 上是前台服务 + 媒体通知（保证切到后台、锁屏后继续播放），
-/// iOS 上是控制中心 / 锁屏的正在播放信息。
+/// Android 上是前台服务 + 媒体通知（保证切到后台、锁屏后继续播放）。
 /// 通知栏、锁屏、耳机线控、蓝牙按键的操作都转发回 [PlayerController]。
 ///
 /// 播放逻辑仍然只在 [PlayerController] 里，这里只做双向同步。

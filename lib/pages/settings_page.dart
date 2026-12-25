@@ -157,6 +157,13 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
               SwitchListTile(
+                secondary: const Icon(Icons.light_mode_outlined),
+                title: const Text('播放页屏幕常亮'),
+                subtitle: const Text('暂停时也保持亮屏，离开播放页后恢复系统设置'),
+                value: settings.keepScreenOn,
+                onChanged: (v) => settings.keepScreenOn = v,
+              ),
+              SwitchListTile(
                 secondary: const Icon(Icons.history_rounded),
                 title: const Text('同步最近播放到网易云'),
                 subtitle: const Text('登录后，听过的歌会出现在官方客户端的「最近播放」和听歌排行里'),

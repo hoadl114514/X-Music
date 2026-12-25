@@ -64,17 +64,9 @@ class JustAudioEngine implements AudioEngine {
   }
 
   /// 声明为音乐播放，交给系统处理来电、其他应用抢占等打断。
-  /// [mixWithOthers] 时 iOS 上和其他应用混音（Android 靠不申请焦点实现）。
-  static Future<void> configureSession({bool mixWithOthers = false}) async {
+  static Future<void> configureSession() async {
     final session = await AudioSession.instance;
-    const music = AudioSessionConfiguration.music();
-    await session.configure(
-      mixWithOthers
-          ? music.copyWith(
-              avAudioSessionCategoryOptions: AVAudioSessionCategoryOptions.mixWithOthers,
-            )
-          : music,
-    );
+    await session.configure(const AudioSessionConfiguration.music());
   }
 
   AudioPlayer _create() {
@@ -154,7 +146,7 @@ class JustAudioEngine implements AudioEngine {
     _caching?.dispose();
     _caching = null;
     final mix = _mix();
-    await configureSession(mixWithOthers: mix);
+    await configureSession();
     _requested = false;
     _player = _create();
     _listen();

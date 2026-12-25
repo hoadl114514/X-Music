@@ -136,7 +136,7 @@ void main() {
     s.dispose();
   });
 
-  test('bounded range requests (iOS) still fill the cache in order', () async {
+  test('bounded range requests still fill the cache in order', () async {
     final s = await source();
     for (var start = 0; start < data.length; start += 4000) {
       final end = start + 4000 > data.length ? data.length : start + 4000;
