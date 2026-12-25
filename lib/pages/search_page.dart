@@ -8,10 +8,10 @@ import '../data/models.dart';
 import '../shell/player_bar.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
-import '../theme/miuix_theme.dart';
+
 import '../widgets/cover_art.dart';
 import '../widgets/image_viewer.dart';
-import '../widgets/miuix_widgets.dart';
+
 import '../widgets/playlist_card.dart';
 import '../widgets/scroll_hiding_header.dart';
 import '../widgets/song_tile.dart';
@@ -20,7 +20,6 @@ import 'music/artist_page.dart';
 import 'music/nav.dart';
 import 'recognize_page.dart';
 import '../widgets/app_dialog.dart';
-import '../widgets/miuix_symbols.dart';
 
 /// 搜索。输入时显示联想（匹配的搜索历史 + 补全词 + 几条快速结果，像搜索引擎的下拉框），
 /// 输入框为空时显示搜索历史和热搜；
@@ -104,8 +103,6 @@ class SearchPageState extends State<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final miuix = m != null;
     final scheme = context.scheme;
     final pillBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -114,9 +111,9 @@ class SearchPageState extends State<SearchPage> {
     final scaffold = Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: !widget.embedded,
-        titleSpacing: widget.embedded ? (miuix ? 12 : 16) : 0,
+        titleSpacing: widget.embedded ? 12 : 0,
         title: SizedBox(
-          height: miuix ? 44 : null,
+          height: 44,
           child: TextField(
             controller: _input,
             focusNode: _focus,
@@ -139,27 +136,21 @@ class SearchPageState extends State<SearchPage> {
             },
             decoration: InputDecoration(
               hintText: '搜索音乐、歌手',
-              filled: miuix,
-              fillColor: miuix ? scheme.surfaceContainerHigh : null,
-              isDense: miuix,
-              contentPadding: miuix ? const EdgeInsets.symmetric(vertical: 10) : null,
-              border: miuix ? pillBorder : InputBorder.none,
-              enabledBorder: miuix ? pillBorder : InputBorder.none,
-              focusedBorder: miuix
-                  ? OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                      borderSide: BorderSide(color: scheme.primary.withValues(alpha: 0.7), width: 1.2),
-                    )
-                  : InputBorder.none,
+              filled: true,
+              fillColor: scheme.surfaceContainerHigh,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              border: pillBorder,
+              enabledBorder: pillBorder,
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                borderSide: BorderSide(color: scheme.primary.withValues(alpha: 0.7), width: 1.2),
+              ),
               // 放大镜挪进输入框左侧，点它同样会搜索。
               prefixIcon: IconButton(
                 onPressed: () => _search(_input.text),
                 tooltip: '搜索',
-                icon: AppIcon(
-                  Icons.search_rounded,
-                  size: 21,
-                  color: miuix ? m.summary : null,
-                ),
+                icon: Icon(Icons.search_rounded, size: 21, color: scheme.onSurfaceVariant),
               ),
               suffixIcon: ListenableBuilder(
                 listenable: _input,
@@ -167,7 +158,7 @@ class SearchPageState extends State<SearchPage> {
                     ? const SizedBox.shrink()
                     : IconButton(
                         tooltip: '清空',
-                        icon: const AppIcon(Icons.close_rounded, size: 20),
+                        icon: const Icon(Icons.close_rounded, size: 20),
                         onPressed: () {
                           _input.clear();
                           _focus.requestFocus();
@@ -182,7 +173,7 @@ class SearchPageState extends State<SearchPage> {
           IconButton(
             onPressed: () => RecognizePage.open(context),
             tooltip: '听歌识曲',
-            icon: const AppIcon(Icons.graphic_eq_rounded),
+            icon: const Icon(Icons.graphic_eq_rounded),
           ),
         ],
       ),
@@ -212,34 +203,15 @@ class _Results extends StatelessWidget {
   Widget build(BuildContext context) {
     final api = AppScope.of(context).api;
     final k = keyword;
-    final miuix = context.miuix != null;
-    final tabBar = miuix
-        ? const Padding(
-            padding: EdgeInsets.fromLTRB(12, 4, 12, 8),
-            child: SizedBox(
-              height: 40,
-              child: TabBar(
-                padding: EdgeInsets.zero,
-                labelPadding: EdgeInsets.zero,
-                labelStyle: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-                unselectedLabelStyle: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
-                tabs: [
-                  Tab(text: '单曲'),
-                  Tab(text: '歌单'),
-                  Tab(text: '歌手'),
-                  Tab(text: '专辑'),
-                ],
-              ),
-            ),
-          )
-        : const TabBar(
-            tabs: [
-              Tab(text: '单曲'),
-              Tab(text: '歌单'),
-              Tab(text: '歌手'),
-              Tab(text: '专辑'),
-            ],
-          );
+
+    const tabBar = TabBar(
+      tabs: [
+        Tab(text: '单曲'),
+        Tab(text: '歌单'),
+        Tab(text: '歌手'),
+        Tab(text: '专辑'),
+      ],
+    );
     return DefaultTabController(
       length: 4,
       // 往下翻结果时标签栏收起，往上滑再出现。
@@ -365,7 +337,7 @@ class _SuggestionsState extends State<_Suggestions> {
   @override
   Widget build(BuildContext context) {
     if (_text.isEmpty) return _hotList(context);
-    final miuix = context.miuix != null;
+
     final q = _quick;
     // 输入本身也作为第一条，方便直接搜。
     final words = [_text, ..._keywords.where((k) => k != _text)];
@@ -377,18 +349,18 @@ class _SuggestionsState extends State<_Suggestions> {
       for (final h in history)
         ListTile(
           dense: true,
-          leading: AppIcon(Icons.history_rounded, size: 20, color: context.colors.textMuted),
+          leading: Icon(Icons.history_rounded, size: 20, color: context.colors.textMuted),
           title: Text(h, maxLines: 1, overflow: TextOverflow.ellipsis),
           onTap: () => widget.onSearch(h),
         ),
       for (final w in words.take(8))
         ListTile(
           dense: true,
-          leading: AppIcon(Icons.search_rounded, size: 20, color: context.colors.textMuted),
+          leading: Icon(Icons.search_rounded, size: 20, color: context.colors.textMuted),
           title: Text(w, maxLines: 1, overflow: TextOverflow.ellipsis),
           trailing: IconButton(
             tooltip: '填入',
-            icon: AppIcon(Icons.north_west_rounded, size: 18, color: context.colors.textMuted),
+            icon: Icon(Icons.north_west_rounded, size: 18, color: context.colors.textMuted),
             onPressed: () {
               widget.input.value = TextEditingValue(
                 text: w,
@@ -429,12 +401,7 @@ class _SuggestionsState extends State<_Suggestions> {
         ),
       for (final a in q.albums.take(2))
         ListTile(
-          leading: _thumb(
-            seed: a.id,
-            url: a.coverUrl,
-            title: a.name,
-            icon: Icons.album_rounded,
-          ),
+          leading: _thumb(seed: a.id, url: a.coverUrl, title: a.name, icon: Icons.album_rounded),
           title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text('专辑 · ${a.artist}', maxLines: 1, overflow: TextOverflow.ellipsis),
           onTap: () => openAlbum(context, a.id, name: a.name),
@@ -452,21 +419,7 @@ class _SuggestionsState extends State<_Suggestions> {
           onTap: () => SubPage.push(context, PlaylistPage(playlist: p)),
         ),
     ];
-    if (miuix) {
-      return ListView(
-        padding: EdgeInsets.fromLTRB(12, 8, 12, 16 + floatingBarsInset(context)),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        children: [
-          if (wordTiles.isNotEmpty)
-            MiuixGroupedCard(dividerIndent: 52, dividerEndIndent: 16, children: wordTiles),
-          if (quickTiles.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            const MiuixSmallTitle('相关结果', padding: EdgeInsets.fromLTRB(16, 4, 16, 6)),
-            MiuixGroupedCard(dividerIndent: 72, dividerEndIndent: 16, children: quickTiles),
-          ],
-        ],
-      );
-    }
+
     return ListView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       children: [
@@ -500,7 +453,7 @@ class _SuggestionsState extends State<_Suggestions> {
 
   Widget _hotList(BuildContext context) {
     final settings = AppScope.of(context).settings;
-    final miuix = context.miuix != null;
+
     return ListenableBuilder(
       listenable: settings,
       builder: (context, _) {
@@ -515,7 +468,7 @@ class _SuggestionsState extends State<_Suggestions> {
                 onPressed: () => widget.onSearch(w),
                 onDeleted: () => settings.removeSearchHistory(w),
                 deleteButtonTooltipMessage: '删除',
-                deleteIcon: const AppIcon(Icons.close_rounded, size: 16),
+                deleteIcon: const Icon(Icons.close_rounded, size: 16),
               ),
           ],
         );
@@ -539,58 +492,30 @@ class _SuggestionsState extends State<_Suggestions> {
           ],
         );
         return ListView(
-          padding: EdgeInsets.fromLTRB(
-            miuix ? 12 : 16,
-            miuix ? 8 : 16,
-            miuix ? 12 : 16,
-            16 + floatingBarsInset(context),
-          ),
+          padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + floatingBarsInset(context)),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
             if (history.isNotEmpty) ...[
-              if (miuix)
-                MiuixSmallTitle(
-                  '搜索历史',
-                  padding: const EdgeInsets.fromLTRB(16, 4, 4, 6),
-                  trailing: IconButton(
+              Row(
+                children: [
+                  Text('搜索历史', style: Theme.of(context).textTheme.titleMedium),
+                  const Spacer(),
+                  IconButton(
                     tooltip: '清空搜索历史',
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 18,
-                    icon: AppIcon(Icons.delete_outline_rounded, color: context.colors.textMuted),
+                    icon: Icon(Icons.delete_outline_rounded, color: context.colors.textMuted),
                     onPressed: () => _confirmClear(context),
                   ),
-                )
-              else
-                Row(
-                  children: [
-                    Text('搜索历史', style: Theme.of(context).textTheme.titleMedium),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: '清空搜索历史',
-                      icon: AppIcon(Icons.delete_outline_rounded, color: context.colors.textMuted),
-                      onPressed: () => _confirmClear(context),
-                    ),
-                  ],
-                ),
-              if (miuix)
-                MiuixCard(padding: const EdgeInsets.all(12), child: historyChips)
-              else ...[
-                const SizedBox(height: 4),
-                historyChips,
-              ],
-              SizedBox(height: miuix ? 16 : 24),
+                ],
+              ),
+              ...[const SizedBox(height: 4), historyChips],
+              const SizedBox(height: 24),
             ],
             if (_hot.isNotEmpty) ...[
-              if (miuix)
-                const MiuixSmallTitle('热搜', padding: EdgeInsets.fromLTRB(16, 4, 16, 6))
-              else ...[
+              ...[
                 Text('热搜', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 12),
               ],
-              if (miuix)
-                MiuixCard(padding: const EdgeInsets.all(12), child: hotChips)
-              else
-                hotChips,
+              hotChips,
             ],
           ],
         );

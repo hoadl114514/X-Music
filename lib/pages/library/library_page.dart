@@ -6,11 +6,11 @@ import '../../shell/page_visit.dart';
 import '../../shell/player_bar.dart';
 import '../../state/account_controller.dart';
 import '../../theme/app_theme.dart';
-import '../../theme/miuix_theme.dart';
+
 import '../../widgets/app_dialog.dart';
 import '../../widgets/cover_art.dart';
 import '../../widgets/entry_card.dart';
-import '../../widgets/miuix_widgets.dart';
+
 import '../../widgets/playlist_card.dart';
 import '../login_page.dart';
 import '../music/nav.dart';
@@ -19,7 +19,6 @@ import '../music/recent_page.dart';
 import 'followed_artists_page.dart';
 import 'playlist_editor.dart';
 import 'playlist_page.dart';
-import '../../widgets/miuix_symbols.dart';
 
 /// 底部「我的」标签：我喜欢的音乐、最近播放、听歌排行和艺人入口、创建的歌单、收藏的歌单，以及歌单管理。
 class LibraryPage extends StatefulWidget {
@@ -78,26 +77,11 @@ class _LibraryPageState extends State<LibraryPage> {
       for (final p in account.playlists)
         if (!p.isLikedList && !account.isOwn(p) && !account.isShared(p)) p,
     ];
-    final miuix = context.miuix != null;
-    final hPad = MediaQuery.sizeOf(context).width < 600 ? (miuix ? 12.0 : 16.0) : 24.0;
+
+    final hPad = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
 
     List<Widget> playlistSection(List<Widget> tiles, String empty) {
-      if (tiles.isEmpty) {
-        if (!miuix) return [_Empty(empty)];
-        return [
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: hPad),
-            child: MiuixCard(child: _Empty(empty)),
-          ),
-        ];
-      }
-      if (!miuix) return tiles;
-      return [
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: hPad),
-          child: MiuixGroupedCard(dividerIndent: 84, dividerEndIndent: 16, children: tiles),
-        ),
-      ];
+      return tiles.isEmpty ? [_Empty(empty)] : tiles;
     }
 
     return RefreshIndicator(
@@ -106,7 +90,7 @@ class _LibraryPageState extends State<LibraryPage> {
       child: ListView(
         padding: EdgeInsets.fromLTRB(
           0,
-          (miuix ? 8 : 12) + topBarsInset(context),
+          12 + topBarsInset(context),
           0,
           32 + floatingBarsInset(context),
         ),
@@ -137,70 +121,32 @@ class _LibraryPageState extends State<LibraryPage> {
               ],
             ),
           ),
-          SizedBox(height: miuix ? 20 : 24),
+          const SizedBox(height: 24),
           _SectionHeader(
             title: '创建的歌单',
             count: created.length,
             padding: hPad,
             // 「新建」弹出菜单：普通歌单或共建歌单。
-            action: miuix
-                ? Builder(
-                    builder: (btnContext) => TextButton.icon(
-                      onPressed: () async {
-                        final shared = await showAppMenuAt<bool>(
-                          btnContext,
-                          constraints: const BoxConstraints(minWidth: 150, maxWidth: 220),
-                          items: const [
-                            PopupMenuItem(
-                              value: false,
-                              child: Row(
-                                children: [
-                                  AppIcon(Icons.queue_music_rounded, size: 20),
-                                  SizedBox(width: 12),
-                                  Text('歌单'),
-                                ],
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: true,
-                              child: Row(
-                                children: [
-                                  AppIcon(Icons.group_add_rounded, size: 20),
-                                  SizedBox(width: 12),
-                                  Text('共建歌单'),
-                                ],
-                              ),
-                            ),
-                          ],
-                        );
-                        if (shared != null && btnContext.mounted) {
-                          await showCreatePlaylistDialog(btnContext, shared: shared);
-                        }
-                      },
-                      icon: const AppIcon(Icons.add_rounded, size: 20),
-                      label: const Text('新建'),
-                    ),
-                  )
-                : MenuAnchor(
-                    alignmentOffset: const Offset(-48, 0),
-                    menuChildren: [
-                      MenuItemButton(
-                        leadingIcon: const AppIcon(Icons.queue_music_rounded),
-                        onPressed: () => showCreatePlaylistDialog(context),
-                        child: const Text('歌单'),
-                      ),
-                      MenuItemButton(
-                        leadingIcon: const AppIcon(Icons.group_add_rounded),
-                        onPressed: () => showCreatePlaylistDialog(context, shared: true),
-                        child: const Text('共建歌单'),
-                      ),
-                    ],
-                    builder: (context, menu, _) => TextButton.icon(
-                      onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-                      icon: const AppIcon(Icons.add_rounded, size: 20),
-                      label: const Text('新建'),
-                    ),
-                  ),
+            action: MenuAnchor(
+              alignmentOffset: const Offset(-48, 0),
+              menuChildren: [
+                MenuItemButton(
+                  leadingIcon: const Icon(Icons.queue_music_rounded),
+                  onPressed: () => showCreatePlaylistDialog(context),
+                  child: const Text('歌单'),
+                ),
+                MenuItemButton(
+                  leadingIcon: const Icon(Icons.group_add_rounded),
+                  onPressed: () => showCreatePlaylistDialog(context, shared: true),
+                  child: const Text('共建歌单'),
+                ),
+              ],
+              builder: (context, menu, _) => TextButton.icon(
+                onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+                icon: const Icon(Icons.add_rounded, size: 20),
+                label: const Text('新建'),
+              ),
+            ),
           ),
           ...playlistSection([
             for (final p in created)
@@ -211,7 +157,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 subtitle: '${p.trackCount} 首',
                 trailing: IconButton(
                   tooltip: '管理歌单',
-                  icon: AppIcon(Icons.more_vert_rounded, color: context.colors.textSecondary),
+                  icon: Icon(Icons.more_vert_rounded, color: context.colors.textSecondary),
                   onPressed: () => showPlaylistManageSheet(context, p),
                 ),
               ),
@@ -223,7 +169,7 @@ class _LibraryPageState extends State<LibraryPage> {
             padding: hPad,
             action: TextButton.icon(
               onPressed: () => showCreatePlaylistDialog(context, shared: true),
-              icon: const AppIcon(Icons.group_add_rounded, size: 20),
+              icon: const Icon(Icons.group_add_rounded, size: 20),
               label: const Text('新建'),
             ),
           ),
@@ -238,7 +184,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 trailing: account.isOwn(p)
                     ? IconButton(
                         tooltip: '管理歌单',
-                        icon: AppIcon(Icons.more_vert_rounded, color: context.colors.textSecondary),
+                        icon: Icon(Icons.more_vert_rounded, color: context.colors.textSecondary),
                         onPressed: () => showPlaylistManageSheet(context, p),
                       )
                     : null,
@@ -254,7 +200,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 onReturned: _reload,
                 trailing: IconButton(
                   tooltip: '管理歌单',
-                  icon: AppIcon(Icons.more_vert_rounded, color: context.colors.textSecondary),
+                  icon: Icon(Icons.more_vert_rounded, color: context.colors.textSecondary),
                   onPressed: () => _showCollectedSheet(context, p),
                 ),
               ),
@@ -283,7 +229,7 @@ Future<void> _showCollectedSheet(BuildContext context, Playlist playlist) {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: AppIcon(Icons.bookmark_remove_outlined, color: context.colors.negative),
+              leading: Icon(Icons.bookmark_remove_outlined, color: context.colors.negative),
               title: Text('取消收藏', style: TextStyle(color: context.colors.negative)),
               onTap: () => then((c) => _unsubscribe(c, playlist)),
             ),
@@ -331,15 +277,16 @@ class _LikedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = playlist;
-    final m = context.miuix;
-    final miuix = m != null;
-    final onTap = p == null ? null : () => LibraryPage.openLiked(context, p).then((_) => onReturned());
+
+    final onTap = p == null
+        ? null
+        : () => LibraryPage.openLiked(context, p).then((_) => onReturned());
     final row = Row(
       children: [
         SizedBox(
-          width: miuix ? 64 : 72,
+          width: 72,
           child: CoverArt(
-            palette: const [Color(0xFFE85A9A), Color(0xFF6A4BC4), Color(0xFF1F1A3A)],
+            palette: AppTheme.likedPalette,
             seed: 'liked',
             imageUrl: p?.coverUrl,
             fallbackImage: p == null ? null : playlistCoverFallback(context, p),
@@ -347,50 +294,37 @@ class _LikedCard extends StatelessWidget {
             radius: AppRadius.card,
           ),
         ),
-        SizedBox(width: miuix ? 14 : 16),
+        const SizedBox(width: 16),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  AppIcon(Icons.favorite_rounded, size: miuix ? 18 : 20, color: context.colors.accent),
+                  Icon(Icons.favorite_rounded, size: 20, color: context.colors.accent),
                   const SizedBox(width: 8),
-                  Text(
-                    '我喜欢的音乐',
-                    style: miuix
-                        ? TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: context.scheme.onSurface,
-                          )
-                        : Theme.of(context).textTheme.titleMedium,
+                  Expanded(
+                    child: Text(
+                      '我喜欢的音乐',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                   ),
                 ],
               ),
-              SizedBox(height: miuix ? 4 : 6),
+              const SizedBox(height: 6),
               Text(
                 p == null ? '加载中…' : '${p.trackCount} 首',
-                style: TextStyle(fontSize: 13, color: m?.summary ?? context.colors.textSecondary),
+                style: TextStyle(fontSize: 13, color: context.colors.textSecondary),
               ),
             ],
           ),
         ),
-        AppIcon(
-          Icons.chevron_right_rounded,
-          size: miuix ? 20 : null,
-          color: m != null ? m.summary.withValues(alpha: 0.7) : context.colors.textMuted,
-        ),
+        Icon(Icons.chevron_right_rounded, color: context.colors.textMuted),
       ],
     );
-    if (miuix) {
-      return MiuixCard(
-        padding: const EdgeInsets.all(14),
-        onTap: onTap,
-        pressScale: true,
-        child: row,
-      );
-    }
+
     return Material(
       color: context.colors.card,
       borderRadius: BorderRadius.circular(AppRadius.panel),
@@ -418,14 +352,6 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (context.miuix != null) {
-      return MiuixSmallTitle(
-        title,
-        count: count,
-        trailing: action,
-        padding: EdgeInsets.fromLTRB(padding + 16, 2, padding + 4, 6),
-      );
-    }
     return Padding(
       padding: EdgeInsets.fromLTRB(padding, 0, padding - 8, 4),
       child: SizedBox(

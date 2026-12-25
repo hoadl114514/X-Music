@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../api/netease_api.dart';
@@ -178,6 +179,7 @@ class PlayerController extends ChangeNotifier {
       sampleRate: format.sampleRate,
       usbExclusive: _settings.usbExclusive,
     );
+    await refreshBluetooth();
     final previous = _appliedFormat;
     _appliedFormat = format;
     if (previous != null && previous != format) await _rebuildEngine();
@@ -246,7 +248,23 @@ class PlayerController extends ChangeNotifier {
   /// 当前这首播放中途出错后已经自动重试了几次。换歌时清零。
   int _errorRetries = 0;
   Timer? _retryTimer;
-  Duration _lyricOffset = Duration.zero;
+  Duration _songOffset = Duration.zero;
+  String? _bluetooth;
+  int _routeRequest = 0;
+  int _coverRequest = 0;
+  final _artwork = ValueNotifier<Color?>(null);
+  ValueListenable<Color?> get artwork => _artwork;
+
+  Future<void> refreshBluetooth() async {
+    final out = output;
+    if (out == null) return;
+    final request = ++_routeRequest;
+    final device = await out.activeBluetooth();
+    if (request != _routeRequest || device == _bluetooth) return;
+    _bluetooth = device;
+    notifyListeners();
+  }
+
   double _volume = 1;
   bool _shuffle = false;
   Repeat _repeat = Repeat.list;
@@ -264,8 +282,12 @@ class PlayerController extends ChangeNotifier {
   List<Highlight> _sound = const [];
   List<Highlight> _ranges = const [];
 
-  (bool, bool, bool, Color?) get _options => (_settings.showHighlights, _settings.highlightLyrics,
-      _settings.highlightPill, _settings.highlightColor);
+  (bool, bool, bool, Color?) get _options => (
+    _settings.showHighlights,
+    _settings.highlightLyrics,
+    _settings.highlightPill,
+    _settings.highlightColor,
+  );
   late (bool, bool, bool, Color?) _highlightOptions;
 
   void _onHighlightOptions() {
@@ -285,16 +307,23 @@ class PlayerController extends ChangeNotifier {
     return visibleHighlights(_ranges, _trial?.start.inMilliseconds ?? 0, duration.inMilliseconds);
   }
 
-  bool get inHighlight => highlights.any((h) =>
-      position.inMilliseconds >= h.start && position.inMilliseconds < h.end);
+  bool get inHighlight =>
+      highlights.any((h) => position.inMilliseconds >= h.start && position.inMilliseconds < h.end);
 
-  bool get highlightCurrentLyrics => _highlightOptions.$2 && inHighlight;
+  /// 用原始全曲时间判断每句所属段落。试听起点和用户校准只影响播放位置。
+  bool highlightsLine(LyricLine line) {
+    if (!_highlightOptions.$1 || !_highlightOptions.$2 || !_ready) return false;
+    final start = line.start.inMilliseconds;
+    return _ranges.any((range) => start >= range.start && start < range.end);
+  }
 
   Future<void> seekHighlight() async {
     final ranges = highlights;
     if (ranges.isEmpty) return;
-    final next = ranges.firstWhere((h) => h.start > position.inMilliseconds,
-        orElse: () => ranges.first);
+    final next = ranges.firstWhere(
+      (h) => h.start > position.inMilliseconds,
+      orElse: () => ranges.first,
+    );
     await seek(Duration(milliseconds: next.start));
   }
 
@@ -545,7 +574,12 @@ class PlayerController extends ChangeNotifier {
   bool get lyricsLoading => _lyricsLoading;
 
   /// 歌词时间轴偏移。正值表示歌词提前。
-  Duration get lyricOffset => _lyricOffset;
+  Duration get lyricOffset => _songOffset + globalOffset + deviceOffset;
+  Duration get songOffset => _songOffset;
+  Duration get globalOffset => _settings.globalOffset;
+  String? get bluetooth => _bluetooth;
+  Duration get deviceOffset =>
+      _bluetooth == null ? Duration.zero : _settings.bluetoothOffset(_bluetooth!);
 
   /// 进度条用的总时长：试听时是片段长度。
   Duration get duration {
@@ -560,12 +594,12 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// 用于歌词对齐的时间点：叠加偏移；试听片段换算回整首歌的时间。
-  Duration get lyricPosition => _position + (_trial?.start ?? Duration.zero) + _lyricOffset;
+  Duration get lyricPosition => _position + (_trial?.start ?? Duration.zero) + lyricOffset;
 
   /// 同 [lyricPosition]，但播放时直接读引擎的实时位置（引擎按时钟推算），
   /// 比 50ms 一次的进度更细。给逐时间每帧取值的动画用，比如逐字填色。
   Duration get liveLyricPosition =>
-      (_playing ? _engine.position : _position) + (_trial?.start ?? Duration.zero) + _lyricOffset;
+      (_playing ? _engine.position : _position) + (_trial?.start ?? Duration.zero) + lyricOffset;
 
   /// 当前所在歌词行；还没到第一行时返回 -1。
   int get activeLyricIndex {
@@ -916,21 +950,25 @@ class PlayerController extends ChangeNotifier {
       _qualities = const [];
       _quality = null;
       _trial = null;
-      _lyricOffset = Duration.zero;
       _coverPalette = null;
+      final request = ++_coverRequest;
       if (song.coverUrl case final url?) {
+        // 保留上一首的色调直到新封面就绪，避免经过占位色闪一下。
         unawaited(
-          CoverPalette.of(url).then((p) {
-            if (p != null && p.isNotEmpty && current?.id == song.id) {
-              _coverPalette = p;
-              notifyListeners();
-            }
+          CoverPalette.of(url).then((colors) {
+            if (request != _coverRequest) return;
+            _coverPalette = colors != null && colors.isNotEmpty ? colors : null;
+            _artwork.value = _coverPalette?.first;
+            notifyListeners();
           }),
         );
+      } else {
+        _artwork.value = null;
       }
     }
     if (!keepLyrics) {
       _lyrics = Lyrics.empty;
+      _songOffset = Duration.zero;
       unawaited(
         _loadLyrics(song, _settings.lyricSource, fallback: true, order: _settings.lyricSources),
       );
@@ -1069,8 +1107,10 @@ class PlayerController extends ChangeNotifier {
     LyricSource source, {
     required bool fallback,
     List<LyricSource>? order,
+    ValueChanged<String>? onFailure,
   }) async {
     final request = ++_lyricsRequest;
+    final report = onFailure ?? _notices.add;
     bool stale() => request != _lyricsRequest || current?.id != song.id;
     _analyzingLyrics = false;
     _lyricsLoading = true;
@@ -1078,17 +1118,18 @@ class PlayerController extends ChangeNotifier {
       final l = await _backend.lyrics(song, source, fallback: fallback, order: order);
       if (stale()) return;
       if (l.isEmpty && !fallback) {
-        _notices.add('${source.label}没有这首歌的歌词');
+        report('${source.label}没有这首歌的歌词');
         return;
       }
       _lyrics = l;
+      _songOffset = l.source == null ? Duration.zero : _settings.songOffset(song.id, l.source!);
       _structure = const [];
       _combine();
       unawaited(_analyzeLyrics(song, l, request));
     } catch (e) {
       if (stale()) return;
       if (!fallback) {
-        _notices.add(e is QqRateLimitedException ? '$e' : '${source.label}歌词获取失败');
+        report(e is QqRateLimitedException ? '$e' : '${source.label}歌词获取失败');
       }
     } finally {
       if (!stale()) {
@@ -1251,10 +1292,10 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// 换一个歌词来源（只查这一个来源）。没有歌词时保留当前歌词并提示。
-  Future<void> setLyricSource(LyricSource source) async {
+  Future<void> setLyricSource(LyricSource source, {ValueChanged<String>? onFailure}) async {
     final s = current;
     if (s == null || source == _lyrics.source) return;
-    await _loadLyrics(s, source, fallback: false);
+    await _loadLyrics(s, source, fallback: false, onFailure: onFailure);
   }
 
   void setVolume(double v) {
@@ -1264,17 +1305,31 @@ class PlayerController extends ChangeNotifier {
   }
 
   void adjustLyricOffset(Duration delta) {
-    _lyricOffset += delta;
+    final source = _lyrics.source;
+    if (source == null || current == null) return;
+    _settings.saveSongOffset(song.id, source, _songOffset + delta);
+    _songOffset = _settings.songOffset(song.id, source);
     notifyListeners();
   }
 
-  void resetLyricOffset() {
-    _lyricOffset = Duration.zero;
+  void resetLyricOffset() => adjustLyricOffset(-_songOffset);
+
+  void setGlobalOffset(Duration value) {
+    _settings.globalOffset = value;
+    notifyListeners();
+  }
+
+  void setDeviceOffset(Duration value) {
+    if (_bluetooth == null) return;
+    _settings.saveBluetoothOffset(_bluetooth!, value);
     notifyListeners();
   }
 
   void _startTicker() {
-    _timer ??= Timer.periodic(_tick, (_) {
+    unawaited(refreshBluetooth());
+    _timer ??= Timer.periodic(_tick, (timer) {
+      // 系统切换音频路由时重新匹配，暂停后随进度计时器停止。
+      if (timer.tick % 60 == 0) unawaited(refreshBluetooth());
       final p = _engine.position;
       // 只累计正常播放推进的时间，拖动进度造成的跳变不算。
       final step = p - _position;
@@ -1295,6 +1350,9 @@ class PlayerController extends ChangeNotifier {
     _stopTicker();
     _token++;
     _lyricsRequest++;
+    _routeRequest++;
+    _coverRequest++;
+    _artwork.dispose();
     _resetAudio();
     _settings.removeListener(_onHighlightOptions);
     _ticks.dispose();

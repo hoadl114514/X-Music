@@ -6,7 +6,6 @@ import 'package:netease_client/app/app.dart';
 import 'package:netease_client/data/models.dart';
 import 'package:netease_client/pages/lyric_sources_page.dart';
 import 'package:netease_client/state/player_controller.dart';
-import 'package:netease_client/widgets/miuix_symbols.dart';
 
 import 'support/fakes.dart';
 
@@ -114,7 +113,7 @@ void main() {
 
     // 把 AMLL 拖到最前。
     final handle = find
-        .byWidgetPredicate((w) => w is AppIcon && w.icon == Icons.drag_handle_rounded)
+        .byWidgetPredicate((w) => w is Icon && w.icon == Icons.drag_handle_rounded)
         .at(1);
     final gesture = await tester.startGesture(tester.getCenter(handle));
     await tester.pump(const Duration(milliseconds: 100));

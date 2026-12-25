@@ -179,6 +179,30 @@ void main() {
     expect(notices.single, contains('网易云'));
   });
 
+  test('本曲校准按来源保存，切歌、换源失败和重载都不会串用', () async {
+    backend.lyricsMap[('1', LyricSource.netease)] = karaoke();
+    backend.lyricsMap[('1', LyricSource.amll)] = karaoke(source: LyricSource.amll);
+    backend.lyricsMap[('2', LyricSource.netease)] = karaoke();
+    await player.playQueue(queue);
+    await pumpEventQueue();
+    player.adjustLyricOffset(const Duration(milliseconds: 500));
+    await player.setLyricSource(LyricSource.amll);
+    expect(player.songOffset, Duration.zero);
+    player.adjustLyricOffset(const Duration(milliseconds: -100));
+    await player.setLyricSource(LyricSource.qq);
+    expect(player.songOffset.inMilliseconds, -100);
+    await player.next();
+    await pumpEventQueue();
+    expect(player.songOffset, Duration.zero);
+    await player.previous(restart: false);
+    await pumpEventQueue();
+    expect(player.songOffset.inMilliseconds, 500);
+    player.resetLyricOffset();
+    final saved = await AppSettings.load();
+    expect(saved.songOffset('1', LyricSource.netease), Duration.zero);
+    expect(saved.songOffset('1', LyricSource.amll).inMilliseconds, -100);
+  });
+
   test('activeLyricIndex follows position and offset', () async {
     backend.lyricsMap[('1', LyricSource.netease)] = karaoke();
     await player.playQueue(queue);
@@ -205,8 +229,12 @@ void main() {
       wordSynced: false,
       lines: [
         for (final t in [55, 78])
-          LyricLine(start: Duration(seconds: t), end: Duration(seconds: t + 12),
-              words: const [], songPart: 'Chorus'),
+          LyricLine(
+            start: Duration(seconds: t),
+            end: Duration(seconds: t + 12),
+            words: const [],
+            songPart: 'Chorus',
+          ),
       ],
     );
     final ready = Completer<void>();
@@ -215,9 +243,14 @@ void main() {
     });
     await player.playQueue(queue, title: '测试歌单');
     await ready.future.timeout(const Duration(seconds: 5));
-    expect(player.highlightCurrentLyrics, isTrue);
+    expect(player.highlightsLine(player.lyrics.lines.first), isTrue);
+    expect(player.highlightsLine(player.lyrics.lines.last), isTrue);
+    await player.seek(const Duration(seconds: 12));
+    expect(player.inHighlight, isFalse);
+    expect(player.highlightsLine(player.lyrics.lines.last), isTrue);
+    await player.seek(Duration.zero);
     settings.highlightLyrics = false;
-    expect(player.highlightCurrentLyrics, isFalse);
+    expect(player.highlightsLine(player.lyrics.lines.last), isFalse);
     expect(player.inHighlight, isTrue);
     settings.highlightPill = false;
     expect(player.showHighlightPill, isFalse);

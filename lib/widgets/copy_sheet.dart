@@ -6,7 +6,6 @@ import '../data/models.dart';
 import '../theme/app_theme.dart';
 import 'app_dialog.dart';
 import 'free_copy_page.dart';
-import 'miuix_symbols.dart';
 
 /// 复制到剪贴板并提示。
 Future<void> copyText(String text, {String? label}) async {
@@ -33,6 +32,7 @@ Future<void> showCopySongSheet(BuildContext context, Song song) {
     context: context,
     backgroundColor: context.colors.surfaceHigh,
     showDragHandle: true,
+    useSafeArea: true,
     isScrollControlled: true,
     builder: (context) => SafeArea(
       child: ConstrainedBox(
@@ -46,7 +46,7 @@ Future<void> showCopySongSheet(BuildContext context, Song song) {
             ),
             for (final o in options)
               ListTile(
-                leading: AppIcon(o.icon, color: context.colors.textPrimary),
+                leading: Icon(o.icon, color: context.colors.textPrimary),
                 title: Text(o.text, maxLines: 2, overflow: TextOverflow.ellipsis),
                 subtitle: Text('复制${o.label}'),
                 onTap: () {
@@ -72,12 +72,15 @@ Future<void> showTextCopySheet(BuildContext context, String text, {required Stri
     context: context,
     backgroundColor: context.colors.surfaceHigh,
     showDragHandle: true,
+    useSafeArea: true,
+    isScrollControlled: true,
     builder: (sheet) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
         children: [
           ListTile(
-            leading: AppIcon(Icons.copy_rounded, color: context.colors.textPrimary),
+            leading: Icon(Icons.copy_rounded, color: context.colors.textPrimary),
             title: Text('复制$label'),
             onTap: () {
               Navigator.of(sheet).pop();
@@ -94,7 +97,7 @@ Future<void> showTextCopySheet(BuildContext context, String text, {required Stri
 
 /// 底部弹窗里的「自由复制」一项：关掉弹窗，打开自由复制页。
 Widget freeCopyTile(BuildContext sheet, String text, {String? label}) => ListTile(
-  leading: AppIcon(Icons.text_fields_rounded, color: sheet.colors.textPrimary),
+  leading: Icon(Icons.text_fields_rounded, color: sheet.colors.textPrimary),
   title: const Text('自由复制'),
   subtitle: const Text('选择任意一段文字复制'),
   onTap: () {

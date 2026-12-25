@@ -8,7 +8,6 @@ import '../api/netease_api.dart';
 import '../app/app.dart';
 import '../state/account_controller.dart';
 import '../theme/app_theme.dart';
-import '../widgets/miuix_symbols.dart';
 
 /// 登录：扫码、手机号（验证码 / 密码）、Cookie 三种方式。
 class LoginPage extends StatelessWidget {
@@ -151,7 +150,7 @@ class _QrLoginState extends State<_QrLogin> with AutomaticKeepAliveClientMixin {
             height: 220,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: key == null || _error != null ? context.colors.card : Colors.white,
               borderRadius: BorderRadius.circular(AppRadius.panel),
             ),
             child: _error != null
@@ -159,7 +158,7 @@ class _QrLoginState extends State<_QrLogin> with AutomaticKeepAliveClientMixin {
                     child: Text(
                       _error!,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.black54),
+                      style: TextStyle(color: context.colors.textSecondary),
                     ),
                   )
                 : key == null
@@ -171,7 +170,7 @@ class _QrLoginState extends State<_QrLogin> with AutomaticKeepAliveClientMixin {
                       if (expired || status == QrStatus.scanned)
                         ColoredBox(
                           color: Colors.white.withValues(alpha: 0.9),
-                          child: AppIcon(
+                          child: Icon(
                             expired ? Icons.refresh_rounded : Icons.check_circle_rounded,
                             size: 56,
                             color: expired ? Colors.black54 : context.colors.accent,
@@ -193,7 +192,7 @@ class _QrLoginState extends State<_QrLogin> with AutomaticKeepAliveClientMixin {
         Center(
           child: OutlinedButton.icon(
             onPressed: _refresh,
-            icon: const AppIcon(Icons.refresh_rounded),
+            icon: const Icon(Icons.refresh_rounded),
             label: const Text('刷新二维码'),
           ),
         ),
@@ -382,9 +381,7 @@ class _PhoneLoginState extends State<_PhoneLogin> with AutomaticKeepAliveClientM
               suffixIcon: IconButton(
                 tooltip: _obscure ? '显示密码' : '隐藏密码',
                 onPressed: () => setState(() => _obscure = !_obscure),
-                icon: AppIcon(
-                  _obscure ? Icons.visibility_off_outlined : Icons.lock_outline_rounded,
-                ),
+                icon: Icon(_obscure ? Icons.visibility_off_outlined : Icons.lock_outline_rounded),
               ),
             ),
           )
@@ -544,7 +541,7 @@ class LoginPrompt extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AppIcon(Icons.lock_outline_rounded, size: 48, color: context.colors.textMuted),
+          Icon(Icons.lock_outline_rounded, size: 48, color: context.colors.textMuted),
           const SizedBox(height: 12),
           Text(message, style: TextStyle(color: context.colors.textSecondary)),
           const SizedBox(height: 16),

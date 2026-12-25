@@ -4,14 +4,13 @@ import '../../app/app.dart';
 import '../../data/format.dart';
 import '../../data/models.dart';
 import '../../state/player_controller.dart';
-import '../../theme/miuix_theme.dart';
+
 import '../../widgets/app_dialog.dart';
 import '../../widgets/cover_art.dart';
-import '../../widgets/miuix_widgets.dart';
+
 import '../library/playlist_page.dart';
 import '../music/nav.dart';
 import '../social/social_widgets.dart';
-import '../../widgets/miuix_symbols.dart';
 
 /// 播放页的「百科」：曲风、标签、语种、BPM、获奖等基本信息，相似歌曲，关于艺人，相关歌单。
 ///
@@ -53,8 +52,6 @@ class _SongWikiViewState extends State<SongWikiView> {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final scheme = Theme.of(context).colorScheme;
     return FutureBuilder<SongWiki>(
       future: _future,
       builder: (context, snap) {
@@ -69,9 +66,7 @@ class _SongWikiViewState extends State<SongWikiView> {
         }
         final wiki = snap.data;
         if (wiki == null) {
-          return Center(
-            child: CircularProgressIndicator(color: m != null ? scheme.primary : Colors.white70),
-          );
+          return const Center(child: CircularProgressIndicator(color: Colors.white70));
         }
         return ListView(
           padding: const EdgeInsets.only(top: 8, bottom: 20),
@@ -83,17 +78,7 @@ class _SongWikiViewState extends State<SongWikiView> {
               ),
             if (wiki.facts.isNotEmpty) ...[
               const _SectionTitle('音乐百科'),
-              if (m != null)
-                MiuixCard(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 2),
-                  child: Column(
-                    children: [
-                      for (final f in wiki.facts) _Fact(label: f.label, values: f.values),
-                    ],
-                  ),
-                )
-              else
-                for (final f in wiki.facts) _Fact(label: f.label, values: f.values),
+              for (final f in wiki.facts) _Fact(label: f.label, values: f.values),
             ],
             if (wiki.similar.isNotEmpty) ...[
               const SizedBox(height: 16),
@@ -127,12 +112,11 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(text, style: TextStyle(color: m?.summary ?? Colors.white60)),
+          Text(text, style: const TextStyle(color: Colors.white60)),
           ?action,
         ],
       ),
@@ -147,9 +131,6 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (context.miuix != null) {
-      return MiuixSmallTitle(text, padding: const EdgeInsets.fromLTRB(12, 14, 12, 8));
-    }
     return Padding(
       padding: const EdgeInsets.only(top: 16, bottom: 10),
       child: Text(
@@ -169,11 +150,9 @@ class _Fact extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final scheme = Theme.of(context).colorScheme;
-    final labelColor = m?.summary ?? Colors.white60;
-    final chipBg = m != null ? scheme.surfaceContainerHigh : Colors.white.withValues(alpha: 0.12);
-    final chipFg = m != null ? scheme.onSurface : Colors.white;
+    const labelColor = Colors.white60;
+    final chipBg = Colors.white.withValues(alpha: 0.12);
+    const chipFg = Colors.white;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
@@ -183,7 +162,7 @@ class _Fact extends StatelessWidget {
             width: 72,
             child: Padding(
               padding: const EdgeInsets.only(top: 5),
-              child: Text(label, style: TextStyle(fontSize: 13, color: labelColor)),
+              child: Text(label, style: const TextStyle(fontSize: 13, color: labelColor)),
             ),
           ),
           Expanded(
@@ -198,7 +177,7 @@ class _Fact extends StatelessWidget {
                       color: chipBg,
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: Text(v, style: TextStyle(fontSize: 13, color: chipFg)),
+                    child: Text(v, style: const TextStyle(fontSize: 13, color: chipFg)),
                   ),
               ],
             ),
@@ -265,11 +244,9 @@ class _SimilarCardState extends State<_SimilarCard> {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final scheme = Theme.of(context).colorScheme;
-    final fg = m != null ? scheme.onSurface : Colors.white;
-    final sub = m?.summary ?? Colors.white54;
-    final pillBg = m != null ? scheme.surfaceContainerHigh : Colors.white.withValues(alpha: 0.1);
+    const fg = Colors.white;
+    const sub = Colors.white54;
+    final pillBg = Colors.white.withValues(alpha: 0.1);
     final all = widget.songs;
     final shown = _expanded ? all : all.take(_folded).toList();
     final content = Column(
@@ -277,7 +254,7 @@ class _SimilarCardState extends State<_SimilarCard> {
       children: [
         Row(
           children: [
-            Expanded(
+            const Expanded(
               child: Text(
                 '喜欢这首歌的人也爱听',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: fg),
@@ -286,15 +263,15 @@ class _SimilarCardState extends State<_SimilarCard> {
             TextButton.icon(
               onPressed: _busy != null ? null : () => _run('', all, play: false),
               icon: _busy == ''
-                  ? SizedBox.square(
+                  ? const SizedBox.square(
                       dimension: 16,
                       child: CircularProgressIndicator(strokeWidth: 2, color: sub),
                     )
-                  : const AppIcon(Icons.playlist_add_rounded, size: 20),
+                  : const Icon(Icons.playlist_add_rounded, size: 20),
               label: const Text('插播全部'),
               style: TextButton.styleFrom(
-                foregroundColor: m != null ? scheme.primary : Colors.white,
-                backgroundColor: m != null ? scheme.primaryContainer : pillBg,
+                foregroundColor: Colors.white,
+                backgroundColor: pillBg,
                 shape: const StadiumBorder(),
                 visualDensity: VisualDensity.compact,
               ),
@@ -312,18 +289,18 @@ class _SimilarCardState extends State<_SimilarCard> {
                 children: [
                   SizedBox(
                     width: 28,
-                    child: Text('${i + 1}', style: TextStyle(fontSize: 15, color: sub)),
+                    child: Text('${i + 1}', style: const TextStyle(fontSize: 15, color: sub)),
                   ),
                   Expanded(
                     child: Text.rich(
                       TextSpan(
                         text: s.title,
-                        style: TextStyle(fontSize: 15, color: fg),
+                        style: const TextStyle(fontSize: 15, color: fg),
                         children: [
                           if (s.artist.isNotEmpty)
                             TextSpan(
                               text: ' - ${s.artist}',
-                              style: TextStyle(fontSize: 12, color: sub),
+                              style: const TextStyle(fontSize: 12, color: sub),
                             ),
                         ],
                       ),
@@ -332,8 +309,8 @@ class _SimilarCardState extends State<_SimilarCard> {
                     ),
                   ),
                   _busy == s.id
-                      ? Padding(
-                          padding: const EdgeInsets.all(14),
+                      ? const Padding(
+                          padding: EdgeInsets.all(14),
                           child: SizedBox.square(
                             dimension: 20,
                             child: CircularProgressIndicator(strokeWidth: 2, color: sub),
@@ -342,7 +319,7 @@ class _SimilarCardState extends State<_SimilarCard> {
                       : IconButton(
                           tooltip: '插播',
                           onPressed: _busy != null ? null : () => _run(s.id, [s], play: false),
-                          icon: AppIcon(Icons.playlist_add_rounded, color: sub),
+                          icon: const Icon(Icons.playlist_add_rounded, color: sub),
                         ),
                 ],
               ),
@@ -353,7 +330,7 @@ class _SimilarCardState extends State<_SimilarCard> {
             child: TextButton.icon(
               onPressed: () => setState(() => _expanded = !_expanded),
               iconAlignment: IconAlignment.end,
-              icon: AppIcon(
+              icon: Icon(
                 _expanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
               ),
               label: Text(_expanded ? '收起' : '全部 ${all.length}'),
@@ -364,9 +341,7 @@ class _SimilarCardState extends State<_SimilarCard> {
           const SizedBox(height: 8),
       ],
     );
-    if (m != null) {
-      return MiuixCard(padding: const EdgeInsets.fromLTRB(16, 12, 8, 4), child: content);
-    }
+
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
       decoration: BoxDecoration(color: _cardColor, borderRadius: BorderRadius.circular(16)),
@@ -457,7 +432,6 @@ class _ArtistCardBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
     final a = profile.artist;
     final fans = profile.fans;
     final album = profile.latestAlbum;
@@ -540,11 +514,7 @@ class _ArtistCardBody extends StatelessWidget {
                           desc,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            height: 1.4,
-                            color: Colors.white60,
-                          ),
+                          style: const TextStyle(fontSize: 13, height: 1.4, color: Colors.white60),
                         ),
                       ],
                     ],
@@ -557,7 +527,7 @@ class _ArtistCardBody extends StatelessWidget {
         if (album != null) _LatestAlbumRow(album: album),
       ],
     );
-    if (m != null) return MiuixCard(child: content);
+
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(color: _cardColor, borderRadius: BorderRadius.circular(16)),
@@ -576,11 +546,9 @@ class _LatestAlbumRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final scheme = Theme.of(context).colorScheme;
-    final fg = m != null ? scheme.onSurface : Colors.white;
-    final sub = m?.summary ?? Colors.white54;
-    final tagBg = m != null ? scheme.surfaceContainerHigh : Colors.white.withValues(alpha: 0.12);
+    const fg = Colors.white;
+    const sub = Colors.white54;
+    final tagBg = Colors.white.withValues(alpha: 0.12);
     final time = album.publishTime;
     final isNew = time != null && DateTime.now().difference(time) < _newWithin;
     String two(int n) => n.toString().padLeft(2, '0');
@@ -598,7 +566,7 @@ class _LatestAlbumRow extends StatelessWidget {
                 palette: fallbackPalette(album.id),
                 seed: album.id,
                 imageUrl: album.coverUrl,
-                radius: m != null ? 10 : 6,
+                radius: 6,
               ),
             ),
             const SizedBox(width: 12),
@@ -610,7 +578,7 @@ class _LatestAlbumRow extends StatelessWidget {
                     album.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 15, color: fg),
+                    style: const TextStyle(fontSize: 15, color: fg),
                   ),
                   const SizedBox(height: 4),
                   Row(
@@ -623,12 +591,12 @@ class _LatestAlbumRow extends StatelessWidget {
                         ),
                         child: Text(
                           isNew ? '新专辑' : '最新专辑',
-                          style: TextStyle(fontSize: 10, color: m != null ? scheme.primary : Colors.white70),
+                          style: const TextStyle(fontSize: 10, color: Colors.white70),
                         ),
                       ),
                       if (date != null) ...[
                         const SizedBox(width: 6),
-                        Text(date, style: TextStyle(fontSize: 12, color: sub)),
+                        Text(date, style: const TextStyle(fontSize: 12, color: sub)),
                       ],
                     ],
                   ),
@@ -638,8 +606,8 @@ class _LatestAlbumRow extends StatelessWidget {
             TextButton(
               onPressed: open,
               style: TextButton.styleFrom(
-                foregroundColor: m != null ? scheme.primary : Colors.white,
-                backgroundColor: m != null ? scheme.primaryContainer : Colors.white.withValues(alpha: 0.1),
+                foregroundColor: Colors.white,
+                backgroundColor: Colors.white.withValues(alpha: 0.1),
                 shape: const StadiumBorder(),
                 visualDensity: VisualDensity.compact,
               ),
@@ -660,10 +628,8 @@ class _AllArtistsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final scheme = Theme.of(context).colorScheme;
-    final fg = m != null ? scheme.onSurface : Colors.white;
-    final sub = m?.summary ?? Colors.white54;
+    const fg = Colors.white;
+    const sub = Colors.white54;
     final api = AppScope.of(context).api;
     final faces = artists.take(3).toList();
     const size = 26.0;
@@ -671,16 +637,15 @@ class _AllArtistsRow extends StatelessWidget {
       final picked = await showAppBottomSheet<ArtistRef>(
         context: context,
         showDragHandle: true,
+        useSafeArea: true,
+        isScrollControlled: true,
         builder: (context) => SafeArea(
           child: ListView(
             shrinkWrap: true,
             children: [
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text(
-                  '全部艺人',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
+                child: Text('全部艺人', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
               ),
               for (final a in artists)
                 ListTile(
@@ -706,7 +671,7 @@ class _AllArtistsRow extends StatelessWidget {
 
     final row = Row(
       children: [
-        Expanded(
+        const Expanded(
           child: Text(
             '全部艺人',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: fg),
@@ -735,24 +700,21 @@ class _AllArtistsRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text('共${artists.length}名', style: TextStyle(fontSize: 13, color: sub)),
-        AppIcon(Icons.chevron_right_rounded, color: sub),
+        Text('共${artists.length}名', style: const TextStyle(fontSize: 13, color: sub)),
+        const Icon(Icons.chevron_right_rounded, color: sub),
       ],
     );
-    if (m != null) {
-      return MiuixCard(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        onTap: pick,
-        child: row,
-      );
-    }
+
     return Material(
       color: _cardColor,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: pick,
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14), child: row),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: row,
+        ),
       ),
     );
   }
@@ -765,8 +727,6 @@ class _PlaylistTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final scheme = Theme.of(context).colorScheme;
     final p = playlist;
     return GestureDetector(
       onTap: () =>
@@ -781,12 +741,7 @@ class _PlaylistTile extends StatelessWidget {
               children: [
                 SizedBox.square(
                   dimension: 112,
-                  child: CoverArt(
-                    palette: p.palette,
-                    seed: p.id,
-                    imageUrl: p.coverUrl,
-                    radius: m != null ? 14 : 10,
-                  ),
+                  child: CoverArt(palette: p.palette, seed: p.id, imageUrl: p.coverUrl, radius: 10),
                 ),
                 if (p.playCount > 0)
                   Positioned(
@@ -808,11 +763,7 @@ class _PlaylistTile extends StatelessWidget {
               p.name,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                color: m != null ? scheme.onSurface : Colors.white70,
-                height: 1.3,
-              ),
+              style: const TextStyle(fontSize: 12, color: Colors.white70, height: 1.3),
             ),
           ],
         ),

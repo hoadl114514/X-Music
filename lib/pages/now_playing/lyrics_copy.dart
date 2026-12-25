@@ -5,7 +5,6 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_dialog.dart';
 import '../../widgets/copy_sheet.dart';
 import '../../widgets/free_copy_page.dart';
-import '../../widgets/miuix_symbols.dart';
 
 /// 把选中的歌词行拼成文本：每行原文（背景人声加括号跟在后面），再按需跟翻译、罗马音。
 String lyricsText(Iterable<LyricLine> lines, {bool translation = false, bool romaji = false}) => [
@@ -25,6 +24,8 @@ Future<void> showLyricLineActions(BuildContext context, Song song, Lyrics lyrics
     context: context,
     backgroundColor: context.colors.surfaceHigh,
     showDragHandle: true,
+    useSafeArea: true,
+    isScrollControlled: true,
     builder: (sheet) {
       void copy(String text) {
         Navigator.of(sheet).pop();
@@ -32,8 +33,9 @@ Future<void> showLyricLineActions(BuildContext context, Song song, Lyrics lyrics
       }
 
       return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
+          padding: EdgeInsets.zero,
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -44,18 +46,18 @@ Future<void> showLyricLineActions(BuildContext context, Song song, Lyrics lyrics
               ),
             ),
             ListTile(
-              leading: AppIcon(Icons.copy_rounded, color: context.colors.textPrimary),
+              leading: Icon(Icons.copy_rounded, color: context.colors.textPrimary),
               title: const Text('复制这句'),
               onTap: () => copy(line.text),
             ),
             if (line.translation != null || line.romaji != null)
               ListTile(
-                leading: AppIcon(Icons.translate_rounded, color: context.colors.textPrimary),
+                leading: Icon(Icons.translate_rounded, color: context.colors.textPrimary),
                 title: const Text('复制这句（含翻译 / 罗马音）'),
                 onTap: () => copy(lyricsText([line], translation: true, romaji: true)),
               ),
             ListTile(
-              leading: AppIcon(Icons.checklist_rounded, color: context.colors.textPrimary),
+              leading: Icon(Icons.checklist_rounded, color: context.colors.textPrimary),
               title: const Text('批量复制'),
               subtitle: const Text('选择多句歌词一起复制'),
               onTap: () {
@@ -65,7 +67,7 @@ Future<void> showLyricLineActions(BuildContext context, Song song, Lyrics lyrics
               },
             ),
             ListTile(
-              leading: AppIcon(Icons.subject_rounded, color: context.colors.textPrimary),
+              leading: Icon(Icons.subject_rounded, color: context.colors.textPrimary),
               title: const Text('复制全部歌词'),
               onTap: () => copy(lyricsText(lyrics.lines)),
             ),
@@ -161,7 +163,7 @@ class _LyricsCopyPageState extends State<LyricsCopyPage> {
           IconButton(
             tooltip: '自由复制',
             onPressed: _freeCopy,
-            icon: const AppIcon(Icons.text_fields_rounded),
+            icon: const Icon(Icons.text_fields_rounded),
           ),
           TextButton(
             onPressed: () => setState(() {
@@ -257,7 +259,7 @@ class _LyricsCopyPageState extends State<LyricsCopyPage> {
                   const Spacer(),
                   FilledButton.icon(
                     onPressed: _selected.isEmpty ? null : _copy,
-                    icon: const AppIcon(Icons.copy_rounded, size: 18),
+                    icon: const Icon(Icons.copy_rounded, size: 18),
                     label: Text('复制${_selected.isEmpty ? '' : '（${_selected.length}）'}'),
                     style: FilledButton.styleFrom(
                       backgroundColor: context.colors.accent,

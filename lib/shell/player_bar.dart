@@ -6,13 +6,16 @@ import 'package:flutter/services.dart';
 import '../app/app.dart';
 import '../pages/listen_together_page.dart';
 import '../pages/now_playing/now_playing_page.dart';
+import '../pages/now_playing/player_controls.dart';
 import '../state/player_controller.dart';
 import '../data/models.dart';
 import '../theme/app_theme.dart';
-import '../theme/miuix_theme.dart';
+import '../theme/highlight_color.dart';
+import '../widgets/playback_track.dart';
+
 import '../widgets/backdrop_color.dart';
 import '../widgets/cover_art.dart';
-import '../widgets/miuix_glass.dart';
+
 import '../widgets/like_button.dart';
 import '../widgets/motion.dart';
 import '../widgets/round_icon_button.dart';
@@ -33,114 +36,70 @@ class PlayerBar extends StatelessWidget {
     final song = player.current;
     if (song == null) return const SizedBox.shrink();
 
-    // 用封面主色做种子生成一套 M3 配色，卡片取它的 primaryContainer，浅色 / 深色都协调。
-    final m = context.miuix;
-    final cover = coverScheme(backdropColorFor(player.palette), Theme.of(context).brightness);
-    // Miuix：白色卡片（深色 #242424）带一层浅投影，按钮和进度用主题色，不取封面色。
     final scheme = context.scheme;
-    // Miuix 开着毛玻璃时卡片半透明，模糊后面滚动的内容。
-    final glass = m != null && m.blurNav;
-    // 玻璃播放条的底由 [Glass] 画，卡片本身透明。
-    final card = m == null ? cover.primaryContainer : (glass ? Colors.transparent : m.card);
-    final fg = m == null ? cover.onPrimaryContainer : scheme.onSurface;
-    final accent = m == null ? cover.primary : scheme.primary;
-    final onAccent = m == null ? cover.onPrimary : scheme.onPrimary;
+    final card = Color.lerp(scheme.surfaceContainerHighest, backdropColorFor(player.palette), 0.2)!;
+    final fg = scheme.onSurface;
+    final accent = scheme.primary;
+    final onAccent = scheme.onPrimary;
     // 开始放歌时播放条从下方滑入。
     return Entrance(
       index: 0,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
         child: _WithListeners(
-          ring: m?.card ?? card,
+          ring: card,
           background: accent,
           foreground: onAccent,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 400),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 400),
             height: height,
             decoration: ShapeDecoration(
               color: card,
-              shape: m == null
-                  ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.panel))
-                  : const RoundedSuperellipseBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(MiuixRadius.card)),
-                    ),
-              shadows: m == null
-                  ? null
-                  : [BoxShadow(color: m.popupShadow, blurRadius: 16, offset: const Offset(0, 4))],
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.card)),
             ),
             clipBehavior: Clip.antiAlias,
-            child: _Glass(
-              enabled: glass,
-              child: Stack(
-                // 撑满卡片高度，歌曲信息和按钮在卡片里垂直居中。
-                fit: StackFit.expand,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8, right: 6),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _SwipeToSkip(
-                            current: song,
-                            previous: player.peekPrevious,
-                            next: player.peekNext,
-                            onPrevious: () => player.previous(restart: false),
-                            onNext: player.next,
-                            onTap: () => openNowPlaying(context),
-                            color: fg,
-                          ),
-                        ),
-                        RoundIconButton(
-                          icon: Icons.lyrics_outlined,
-                          onPressed: () => openNowPlaying(context, showLyrics: true),
-                          tooltip: '歌词',
-                          size: 40,
-                          iconSize: 22,
+            child: Stack(
+              // 撑满卡片高度，歌曲信息和按钮在卡片里垂直居中。
+              fit: StackFit.expand,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, right: 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _SwipeToSkip(
+                          current: song,
+                          previous: player.peekPrevious,
+                          next: player.peekNext,
+                          onPrevious: () => player.previous(restart: false),
+                          onNext: player.next,
+                          onTap: () => openNowPlaying(context),
                           color: fg,
                         ),
-                        LikeButton(songId: song.id, color: fg),
-                        RoundIconButton(
-                          icon: player.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                          onPressed: player.toggle,
-                          tooltip: player.isPlaying ? '暂停' : '播放',
-                          size: 44,
-                          iconSize: 28,
-                          filled: true,
-                          background: accent,
-                          color: onAccent,
-                        ),
-                      ],
-                    ),
+                      ),
+                      RoundIconButton(
+                        icon: Icons.lyrics_outlined,
+                        onPressed: () => openNowPlaying(context, showLyrics: true),
+                        tooltip: '歌词',
+                        size: 40,
+                        iconSize: 22,
+                        color: fg,
+                      ),
+                      LikeButton(songId: song.id, color: fg),
+                      const PlayPauseButton(size: 44),
+                    ],
                   ),
-                  Positioned(left: 16, right: 16, bottom: 0, child: _ProgressLine(color: accent)),
-                ],
-              ),
+                ),
+                Positioned(left: 16, right: 16, bottom: 0, child: _ProgressLine(color: accent)),
+              ],
             ),
           ),
         ),
       ),
     );
   }
-}
-
-/// [enabled] 时是 miuix 悬浮栏的玻璃材质（模糊 + 混色 + 高光描边）。卡片自己负责裁剪成圆角。
-class _Glass extends StatelessWidget {
-  const _Glass({required this.enabled, required this.child});
-
-  final bool enabled;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => enabled
-      ? Glass(
-          shape: const RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.all(Radius.circular(MiuixRadius.card)),
-          ),
-          material: GlassMaterial.bar(context),
-          stroke: GlassStroke.middle(context),
-          child: child,
-        )
-      : child;
 }
 
 /// 在一起听房间里时，在播放条左上边缘叠一排成员头像。
@@ -212,9 +171,9 @@ class FloatingBottomBar extends StatelessWidget {
             child: Padding(padding: EdgeInsets.only(bottom: 8), child: PlayerBar()),
           )
         : Column(mainAxisSize: MainAxisSize.min, children: [const PlayerBar(), nav]);
-    // Miuix 的底栏自己半透明并模糊后面的内容。外面再铺一层渐变的话，
+
     // 模糊的就是已经被盖成接近不透明的底色，毛玻璃看不出来，所以这里不铺。
-    if (nav != null && context.miuix != null) return content;
+
     // 渐变铺在播放条和导航栏后面一整块，从透明过渡到页面底色。
     // 两者之间不再有一截不透明的底色，看不出黑边。
     return DecoratedBox(
@@ -241,7 +200,6 @@ class FloatingBottomBar extends StatelessWidget {
 /// 不传 padding 的 ListView 会自动留出这段距离，其他滚动视图要手动加上。
 double floatingBarsInset(BuildContext context) => MediaQuery.paddingOf(context).bottom;
 
-/// Miuix 风格下顶栏悬浮在内容上方（滚动时内容从毛玻璃顶栏下面穿过），
 /// 主框架把顶栏高度放进 MediaQuery 的顶部 padding，滚动内容顶部要留出这段距离。
 /// Material 3 风格下顶栏不悬浮，这里是 0。
 double topBarsInset(BuildContext context) => MediaQuery.paddingOf(context).top;
@@ -255,22 +213,17 @@ class _ProgressLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fraction = PlayerScope.ticking(context).progress;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(1),
-      child: SizedBox(
-        height: 3,
-        child: ColoredBox(
-          color: color.withValues(alpha: 0.2),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: fraction.clamp(0.0, 1.0),
-              heightFactor: 1,
-              child: ColoredBox(color: color),
-            ),
-          ),
-        ),
+    final player = PlayerScope.ticking(context);
+    return CustomPaint(
+      size: const Size.fromHeight(3),
+      painter: PlaybackTrack(
+        progress: player.progress,
+        durationMs: player.duration.inMilliseconds,
+        ranges: player.highlights,
+        active: color,
+        inactive: color.withValues(alpha: 0.2),
+        highlight: player.highlightColor ?? coverHighlight(context, player.palette),
+        direction: Directionality.of(context),
       ),
     );
   }
@@ -407,25 +360,20 @@ class _SwipeToSkipState extends State<_SwipeToSkip> with SingleTickerProviderSta
     final dx = _offset.value;
     final v = d.primaryVelocity ?? 0;
     final span = _width + _gap;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
     final toNext = (dx <= -_width * _fraction || v <= -_velocity) && dx < 0;
     final toPrevious = (dx >= _width * _fraction || v >= _velocity) && dx > 0;
     if (toNext && (widget.next != null || _canFetchNext)) {
       _committed = -1;
       unawaited(HapticFeedback.selectionClick());
-      await _offset.animateTo(
-        -span,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-      );
+      await _offset.animateTo(-span, duration: duration, curve: Curves.easeOut);
       widget.onNext();
     } else if (toPrevious && widget.previous != null) {
       _committed = 1;
       unawaited(HapticFeedback.selectionClick());
-      await _offset.animateTo(
-        span,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-      );
+      await _offset.animateTo(span, duration: duration, curve: Curves.easeOut);
       widget.onPrevious();
     } else {
       _settle();
@@ -442,8 +390,13 @@ class _SwipeToSkipState extends State<_SwipeToSkip> with SingleTickerProviderSta
     });
   }
 
-  void _settle() =>
-      _offset.animateTo(0, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
+  void _settle() => _offset.animateTo(
+    0,
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220),
+    curve: Curves.easeOutCubic,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -492,19 +445,4 @@ class _SwipeToSkipState extends State<_SwipeToSkip> with SingleTickerProviderSta
       },
     );
   }
-}
-
-final _coverSchemes = <(int, Brightness), ColorScheme>{};
-
-/// 以封面主色为种子的 M3 配色。按颜色缓存，切歌回到听过的封面不用重新算。
-ColorScheme coverScheme(Color seed, Brightness brightness) {
-  if (_coverSchemes.length > 64) _coverSchemes.clear();
-  return _coverSchemes.putIfAbsent(
-    (seed.toARGB32(), brightness),
-    () => ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: brightness,
-      dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
-    ),
-  );
 }

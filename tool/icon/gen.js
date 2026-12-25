@@ -16,10 +16,6 @@ for(const s of [192,512]){
   jobs.push([svg('both'),s,`${repo}/web/icons/Icon-maskable-${s}.png`]);
 }
 jobs.push([svg('both','10 10 88 88',15),32,`${repo}/web/favicon.png`]);
-const ios=`${repo}/ios/Runner/Assets.xcassets/AppIcon.appiconset`;
-for(const f of fs.readdirSync(ios).filter(f=>f.endsWith('.png'))){
-  const m=f.match(/-([\d.]+)x[\d.]+@(\d)x/);jobs.push([svg('both','10 10 88 88'),Math.round(parseFloat(m[1])*+m[2]),`${ios}/${f}`]);
-}
 
 (async()=>{const b=await chromium.launch();const p=await b.newPage();
 for(const [s,px,out] of jobs){await p.setViewportSize({width:px,height:px});

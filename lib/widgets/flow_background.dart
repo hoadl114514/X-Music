@@ -33,6 +33,7 @@ class _FlowBackgroundState extends State<FlowBackground> with SingleTickerProvid
   final _t = ValueNotifier<double>(0);
   late final _ticker = createTicker(_onTick);
   Duration _lastFrame = Duration.zero;
+  bool _still = false;
 
   /// 预处理好的贴图；换封面期间保留上一张，新的好了再淡入。
   ui.Image? _texture;
@@ -59,9 +60,14 @@ class _FlowBackgroundState extends State<FlowBackground> with SingleTickerProvid
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final still = MediaQuery.disableAnimationsOf(context);
-    if (still && _ticker.isActive) _ticker.stop();
-    if (!still && !_ticker.isActive) unawaited(_ticker.start());
+    _still = MediaQuery.disableAnimationsOf(context);
+    if (_still) {
+      _ticker.stop();
+      _fade.value = 1;
+    } else if (!_ticker.isActive) {
+      _lastFrame = Duration.zero;
+      unawaited(_ticker.start());
+    }
   }
 
   void _onTick(Duration elapsed) {
@@ -85,6 +91,7 @@ class _FlowBackgroundState extends State<FlowBackground> with SingleTickerProvid
       return;
     }
     if (url == _loadedUrl) return;
+    _generation++;
     _loadedUrl = url;
     _unlisten();
     final stream = RetryNetworkImage(sizedImage(url, 96)).resolve(ImageConfiguration.empty);
@@ -153,7 +160,7 @@ class _FlowBackgroundState extends State<FlowBackground> with SingleTickerProvid
       _previous?.dispose();
       _previous = _texture;
       _texture = image;
-      _fade.value = _previous == null ? 1 : 0;
+      _fade.value = _still || _previous == null ? 1 : 0;
     });
   }
 
@@ -175,7 +182,7 @@ class _FlowBackgroundState extends State<FlowBackground> with SingleTickerProvid
       fit: StackFit.expand,
       children: [
         AnimatedContainer(
-          duration: const Duration(milliseconds: 800),
+          duration: _still ? Duration.zero : const Duration(milliseconds: 800),
           color: Color.lerp(base, Colors.black, 0.35),
         ),
         RepaintBoundary(

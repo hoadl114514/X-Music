@@ -14,6 +14,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -77,6 +80,22 @@ class MainActivity : AudioServiceActivity() {
         HighlightChannel.register(flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "setPlayerDisplay" -> {
+                    val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    if (call.argument<Boolean>("keepScreenOn") == true) {
+                        window.addFlags(flag)
+                    } else {
+                        window.clearFlags(flag)
+                    }
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    val status = WindowInsetsCompat.Type.statusBars()
+                    if (call.argument<Boolean>("hideStatusBar") == true) {
+                        controller.hide(status)
+                    } else {
+                        controller.show(status)
+                    }
+                    result.success(null)
+                }
                 "notificationsEnabled" -> result.success(notificationsEnabled())
                 "openNotificationSettings" -> {
                     startActivity(

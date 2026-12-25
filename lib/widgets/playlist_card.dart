@@ -5,13 +5,12 @@ import '../data/format.dart';
 import '../data/models.dart';
 import '../pages/library/playlist_page.dart';
 import '../theme/app_theme.dart';
-import '../theme/miuix_theme.dart';
+
 import 'cover_art.dart';
 import 'hover_builder.dart';
 import 'motion.dart';
 import 'round_icon_button.dart';
 import 'image_viewer.dart';
-import 'miuix_symbols.dart';
 
 final _firstCovers = <String, Future<String?>>{};
 
@@ -36,11 +35,10 @@ class SliverPlaylistGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final miuix = context.miuix != null;
     return SliverLayoutBuilder(
       builder: (context, c) {
         // 按宽度算列数和格子高度：封面正方形 + 间距 + 两行标题，避免固定宽高比导致溢出。
-        final spacing = miuix ? 12.0 : 16.0;
+        const spacing = 16.0;
         const titleHeight = 10 + 14 * 1.4 * 2 + 4;
         final columns = ((c.crossAxisExtent + spacing) / (140 + spacing)).floor().clamp(2, 6);
         final cell = (c.crossAxisExtent - spacing * (columns - 1)) / columns;
@@ -67,8 +65,7 @@ class PlaylistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final miuix = context.miuix != null;
-    final radius = miuix ? MiuixRadius.card : AppRadius.panel;
+    const radius = AppRadius.cover;
     void open() =>
         Navigator.of(context)
             .push(MaterialPageRoute<void>(builder: (_) => PlaylistPage(playlist: playlist)));
@@ -95,69 +92,36 @@ class PlaylistCard extends StatelessWidget {
                       shadow: hovered ? AppShadows.heavy : null,
                     ),
                   ),
-                  if (miuix)
-                    // Miuix：右上角半透明深色胶囊角标，不压暗整条顶边。
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: DecoratedBox(
-                        decoration: const ShapeDecoration(
-                          color: Color(0x6B000000),
-                          shape: StadiumBorder(),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(5, 2, 7, 2),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const AppIcon(Icons.play_arrow_rounded, size: 13, color: Colors.white),
-                              const SizedBox(width: 1),
-                              Text(
-                                formatPlayCount(playlist.playCount),
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                  height: 1.2,
-                                ),
-                              ),
-                            ],
-                          ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 10, 16),
+                      decoration: const BoxDecoration(
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x66000000), Color(0x00000000)],
                         ),
                       ),
-                    )
-                  else
-                    // 右上角播放量，下面垫一层渐变保证可读。
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: Container(
-                        padding: const EdgeInsets.fromLTRB(8, 8, 10, 16),
-                        decoration: const BoxDecoration(
-                          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.panel)),
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0x66000000), Color(0x00000000)],
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            const AppIcon(Icons.play_arrow_rounded, size: 14, color: Colors.white),
-                            Text(
-                              formatPlayCount(playlist.playCount),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          const Icon(Icons.play_arrow_rounded, size: 14, color: Colors.white),
+                          Text(
+                            formatPlayCount(playlist.playCount),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
+                  ),
                   Positioned(
                     right: 10,
                     bottom: 10,
@@ -178,16 +142,16 @@ class PlaylistCard extends StatelessWidget {
                 ],
               ),
             ),
-            SizedBox(height: miuix ? 8 : 10),
+            const SizedBox(height: 10),
             Text(
               playlist.name,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: miuix ? 13.5 : 14,
-                fontWeight: miuix ? FontWeight.w500 : FontWeight.w400,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
                 height: 1.38,
-                color: (miuix || hovered) ? context.colors.textPrimary : context.colors.textSecondary,
+                color: context.colors.textPrimary,
               ),
             ),
           ],

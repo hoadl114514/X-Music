@@ -1,9 +1,27 @@
 import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 
-import '../theme/miuix_theme.dart';
+/// 切换播放状态时让三角形与暂停双竖线连续变形，快速点击时从中间反向。
+class PlaybackIcon extends StatelessWidget {
+  const PlaybackIcon({super.key, required this.playing, required this.color, this.size = 24});
 
-/// Material 3 动效的几个小部件。曲线和时长用 M3 规范里的 [Easing] 和 [Durations]。
+  final bool playing;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(end: playing ? 1.0 : 0.0),
+    duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Durations.medium1,
+    curve: Curves.easeInOut,
+    builder: (_, value, _) => AnimatedIcon(
+      icon: AnimatedIcons.play_pause,
+      progress: AlwaysStoppedAnimation(value),
+      color: color,
+      size: size,
+    ),
+  );
+}
 
 /// 淡入切换（M3 fade through）：[trigger] 变化时，新内容从 92% 放大到 100% 并淡入。
 ///
@@ -38,6 +56,7 @@ class _FadeThroughState extends State<FadeThrough> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return FadeTransition(
       opacity: _curve,
       child: ScaleTransition(scale: _scale, child: widget.child),
@@ -83,6 +102,7 @@ class _EntranceState extends State<Entrance> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return AnimatedBuilder(
       animation: _curve,
       child: widget.child,
@@ -95,7 +115,7 @@ class _EntranceState extends State<Entrance> with SingleTickerProviderStateMixin
 }
 
 /// 按下时轻微缩小到 97%，松手弹回。只改视觉，不拦截手势。
-/// 手指移动超过一小段（开始滚动）就立刻弹回。Miuix 风格下缩得更明显，松手带一点回弹。
+
 class PressScale extends StatefulWidget {
   const PressScale({super.key, required this.child, this.scale = 0.97});
 
@@ -116,8 +136,8 @@ class _PressScaleState extends State<PressScale> {
 
   @override
   Widget build(BuildContext context) {
-    final miuix = context.miuix != null;
-    final scale = miuix ? widget.scale - 0.02 : widget.scale;
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    final scale = widget.scale;
     return Listener(
       onPointerDown: (e) {
         _origin = e.position;
@@ -131,10 +151,8 @@ class _PressScaleState extends State<PressScale> {
       onPointerCancel: (_) => _set(false),
       child: AnimatedScale(
         scale: _down ? scale : 1,
-        duration: _down ? Durations.short2 : (miuix ? Durations.medium2 : Durations.medium1),
-        curve: _down
-            ? Easing.standardAccelerate
-            : (miuix ? Curves.easeOutBack : Easing.emphasizedDecelerate),
+        duration: _down ? Durations.short2 : (Durations.medium1),
+        curve: _down ? Easing.standardAccelerate : (Easing.emphasizedDecelerate),
         child: widget.child,
       ),
     );

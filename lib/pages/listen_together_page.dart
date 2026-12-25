@@ -8,13 +8,12 @@ import '../state/account_controller.dart';
 import '../state/listen_together.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
-import '../theme/miuix_theme.dart';
+
 import '../widgets/cover_art.dart';
 import '../widgets/retry_image.dart';
 import '../widgets/share.dart';
 import 'login_page.dart';
 import 'music/nav.dart';
-import '../widgets/miuix_symbols.dart';
 
 /// 一起听：开房间、用邀请链接加入；在房间里时显示成员、邀请链接和正在放的歌。
 class ListenTogetherPage extends StatelessWidget {
@@ -92,7 +91,7 @@ class _LobbyState extends State<_Lobby> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AppIcon(Icons.headphones_rounded, size: 36, color: scheme.onPrimaryContainer),
+                Icon(Icons.headphones_rounded, size: 36, color: scheme.onPrimaryContainer),
                 const SizedBox(height: 12),
                 Text('开一个房间', style: text.titleLarge?.copyWith(color: scheme.onPrimaryContainer)),
                 const SizedBox(height: 4),
@@ -107,7 +106,7 @@ class _LobbyState extends State<_Lobby> {
                   onPressed: listen.busy
                       ? null
                       : () => loggedIn ? _run(context, listen.createRoom) : LoginPage.open(context),
-                  icon: const AppIcon(Icons.add_rounded),
+                  icon: const Icon(Icons.add_rounded),
                   label: Text(loggedIn ? '创建房间' : '登录后创建'),
                 ),
               ],
@@ -140,7 +139,7 @@ class _LobbyState extends State<_Lobby> {
                     suffixIcon: IconButton(
                       tooltip: '粘贴',
                       onPressed: _paste,
-                      icon: const AppIcon(Icons.content_paste_rounded),
+                      icon: const Icon(Icons.content_paste_rounded),
                     ),
                   ),
                 ),
@@ -222,14 +221,14 @@ class _InRoom extends StatelessWidget {
           FilledButton.icon(
             onPressed: () =>
                 shareText('来和我一起听歌吧：$link', subject: '一起听', title: '邀请好友一起听', copied: '已复制邀请链接'),
-            icon: const AppIcon(Icons.person_add_alt_1_rounded),
+            icon: const Icon(Icons.person_add_alt_1_rounded),
             label: const Text('邀请好友'),
           ),
         ],
         const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: listen.busy ? null : () => _run(context, listen.leave),
-          icon: const AppIcon(Icons.logout_rounded),
+          icon: const Icon(Icons.logout_rounded),
           label: Text(listen.isHost ? '结束房间' : '退出房间'),
         ),
       ],
@@ -311,8 +310,6 @@ class _BarBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final scheme = Theme.of(context).colorScheme;
     final n = listen.users.length;
     final link = listen.inviteLink;
     final status = listen.struggling
@@ -320,10 +317,10 @@ class _BarBody extends StatelessWidget {
         : listen.isHost
         ? '你是房主'
         : '已加入好友的房间';
-    final fg = m != null ? scheme.onSurface : Colors.white;
-    final sub = m != null ? m.summary : Colors.white60;
+    const fg = Colors.white;
+    const sub = Colors.white60;
     return Material(
-      color: m != null ? m.card : Colors.white.withValues(alpha: 0.14),
+      color: Colors.white.withValues(alpha: 0.14),
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -335,9 +332,9 @@ class _BarBody extends StatelessWidget {
               const SizedBox(width: 12),
               MemberAvatars(
                 users: listen.users,
-                ring: m?.card ?? Colors.black,
-                background: m != null ? scheme.primaryContainer : Colors.white24,
-                foreground: m != null ? scheme.primary : Colors.white,
+                ring: Colors.black,
+                background: Colors.white24,
+                foreground: Colors.white,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -348,7 +345,7 @@ class _BarBody extends StatelessWidget {
                     Text(
                       n > 0 ? '一起听 · $n 人' : '一起听',
                       maxLines: 1,
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: fg),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: fg),
                     ),
                     Text(
                       status,
@@ -372,13 +369,13 @@ class _BarBody extends StatelessWidget {
                     title: '邀请好友一起听',
                     copied: '已复制邀请链接',
                   ),
-                  icon: const AppIcon(Icons.person_add_alt_1_rounded),
+                  icon: const Icon(Icons.person_add_alt_1_rounded),
                 ),
               IconButton(
                 tooltip: listen.isHost ? '结束房间' : '退出房间',
                 color: fg,
                 onPressed: listen.busy ? null : () => _run(context, listen.leave),
-                icon: const AppIcon(Icons.logout_rounded),
+                icon: const Icon(Icons.logout_rounded),
               ),
               const SizedBox(width: 6),
             ],
@@ -412,7 +409,7 @@ class MemberAvatars extends StatelessWidget {
     if (shown.isEmpty) {
       return SizedBox(
         width: size,
-        child: AppIcon(Icons.headphones_rounded, color: foreground, size: size * 0.75),
+        child: Icon(Icons.headphones_rounded, color: foreground, size: size * 0.75),
       );
     }
     final step = size * 0.62;

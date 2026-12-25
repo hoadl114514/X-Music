@@ -4,7 +4,7 @@ import 'package:netease_client/app/app.dart';
 import 'package:netease_client/data/models.dart';
 import 'package:netease_client/pages/listen_together_page.dart';
 import 'package:netease_client/pages/login_page.dart';
-import 'package:netease_client/shell/pill_nav_bar.dart';
+import 'package:netease_client/shell/music_navigation.dart';
 import 'package:netease_client/pages/now_playing/lyrics_copy.dart';
 import 'package:netease_client/pages/now_playing/now_playing_page.dart';
 
@@ -13,12 +13,17 @@ import 'support/fakes.dart';
 void main() {
   final queue = [song('1'), song('2')];
 
-  Future<FakeBackend> pumpApp(WidgetTester tester, {bool withQueue = true}) async {
+  Future<FakeBackend> pumpApp(
+    WidgetTester tester, {
+    bool withQueue = true,
+    List<AudioQuality>? qualities,
+  }) async {
     tester.view.physicalSize = const Size(400, 860);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final f = await fakeServices();
-    f.backend.qualityMap['1'] = [AudioQuality.standard, AudioQuality.exhigh, AudioQuality.lossless];
+    f.backend.qualityMap['1'] =
+        qualities ?? const [AudioQuality.standard, AudioQuality.exhigh, AudioQuality.lossless];
     f.backend.lyricsMap[('1', LyricSource.netease)] = karaoke();
     await tester.pumpWidget(NeteaseClientApp(services: f.services));
     if (withQueue) {
@@ -45,7 +50,7 @@ void main() {
     await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -600));
     await settle(tester);
     expect(find.text('推荐歌单'), findsOneWidget);
-    expect(find.byType(PillNavBar), findsOneWidget);
+    expect(find.byType(MusicNavigation), findsOneWidget);
     // 没有在放的歌时不显示迷你播放条。
     expect(find.byTooltip('歌词'), findsNothing);
 
@@ -144,6 +149,45 @@ void main() {
     expect(find.text('无损'), findsOneWidget); // 进度条下方的音质标签。
   });
 
+  testWidgets('横屏音质面板可滚动到末档并切换，旋转时保留面板', (tester) async {
+    await pumpApp(tester, qualities: AudioQuality.values);
+    await tester.tap(find.text('歌曲1').last);
+    await settle(tester);
+    await tester.tap(find.text('极高'));
+    await settle(tester);
+    tester.view.physicalSize = const Size(640, 320);
+    await settle(tester);
+    expect(find.text('超清母带').hitTestable(), findsOneWidget);
+    final list = find.descendant(of: find.byType(BottomSheet), matching: find.byType(ListView));
+    await tester.drag(list, const Offset(0, -600));
+    await settle(tester);
+    await tester.tap(find.text('标准').hitTestable());
+    await settle(tester);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('标准').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('小屏横屏可滚动到定时关闭的自定义选项', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('歌曲1').last);
+    await settle(tester);
+    tester.view.physicalSize = const Size(640, 320);
+    await settle(tester);
+    await tester.tap(find.byTooltip('更多'));
+    await settle(tester);
+    await tester.ensureVisible(find.text('定时关闭'));
+    await settle(tester);
+    await tester.tap(find.text('定时关闭'));
+    await settle(tester);
+    await tester.drag(find.text('30 分钟'), const Offset(0, -250));
+    await settle(tester);
+    await tester.tap(find.text('自定义…').hitTestable());
+    await settle(tester);
+    expect(find.text('确定').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await settle(tester);
+  });
+
   testWidgets('lyrics page shows lyrics; menu switches source and offset', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.byTooltip('歌词'));
@@ -180,6 +224,53 @@ void main() {
     await tester.tap(find.text('QQ 音乐').last);
     await settle(tester);
     expect(find.text('QQ 音乐没有这首歌的歌词'), findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await settle(tester);
+    await tester.tap(find.text('AMLL'));
+    await settle(tester);
+    final dialog = find.byType(AlertDialog);
+    expect(find.descendant(of: dialog, matching: find.text('AMLL没有这首歌的歌词')), findsOneWidget);
+    final theme = Theme.of(tester.element(dialog));
+    expect(theme.brightness, Brightness.dark);
+    expect(theme.dialogTheme.backgroundColor!.computeLuminance(), lessThan(0.2));
+    await tester.tap(find.text('知道了').hitTestable());
+    await settle(tester);
+    expect(find.text('+0.5s'), findsOneWidget);
+    expect(find.textContaining('网易云 · 逐字 · 翻译'), findsOneWidget);
+
+    final keepAwake = find.widgetWithText(SwitchListTile, '播放页屏幕常亮');
+    await tester.ensureVisible(keepAwake);
+    await tester.pump();
+    expect(tester.widget<SwitchListTile>(keepAwake).value, isFalse);
+    await tester.tap(keepAwake);
+    await settle(tester);
+    expect(tester.widget<SwitchListTile>(keepAwake).value, isTrue);
+    expect(find.textContaining('网易云 · 逐字 · 翻译'), findsOneWidget);
+  });
+
+  testWidgets('歌词跟随不越过目标，手动浏览停止三秒后恢复', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byTooltip('歌词'));
+    await settle(tester);
+    final player = tester.widget<NeteaseClientApp>(find.byType(NeteaseClientApp)).services.player;
+    final line = find.text('第3行翻译');
+    final scroll = Scrollable.of(tester.element(line)).position;
+    await player.seek(const Duration(seconds: 16));
+    await tester.pump();
+    final start = scroll.pixels;
+    var last = start;
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(scroll.pixels, greaterThanOrEqualTo(last - 0.01));
+      last = scroll.pixels;
+    }
+    expect(last, greaterThan(start));
+    await tester.drag(line, const Offset(0, -90));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(scroll.pixels, greaterThan(last));
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(scroll.pixels, closeTo(last, 1));
   });
 
   testWidgets('long-press a lyric line to copy it or batch-select lines', (tester) async {
