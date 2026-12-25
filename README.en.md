@@ -56,6 +56,7 @@ Download the latest signed Android APK from [Releases](https://github.com/hoadl1
 ### Multi-Source Word-by-Word Lyrics & Song Wiki
 - **Three-Source Scheduler**: Supports NetEase (YRC word-by-word / LRC line-by-line), [AMLL Hub](https://beta.amllhub.bikonoo.com/) (TTML word-by-word with background vocals, right-aligned duets, furigana, and sections), and QQ Music (client-side QRC decryption), with toggles for translations & romaji, customizable source priority, manual source switching, and lyric offset adjustment.
 - **Lyric timing** — Open More → 精细校准 to fine-tune in 50 ms increments. The total combines the saved song/source correction, a global correction, and an Android Bluetooth correction keyed by the reported output name. Devices sharing a name share their correction.
+- **Chorus previews**  Both seek bars show detected highlights within the track and brighten them as playback advances. Upcoming chorus lines, translations and romaji use a muted accent. You can change the color or disable lyric tinting in Settings.
 - **Smooth Scrolling & Copy**: Word-by-word highlighting, frame-smooth scrolling, and breathing interlude dots; long-press a line to copy or multi-select lines (with optional translation / romaji), plus long-press copying for titles and artists.
 - **Song Wiki**: Swipe right on Now Playing (or tap **Wiki** at the top) to browse genres, tags, language, BPM, awards, similar tracks, artist info, and related playlists.
 

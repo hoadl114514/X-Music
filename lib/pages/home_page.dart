@@ -568,8 +568,8 @@ class _SongRcmdRow extends StatelessWidget {
           tooltip: sounding ? '暂停' : (playing ? '继续播放' : '播放'),
           visualDensity: VisualDensity.compact,
           onPressed: playing ? () => PlayerScope.read(context).toggle() : play,
-          icon: Icon(
-            sounding ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          icon: PlaybackIcon(
+            playing: sounding,
             color: playing ? context.colors.accent : context.colors.textSecondary,
           ),
         ),

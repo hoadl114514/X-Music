@@ -6,9 +6,12 @@ import 'package:flutter/services.dart';
 import '../app/app.dart';
 import '../pages/listen_together_page.dart';
 import '../pages/now_playing/now_playing_page.dart';
+import '../pages/now_playing/player_controls.dart';
 import '../state/player_controller.dart';
 import '../data/models.dart';
 import '../theme/app_theme.dart';
+import '../theme/highlight_color.dart';
+import '../widgets/playback_track.dart';
 
 import '../widgets/backdrop_color.dart';
 import '../widgets/cover_art.dart';
@@ -83,16 +86,7 @@ class PlayerBar extends StatelessWidget {
                         color: fg,
                       ),
                       LikeButton(songId: song.id, color: fg),
-                      RoundIconButton(
-                        icon: player.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                        onPressed: player.toggle,
-                        tooltip: player.isPlaying ? '暂停' : '播放',
-                        size: 44,
-                        iconSize: 28,
-                        filled: true,
-                        background: accent,
-                        color: onAccent,
-                      ),
+                      const PlayPauseButton(size: 44),
                     ],
                   ),
                 ),
@@ -217,22 +211,17 @@ class _ProgressLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fraction = PlayerScope.ticking(context).progress;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(1),
-      child: SizedBox(
-        height: 3,
-        child: ColoredBox(
-          color: color.withValues(alpha: 0.2),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: fraction.clamp(0.0, 1.0),
-              heightFactor: 1,
-              child: ColoredBox(color: color),
-            ),
-          ),
-        ),
+    final player = PlayerScope.ticking(context);
+    return CustomPaint(
+      size: const Size.fromHeight(3),
+      painter: PlaybackTrack(
+        progress: player.progress,
+        durationMs: player.duration.inMilliseconds,
+        ranges: player.highlights,
+        active: color,
+        inactive: color.withValues(alpha: 0.2),
+        highlight: player.highlightColor ?? coverHighlight(context, player.palette),
+        direction: Directionality.of(context),
       ),
     );
   }

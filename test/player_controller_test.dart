@@ -243,9 +243,14 @@ void main() {
     });
     await player.playQueue(queue, title: '测试歌单');
     await ready.future.timeout(const Duration(seconds: 5));
-    expect(player.highlightCurrentLyrics, isTrue);
+    expect(player.highlightsLine(player.lyrics.lines.first), isTrue);
+    expect(player.highlightsLine(player.lyrics.lines.last), isTrue);
+    await player.seek(const Duration(seconds: 12));
+    expect(player.inHighlight, isFalse);
+    expect(player.highlightsLine(player.lyrics.lines.last), isTrue);
+    await player.seek(Duration.zero);
     settings.highlightLyrics = false;
-    expect(player.highlightCurrentLyrics, isFalse);
+    expect(player.highlightsLine(player.lyrics.lines.last), isFalse);
     expect(player.inHighlight, isTrue);
     settings.highlightPill = false;
     expect(player.showHighlightPill, isFalse);

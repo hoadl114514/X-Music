@@ -99,11 +99,17 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     unawaited(AccountScope.of(context).loadSavedSongs());
   }
 
-  void _goTo(int page) => _pages.animateToPage(
-    page,
-    duration: const Duration(milliseconds: 350),
-    curve: Curves.easeOutCubic,
-  );
+  Future<void> _goTo(int page) async {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pages.jumpToPage(page);
+    } else {
+      await _pages.animateToPage(
+        page,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -176,12 +182,16 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                 ClipRect(
                   clipper: _ControlsClipper(clipBottom: _controlsHidden),
                   child: AnimatedAlign(
-                    duration: const Duration(milliseconds: 250),
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 250),
                     curve: Curves.easeOutCubic,
                     alignment: Alignment.topCenter,
                     heightFactor: _controlsHidden ? 0 : 1,
                     child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 200),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 200),
                       opacity: _controlsHidden ? 0 : 1,
                       child: IgnorePointer(ignoring: _controlsHidden, child: controlsBlock),
                     ),
@@ -318,10 +328,14 @@ class _LandscapeBody extends StatelessWidget {
                                 tag: 'now-playing-cover',
                                 child: AnimatedScale(
                                   scale: playing ? 1 : 0.90,
-                                  duration: const Duration(milliseconds: 500),
+                                  duration: MediaQuery.disableAnimationsOf(context)
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 500),
                                   curve: playing ? Curves.easeOutBack : Curves.easeOutCubic,
                                   child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 500),
+                                    duration: MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 500),
                                     decoration: BoxDecoration(
                                       borderRadius: BorderRadius.circular(radius),
                                       boxShadow: [
@@ -332,12 +346,7 @@ class _LandscapeBody extends StatelessWidget {
                                         ),
                                       ],
                                     ),
-                                    child: CoverArt(
-                                      palette: song.palette,
-                                      seed: song.id,
-                                      imageUrl: song.coverUrl,
-                                      radius: radius,
-                                    ),
+                                    child: _ChangingCover(song: song, radius: radius),
                                   ),
                                 ),
                               ),
@@ -411,7 +420,9 @@ class _LandscapeRightTabs extends StatelessWidget {
         child: Stack(
           children: [
             AnimatedPositioned(
-              duration: const Duration(milliseconds: 220),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
               left: _inset + (showWiki ? _slotWidth : 0),
               top: _inset,
@@ -521,38 +532,89 @@ class _TopBar extends StatelessWidget {
         AnimatedBuilder(
           animation: controller,
           builder: (context, _) {
-            final selected = controller.hasClients && controller.position.haveDimensions
-                ? controller.page?.round() ?? controller.initialPage
-                : controller.initialPage;
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (final (i, label) in const ['百科', '封面', '歌词'].indexed)
-                  Semantics(
-                    selected: selected == i,
-                    child: TextButton(
-                      onPressed: () => onSelectPage(i),
-                      style: TextButton.styleFrom(
-                        foregroundColor: selected == i ? Colors.white : Colors.white60,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(label),
-                          const SizedBox(height: 3),
-                          CircleAvatar(
-                            radius: 3,
-                            backgroundColor: selected == i ? scheme.primary : Colors.transparent,
+            final page = controller.hasClients && controller.position.haveDimensions
+                ? controller.page ?? controller.initialPage.toDouble()
+                : controller.initialPage.toDouble();
+            final selected = page.round();
+            final position = MediaQuery.disableAnimationsOf(context) ? selected.toDouble() : page;
+            return SizedBox(
+              width: 216,
+              child: Stack(
+                children: [
+                  Row(
+                    children: [
+                      for (final (i, label) in const ['百科', '封面', '歌词'].indexed)
+                        Expanded(
+                          child: Semantics(
+                            selected: selected == i,
+                            child: TextButton(
+                              onPressed: () => onSelectPage(i),
+                              style: TextButton.styleFrom(
+                                foregroundColor: Color.lerp(
+                                  Colors.white,
+                                  Colors.white54,
+                                  (position - i).abs().clamp(0.0, 1.0),
+                                ),
+                              ),
+                              child: Text(label),
+                            ),
                           ),
-                        ],
+                        ),
+                    ],
+                  ),
+                  Positioned.fill(
+                    bottom: 4,
+                    child: IgnorePointer(
+                      child: Align(
+                        alignment: AlignmentDirectional(position - 1, 1),
+                        child: FractionallySizedBox(
+                          widthFactor: 1 / 3,
+                          child: Center(
+                            heightFactor: 1,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: scheme.primary,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const SizedBox.square(dimension: 6),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-              ],
+                ],
+              ),
             );
           },
         ),
       ],
+    );
+  }
+}
+
+/// 在同一个 Hero 内淡入下一首封面，避免切歌期间出现重复的 Hero 标签。
+class _ChangingCover extends StatelessWidget {
+  const _ChangingCover({required this.song, required this.radius});
+
+  final Song song;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final cover = CoverArt(
+      key: ValueKey(song.id),
+      palette: song.palette,
+      seed: song.id,
+      imageUrl: song.coverUrl,
+      radius: radius,
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return cover;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 360),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: cover,
     );
   }
 }
@@ -586,10 +648,14 @@ class _CoverPane extends StatelessWidget {
                   child: AnimatedScale(
                     // 暂停时封面缩小一点，播放时弹回。
                     scale: playing ? 1 : 0.86,
-                    duration: const Duration(milliseconds: 500),
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 500),
                     curve: playing ? Curves.easeOutBack : Curves.easeOutCubic,
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 500),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 500),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(radius),
                         boxShadow: [
@@ -600,12 +666,7 @@ class _CoverPane extends StatelessWidget {
                           ),
                         ],
                       ),
-                      child: CoverArt(
-                        palette: song.palette,
-                        seed: song.id,
-                        imageUrl: song.coverUrl,
-                        radius: radius,
-                      ),
+                      child: _ChangingCover(song: song, radius: radius),
                     ),
                   ),
                 ),

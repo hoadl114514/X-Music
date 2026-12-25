@@ -13,7 +13,7 @@ import '../../theme/highlight_color.dart';
 import 'karaoke_text.dart';
 import 'lyrics_copy.dart';
 
-/// 歌词列表。当前行白色、放大并逐字填色（正在唱的字微微上浮发光），其他行半透明；
+/// 歌词列表。当前行提亮、放大并逐字填色（正在唱的字微微上浮发光），其他行半透明；
 /// [depth] 时离当前行越远越淡（景深效果），手动滚动期间恢复，方便查找。下方附翻译和罗马音。
 /// 当前行自动滚动到 [anchor] 处；[interactive] 时可手动滚动（之后暂停跟随几秒）、点行跳转、
 /// 长按复制（单句或批量）。
@@ -161,10 +161,8 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
     final focus = lyricFocusIndex(lyrics, active, player.lyricPosition);
     _follow(focus);
 
-    final highlight = player.highlightCurrentLyrics
-        ? player.highlightColor ?? coverHighlight(context, player.palette)
-        : null;
-    final dotColor = highlight ?? (Colors.white);
+    final highlight = player.highlightColor ?? coverHighlight(context, player.palette);
+    final dotColor = settings.highlightLyrics && player.inHighlight ? highlight : Colors.white;
 
     if (lines.isEmpty) {
       return Center(
@@ -209,7 +207,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
               for (final (i, line) in lines.indexed) ...[
                 _LyricLine(
                   key: _keys[i],
-                  highlight: highlight,
+                  highlight: player.highlightsLine(line) ? highlight : null,
                   line: line,
                   // 间奏时上一句已经唱完，变暗，把焦点让给间奏点。
                   state:
@@ -344,23 +342,23 @@ class _LyricLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sung = highlight ?? (_sung);
-    const dim = _dim;
-    final subActive = _sung.withValues(alpha: 0.8);
-    // 距离淡出直接乘进文字颜色，不建离屏层；用补间让切行时平滑过渡。
-    return TweenAnimationBuilder<double>(
-      tween: Tween(end: fade),
+    final active = state == _LineState.active;
+    final sung = highlight ?? _sung;
+    // 未唱的高潮句预先显示同色暗调，当前句再逐字点亮。
+    final dim = highlight?.withValues(alpha: 0.58) ?? _dim;
+    final target = active ? sung : dim.withValues(alpha: dim.a * fade);
+    final still = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: target),
+      duration: still ? Duration.zero : const Duration(milliseconds: 320),
       curve: Curves.easeInOut,
-      duration: const Duration(milliseconds: 380),
-      builder: (context, f, _) =>
-          _build(f, sung: sung, dim: dim, subActive: highlight ?? subActive),
+      builder: (_, value, _) => _build(value ?? target, sung, dim, still),
     );
   }
 
-  Widget _build(double f, {required Color sung, required Color dim, required Color subActive}) {
-    final dimmed = dim.withValues(alpha: dim.a * f);
+  Widget _build(Color foreground, Color sung, Color dim, bool still) {
     final active = state == _LineState.active;
-    final sub = active ? subActive : dimmed;
+    final sub = foreground.withValues(alpha: foreground.a * 0.88);
     final align = line.duet ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     final textAlign = line.duet ? TextAlign.right : TextAlign.left;
 
@@ -394,15 +392,16 @@ class _LyricLine extends StatelessWidget {
         padding: EdgeInsets.symmetric(vertical: fontSize * 0.45),
         child: _effects(
           active,
+          still,
           Column(
             crossAxisAlignment: align,
             children: [
-              _text(line, fontSize, dimmed, sung: sung, dim: dim),
+              _text(line, fontSize, foreground, sung: sung, dim: dim),
               ...extras(line, 1),
               // 背景人声：字号小一些，唱到时同样逐字填色。唱到时展开浮现，其余时候收起。
               if (bg != null)
                 AnimatedCrossFade(
-                  duration: const Duration(milliseconds: 420),
+                  duration: still ? Duration.zero : const Duration(milliseconds: 420),
                   sizeCurve: Curves.easeOutCubic,
                   alignment: line.duet ? Alignment.topRight : Alignment.topLeft,
                   crossFadeState: _showBackground(bg)
@@ -413,7 +412,7 @@ class _LyricLine extends StatelessWidget {
                     crossAxisAlignment: align,
                     children: [
                       SizedBox(height: fontSize * 0.25),
-                      _text(bg, fontSize * 0.62, dimmed, sung: sung, dim: dim),
+                      _text(bg, fontSize * 0.62, foreground, sung: sung, dim: dim),
                       ...extras(bg, 0.8),
                     ],
                   ),
@@ -429,12 +428,18 @@ class _LyricLine extends StatelessWidget {
   bool _showBackground(LyricLine bg) => state == _LineState.active && position >= bg.start;
 
   /// 一行歌词正文。所有状态用同一次排版，当前行逐字填色。
-  Widget _text(LyricLine l, double size, Color dimmed, {required Color sung, required Color dim}) {
+  Widget _text(
+    LyricLine l,
+    double size,
+    Color foreground, {
+    required Color sung,
+    required Color dim,
+  }) {
     final active = state == _LineState.active;
     return KaraokeText(
       words: _masked(l.words, mask),
       style: TextStyle(fontSize: size, fontWeight: FontWeight.w800, height: 1.25),
-      color: active ? sung : dimmed,
+      color: foreground,
       karaoke: active && wordSynced,
       position: position,
       clock: clock,
@@ -445,11 +450,11 @@ class _LyricLine extends StatelessWidget {
   }
 
   /// 当前行原尺寸，其他行略小（按对齐的一侧缩放，只是变换，不建离屏层）。
-  Widget _effects(bool active, Widget child) {
+  Widget _effects(bool active, bool still, Widget child) {
     return AnimatedScale(
       scale: active ? 1 : 0.975,
       alignment: line.duet ? Alignment.centerRight : Alignment.centerLeft,
-      duration: const Duration(milliseconds: 380),
+      duration: still ? Duration.zero : const Duration(milliseconds: 380),
       curve: Curves.easeOutCubic,
       child: child,
     );

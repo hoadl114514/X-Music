@@ -5,6 +5,8 @@ import '../../data/format.dart';
 import '../../state/player_controller.dart';
 
 import '../../theme/highlight_color.dart';
+import '../../widgets/motion.dart';
+import '../../widgets/playback_track.dart';
 
 /// 进度条，时间显示在下方两端。拖动时不跟随播放进度，松手再跳转。
 
@@ -33,38 +35,34 @@ class _SeekBarState extends State<SeekBar> {
       fontFeatures: [FontFeature.tabularFigures()],
     );
 
-    final trackHeight = (_dragging == null ? 3.0 : 6.0);
-    final activeTrack = scheme.primary;
-    const inactiveTrack = Colors.white24;
-    final thumbColor = scheme.primary;
-    const overlayColor = Colors.white12;
-
+    final still = MediaQuery.disableAnimationsOf(context);
     final ranges = player.highlights;
     final elapsed = Text(formatDuration(total * value), style: timeStyle);
     final remaining = Text('-${formatDuration(total * (1 - value))}', style: timeStyle);
 
     return Column(
       children: [
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: trackHeight,
-            activeTrackColor: activeTrack,
-            inactiveTrackColor: inactiveTrack,
-            trackShape: ranges.isEmpty
-                ? const RoundedRectSliderTrackShape()
-                : _HighlightTrack(
-                    ranges,
-                    total.inMilliseconds,
-                    player.highlightColor ?? coverHighlight(context, player.palette),
-                  ),
-            thumbColor: thumbColor,
-            overlayColor: overlayColor,
-            thumbShape: RoundSliderThumbShape(
-              enabledThumbRadius: _dragging == null ? 0 : 7,
-              elevation: 0,
+        TweenAnimationBuilder<double>(
+          duration: still ? Duration.zero : Durations.short4,
+          curve: Curves.easeOutCubic,
+          tween: Tween(end: _dragging == null ? 0.0 : 1.0),
+          builder: (context, drag, child) => SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 7 + 3 * drag,
+              activeTrackColor: scheme.primary,
+              inactiveTrackColor: Colors.white24,
+              trackShape: _HighlightTrack(
+                ranges,
+                total.inMilliseconds,
+                player.highlightColor ?? coverHighlight(context, player.palette),
+              ),
+              thumbColor: scheme.primary,
+              overlayColor: Colors.white12,
+              thumbShape: RoundSliderThumbShape(enabledThumbRadius: 7 * drag, elevation: 0),
+              // 让轨道和下面的时间左右对齐。
+              padding: EdgeInsets.zero,
             ),
-            // 让轨道和下面的时间左右对齐。
-            padding: EdgeInsets.zero,
+            child: child,
           ),
           child: SizedBox(
             height: 24,
@@ -134,19 +132,6 @@ class _HighlightTrack extends RoundedRectSliderTrackShape {
     bool isEnabled = false,
     double additionalActiveTrackHeight = 2,
   }) {
-    super.paint(
-      context,
-      offset,
-      parentBox: parentBox,
-      sliderTheme: sliderTheme,
-      enableAnimation: enableAnimation,
-      textDirection: textDirection,
-      thumbCenter: thumbCenter,
-      secondaryOffset: secondaryOffset,
-      isDiscrete: isDiscrete,
-      isEnabled: isEnabled,
-      additionalActiveTrackHeight: additionalActiveTrackHeight,
-    );
     final rect = getPreferredRect(
       parentBox: parentBox,
       offset: offset,
@@ -154,21 +139,26 @@ class _HighlightTrack extends RoundedRectSliderTrackShape {
       isEnabled: isEnabled,
       isDiscrete: isDiscrete,
     );
-    double x(int ms) => textDirection == TextDirection.ltr
-        ? rect.left + rect.width * ms / duration
-        : rect.right - rect.width * ms / duration;
-    final paint = Paint();
-    for (final h in ranges) {
-      paint.color = color;
-      paint.strokeWidth = h.source == Evidence.chorus ? 4 : 3;
-      final y = rect.top - 3;
-      context.canvas.drawLine(Offset(x(h.start), y), Offset(x(h.end), y), paint);
-    }
+    if (rect.isEmpty) return;
+    final fraction = (thumbCenter.dx - rect.left) / rect.width;
+    final track = PlaybackTrack(
+      progress: textDirection == TextDirection.ltr ? fraction : 1 - fraction,
+      durationMs: duration,
+      ranges: ranges,
+      active: sliderTheme.activeTrackColor!,
+      inactive: sliderTheme.inactiveTrackColor!,
+      highlight: color,
+      direction: textDirection,
+    );
+    final canvas = context.canvas;
+    canvas.save();
+    canvas.translate(rect.left, rect.top);
+    track.paint(canvas, rect.size);
+    canvas.restore();
   }
 }
 
-/// 播放 / 暂停键，图标切换时带一点缩放。
-
+/// 播放 / 暂停键。
 class PlayPauseButton extends StatelessWidget {
   const PlayPauseButton({super.key, this.size = 64});
 
@@ -181,22 +171,18 @@ class PlayPauseButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Tooltip(
       message: playing ? '暂停' : '播放',
-      child: SizedBox.square(
-        dimension: size,
-        child: Material(
-          type: MaterialType.circle,
-          color: scheme.primary,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: player.toggle,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-              child: Icon(
-                playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                key: ValueKey(playing),
-                size: size * 0.6,
-                color: scheme.onPrimary,
+      child: PressScale(
+        scale: 0.93,
+        child: SizedBox.square(
+          dimension: size,
+          child: Material(
+            type: MaterialType.circle,
+            color: scheme.primary,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: player.toggle,
+              child: Center(
+                child: PlaybackIcon(playing: playing, size: size * 0.6, color: scheme.onPrimary),
               ),
             ),
           ),

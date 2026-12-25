@@ -178,7 +178,7 @@ class SettingsPage extends StatelessWidget {
               SwitchListTile(
                 secondary: const Icon(Icons.title_rounded),
                 title: const Text('歌词高潮变色'),
-                subtitle: const Text('歌词页中的高潮段落同步使用高潮颜色高亮显示'),
+                subtitle: const Text('提前标出高潮歌词和翻译，唱到时再提亮'),
                 value: settings.highlightLyrics,
                 onChanged: settings.showHighlights ? (v) => settings.highlightLyrics = v : null,
               ),

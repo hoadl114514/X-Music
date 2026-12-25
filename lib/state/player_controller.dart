@@ -310,7 +310,12 @@ class PlayerController extends ChangeNotifier {
   bool get inHighlight =>
       highlights.any((h) => position.inMilliseconds >= h.start && position.inMilliseconds < h.end);
 
-  bool get highlightCurrentLyrics => _highlightOptions.$2 && inHighlight;
+  /// 用原始全曲时间判断每句所属段落。试听起点和用户校准只影响播放位置。
+  bool highlightsLine(LyricLine line) {
+    if (!_highlightOptions.$1 || !_highlightOptions.$2 || !_ready) return false;
+    final start = line.start.inMilliseconds;
+    return _ranges.any((range) => start >= range.start && start < range.end);
+  }
 
   Future<void> seekHighlight() async {
     final ranges = highlights;

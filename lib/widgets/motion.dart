@@ -1,7 +1,27 @@
 import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 
-/// Material 3 动效的几个小部件。曲线和时长用 M3 规范里的 [Easing] 和 [Durations]。
+/// 切换播放状态时让三角形与暂停双竖线连续变形，快速点击时从中间反向。
+class PlaybackIcon extends StatelessWidget {
+  const PlaybackIcon({super.key, required this.playing, required this.color, this.size = 24});
+
+  final bool playing;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(end: playing ? 1.0 : 0.0),
+    duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Durations.medium1,
+    curve: Curves.easeInOut,
+    builder: (_, value, _) => AnimatedIcon(
+      icon: AnimatedIcons.play_pause,
+      progress: AlwaysStoppedAnimation(value),
+      color: color,
+      size: size,
+    ),
+  );
+}
 
 /// 淡入切换（M3 fade through）：[trigger] 变化时，新内容从 92% 放大到 100% 并淡入。
 ///
@@ -36,6 +56,7 @@ class _FadeThroughState extends State<FadeThrough> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return FadeTransition(
       opacity: _curve,
       child: ScaleTransition(scale: _scale, child: widget.child),
@@ -81,6 +102,7 @@ class _EntranceState extends State<Entrance> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return AnimatedBuilder(
       animation: _curve,
       child: widget.child,
@@ -114,6 +136,7 @@ class _PressScaleState extends State<PressScale> {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     final scale = widget.scale;
     return Listener(
       onPointerDown: (e) {
