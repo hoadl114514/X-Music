@@ -345,7 +345,7 @@ class _BarBody extends StatelessWidget {
                     Text(
                       n > 0 ? '一起听 · $n 人' : '一起听',
                       maxLines: 1,
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: fg),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: fg),
                     ),
                     Text(
                       status,

@@ -259,7 +259,7 @@ class _LandscapeBody extends StatelessWidget {
                     player.queueTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: subtitleColor),
+                    style: const TextStyle(fontSize: 13, color: subtitleColor),
                   ),
                 ),
                 _LandscapeRightTabs(showWiki: showWiki, onChanged: onSelectWiki),

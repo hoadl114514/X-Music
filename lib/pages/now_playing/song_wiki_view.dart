@@ -162,7 +162,7 @@ class _Fact extends StatelessWidget {
             width: 72,
             child: Padding(
               padding: const EdgeInsets.only(top: 5),
-              child: Text(label, style: TextStyle(fontSize: 13, color: labelColor)),
+              child: Text(label, style: const TextStyle(fontSize: 13, color: labelColor)),
             ),
           ),
           Expanded(
@@ -177,7 +177,7 @@ class _Fact extends StatelessWidget {
                       color: chipBg,
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: Text(v, style: TextStyle(fontSize: 13, color: chipFg)),
+                    child: Text(v, style: const TextStyle(fontSize: 13, color: chipFg)),
                   ),
               ],
             ),
@@ -254,7 +254,7 @@ class _SimilarCardState extends State<_SimilarCard> {
       children: [
         Row(
           children: [
-            Expanded(
+            const Expanded(
               child: Text(
                 '喜欢这首歌的人也爱听',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: fg),
@@ -263,7 +263,7 @@ class _SimilarCardState extends State<_SimilarCard> {
             TextButton.icon(
               onPressed: _busy != null ? null : () => _run('', all, play: false),
               icon: _busy == ''
-                  ? SizedBox.square(
+                  ? const SizedBox.square(
                       dimension: 16,
                       child: CircularProgressIndicator(strokeWidth: 2, color: sub),
                     )
@@ -289,18 +289,18 @@ class _SimilarCardState extends State<_SimilarCard> {
                 children: [
                   SizedBox(
                     width: 28,
-                    child: Text('${i + 1}', style: TextStyle(fontSize: 15, color: sub)),
+                    child: Text('${i + 1}', style: const TextStyle(fontSize: 15, color: sub)),
                   ),
                   Expanded(
                     child: Text.rich(
                       TextSpan(
                         text: s.title,
-                        style: TextStyle(fontSize: 15, color: fg),
+                        style: const TextStyle(fontSize: 15, color: fg),
                         children: [
                           if (s.artist.isNotEmpty)
                             TextSpan(
                               text: ' - ${s.artist}',
-                              style: TextStyle(fontSize: 12, color: sub),
+                              style: const TextStyle(fontSize: 12, color: sub),
                             ),
                         ],
                       ),
@@ -309,8 +309,8 @@ class _SimilarCardState extends State<_SimilarCard> {
                     ),
                   ),
                   _busy == s.id
-                      ? Padding(
-                          padding: const EdgeInsets.all(14),
+                      ? const Padding(
+                          padding: EdgeInsets.all(14),
                           child: SizedBox.square(
                             dimension: 20,
                             child: CircularProgressIndicator(strokeWidth: 2, color: sub),
@@ -319,7 +319,7 @@ class _SimilarCardState extends State<_SimilarCard> {
                       : IconButton(
                           tooltip: '插播',
                           onPressed: _busy != null ? null : () => _run(s.id, [s], play: false),
-                          icon: Icon(Icons.playlist_add_rounded, color: sub),
+                          icon: const Icon(Icons.playlist_add_rounded, color: sub),
                         ),
                 ],
               ),
@@ -578,7 +578,7 @@ class _LatestAlbumRow extends StatelessWidget {
                     album.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 15, color: fg),
+                    style: const TextStyle(fontSize: 15, color: fg),
                   ),
                   const SizedBox(height: 4),
                   Row(
@@ -596,7 +596,7 @@ class _LatestAlbumRow extends StatelessWidget {
                       ),
                       if (date != null) ...[
                         const SizedBox(width: 6),
-                        Text(date, style: TextStyle(fontSize: 12, color: sub)),
+                        Text(date, style: const TextStyle(fontSize: 12, color: sub)),
                       ],
                     ],
                   ),
@@ -669,7 +669,7 @@ class _AllArtistsRow extends StatelessWidget {
 
     final row = Row(
       children: [
-        Expanded(
+        const Expanded(
           child: Text(
             '全部艺人',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: fg),
@@ -698,8 +698,8 @@ class _AllArtistsRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text('共${artists.length}名', style: TextStyle(fontSize: 13, color: sub)),
-        Icon(Icons.chevron_right_rounded, color: sub),
+        Text('共${artists.length}名', style: const TextStyle(fontSize: 13, color: sub)),
+        const Icon(Icons.chevron_right_rounded, color: sub),
       ],
     );
 

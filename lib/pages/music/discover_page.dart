@@ -157,7 +157,7 @@ class _PlaylistSquareState extends State<_PlaylistSquare> with AutomaticKeepAliv
         child: CustomScrollView(
           slivers: [
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 16),
+              padding: const EdgeInsets.fromLTRB(hPad, 16, hPad, 16),
               sliver: SliverToBoxAdapter(
                 child: Row(
                   children: [
@@ -191,7 +191,7 @@ class _PlaylistSquareState extends State<_PlaylistSquare> with AutomaticKeepAliv
               ),
             ),
             SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: hPad),
+              padding: const EdgeInsets.symmetric(horizontal: hPad),
               sliver: SliverPlaylistGrid(playlists: _items),
             ),
             SliverPadding(
