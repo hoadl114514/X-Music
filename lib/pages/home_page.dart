@@ -8,10 +8,10 @@ import '../shell/player_bar.dart';
 import '../state/account_controller.dart';
 import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
-import '../theme/miuix_theme.dart';
+
 import '../widgets/app_dialog.dart';
 import '../widgets/cover_art.dart';
-import '../widgets/miuix_widgets.dart';
+
 import '../widgets/motion.dart';
 import '../widgets/playlist_card.dart';
 import 'library/library_page.dart';
@@ -20,11 +20,10 @@ import 'library/song_actions.dart';
 import 'login_page.dart';
 import 'music/daily_songs_page.dart';
 import 'now_playing/now_playing_page.dart';
-import '../widgets/miuix_symbols.dart';
 
-const _dailyPalette = [Color(0xFF3B2A4D), Color(0xFFB0605A), Color(0xFFE8B66B)];
-const _likedPalette = [Color(0xFFE85A9A), Color(0xFF6A4BC4), Color(0xFF1F1A3A)];
-const _fmPalette = [Color(0xFF1B1036), Color(0xFFE0367F), Color(0xFF29D3F0)];
+const _dailyPalette = [Color(0xFF171717), Color(0xFFB51B16), Color(0xFFFF6554)];
+const _likedPalette = [Color(0xFF1ED760), Color(0xFF105937), Color(0xFF1F1A3A)];
+const _fmPalette = [Color(0xFF1B1036), Color(0xFF303030), Color(0xFF777777)];
 
 /// 首页：每日推荐、我喜欢、私人 FM、根据你喜爱的歌曲推荐、推荐歌单。
 class HomePage extends StatelessWidget {
@@ -35,21 +34,20 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final miuix = context.miuix != null;
-    // Miuix 卡片默认左右留白 12dp，内容区文字缩进 16dp 后与 SmallTitle（28dp）对齐。
-    final hPad = width < 600 ? (miuix ? 12.0 : 16.0) : 24.0;
+
+    final hPad = width < 600 ? (16.0) : 24.0;
     final account = AccountScope.of(context);
 
     return Scrollbar(
       child: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(hPad, (miuix ? 8 : 12) + topBarsInset(context), hPad, 0),
+            padding: EdgeInsets.fromLTRB(hPad, (12) + topBarsInset(context), hPad, 0),
             sliver: SliverList.list(
               children: [
                 // 首屏逐块入场：问候语、快捷卡片、推荐依次从下方滑上来。
                 const Entrance(index: 0, child: _Greeting()),
-                SizedBox(height: miuix ? 16 : 24),
+                SizedBox(height: 24),
                 Entrance(
                   index: 1,
                   child: LayoutBuilder(
@@ -62,7 +60,7 @@ class HomePage extends StatelessWidget {
                         icon: Icons.favorite_rounded,
                         palette: _likedPalette,
                         seed: 'liked',
-                        grouped: miuix,
+
                         // 「我喜欢」歌单的封面就是最近喜欢的第一首歌的封面。
                         imageUrl: account.likedPlaylist?.coverUrl,
                         fallbackImage: switch (account.likedPlaylist) {
@@ -77,31 +75,20 @@ class HomePage extends StatelessWidget {
                                 : LoginPage.open(context),
                         },
                       );
-                      final dailyCard = _DailyCard(
-                        key: ValueKey(account.profile?.userId),
-                        grouped: miuix,
-                      );
-                      // Miuix：两个快捷入口收进同一张白色 / 深灰超椭圆卡片，中间细线分隔。
-                      final shortcuts = miuix
-                          ? MiuixGroupedCard(
-                              dividerIndent: 84,
-                              dividerEndIndent: 14,
-                              children: [dailyCard, likedCard],
-                            )
-                          : Column(
+                      final dailyCard = _DailyCard(key: ValueKey(account.profile?.userId));
+                      final shortcuts =
+                          c.maxWidth < 350 || MediaQuery.textScalerOf(context).scale(14) > 17
+                          ? Column(children: [dailyCard, const SizedBox(height: 8), likedCard])
+                          : Row(
                               children: [
-                                dailyCard,
-                                const SizedBox(height: 16),
-                                likedCard,
+                                Expanded(child: dailyCard),
+                                const SizedBox(width: 8),
+                                Expanded(child: likedCard),
                               ],
                             );
                       if (c.maxWidth < 760) {
                         return Column(
-                          children: [
-                            shortcuts,
-                            SizedBox(height: miuix ? 12 : 16),
-                            const _PersonalFmCard(),
-                          ],
+                          children: [shortcuts, SizedBox(height: 16), const _PersonalFmCard()],
                         );
                       }
                       return IntrinsicHeight(
@@ -109,7 +96,7 @@ class HomePage extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Expanded(child: shortcuts),
-                            SizedBox(width: miuix ? 12 : 20),
+                            SizedBox(width: 20),
                             const Expanded(child: _PersonalFmCard()),
                           ],
                         ),
@@ -117,14 +104,14 @@ class HomePage extends StatelessWidget {
                     },
                   ),
                 ),
-                SizedBox(height: miuix ? 20 : 32),
+                SizedBox(height: 32),
                 // 登录状态变了（换号、退出）就重新拉推荐。
                 Entrance(index: 2, child: _SongRcmdSection(key: ValueKey(account.profile?.userId))),
               ],
             ),
           ),
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(hPad, miuix ? 20 : 32, hPad, miuix ? 6 : 16),
+            padding: EdgeInsets.fromLTRB(hPad, 32, hPad, 16),
             sliver: const SliverToBoxAdapter(child: _SectionTitle('推荐歌单')),
           ),
           SliverPadding(
@@ -198,7 +185,6 @@ class _SongRcmdSection extends StatefulWidget {
 class _SongRcmdSectionState extends State<_SongRcmdSection> {
   static const _perColumn = 3;
   static const _rowHeight = 76.0;
-  static const _miuixRowHeight = 74.0;
 
   /// 上一次的推荐和翻到的列，按账号记住。离开首页再回来不重新拉（接口每次都会换一批），
   /// 只有点「换一批」、换账号或上次加载失败时才重新拉。
@@ -267,13 +253,7 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
     );
   }
 
-  Widget _body(
-    AsyncSnapshot<HomeFeed> snap,
-    List<SongRcmd>? items,
-    int columns,
-    double fraction, {
-    required bool miuix,
-  }) {
+  Widget _body(AsyncSnapshot<HomeFeed> snap, List<SongRcmd>? items, int columns, double fraction) {
     if (snap.hasError) {
       return Center(
         child: TextButton(onPressed: _refresh, child: const Text('推荐加载失败，点击重试')),
@@ -286,7 +266,7 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
       );
     }
     final songs = [for (final i in items) i.song];
-    final rowHeight = miuix ? _miuixRowHeight : _rowHeight;
+    final rowHeight = _rowHeight;
     return PageView.builder(
       controller: _controllerFor(fraction),
       padEnds: false,
@@ -297,16 +277,7 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
           for (var i = col * _perColumn; i < items.length && i < (col + 1) * _perColumn; i++)
             _SongRcmdRow(item: items[i], songs: songs, index: i, height: rowHeight),
         ];
-        if (miuix) {
-          // Miuix：每一列 3 首歌收进一张超椭圆卡片，内部用细线分隔，不再浮在灰底上。
-          return Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: MiuixGroupedCard(dividerIndent: 76, dividerEndIndent: 14, children: rows),
-            ),
-          );
-        }
+
         return Padding(
           padding: const EdgeInsets.only(right: 16),
           child: Column(children: rows),
@@ -317,8 +288,6 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final miuix = m != null;
     return LayoutBuilder(
       builder: (context, c) {
         final narrow = c.maxWidth < 600;
@@ -331,7 +300,7 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
             final items = snap.data?.songs;
             final radar = snap.data?.radar ?? const <Playlist>[];
             final columns = items == null ? 0 : (items.length / _perColumn).ceil();
-            final actionColor = m?.smallTitle;
+            final actionColor = context.colors.textSecondary;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -344,42 +313,42 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
                     children: [
                       IconButton(
                         tooltip: '换一批',
-                        visualDensity: miuix ? VisualDensity.compact : null,
-                        iconSize: miuix ? 20 : null,
+                        visualDensity: null,
+                        iconSize: null,
                         color: actionColor,
                         onPressed: _refresh,
-                        icon: const AppIcon(Icons.refresh_rounded),
+                        icon: const Icon(Icons.refresh_rounded),
                       ),
                       if (!narrow && columns > visible) ...[
                         IconButton(
                           tooltip: '上一页',
-                          visualDensity: miuix ? VisualDensity.compact : null,
-                          iconSize: miuix ? 20 : null,
+                          visualDensity: null,
+                          iconSize: null,
                           color: actionColor,
                           onPressed: () => _turn(-1, visible, columns),
-                          icon: const AppIcon(Icons.chevron_left_rounded),
+                          icon: const Icon(Icons.chevron_left_rounded),
                         ),
                         IconButton(
                           tooltip: '下一页',
-                          visualDensity: miuix ? VisualDensity.compact : null,
-                          iconSize: miuix ? 20 : null,
+                          visualDensity: null,
+                          iconSize: null,
                           color: actionColor,
                           onPressed: () => _turn(1, visible, columns),
-                          icon: const AppIcon(Icons.chevron_right_rounded),
+                          icon: const Icon(Icons.chevron_right_rounded),
                         ),
                       ],
                     ],
                   ),
                 ),
-                SizedBox(height: miuix ? 4 : 12),
+                SizedBox(height: 12),
                 SizedBox(
-                  height: miuix ? _miuixRowHeight * _perColumn + 2 : _rowHeight * _perColumn,
-                  child: _body(snap, items, columns, fraction, miuix: miuix),
+                  height: _rowHeight * _perColumn,
+                  child: _body(snap, items, columns, fraction),
                 ),
                 if (radar.isNotEmpty) ...[
-                  SizedBox(height: miuix ? 20 : 32),
+                  SizedBox(height: 32),
                   _SectionTitle(snap.data!.radarTitle, maxLines: 2),
-                  SizedBox(height: miuix ? 4 : 12),
+                  SizedBox(height: 12),
                   _RadarPlaylists(playlists: radar, narrow: narrow),
                 ],
               ],
@@ -437,12 +406,12 @@ class _RadarCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = playlist;
-    final miuix = context.miuix != null;
-    final radius = miuix ? MiuixRadius.card : AppRadius.card;
+
+    final radius = AppRadius.card;
     return PressScale(
       child: InkWell(
-        customBorder: miuix ? miuixSquircle(radius) : null,
-        borderRadius: miuix ? null : BorderRadius.circular(radius),
+        customBorder: null,
+        borderRadius: BorderRadius.circular(radius),
         onTap: () =>
             Navigator.of(context)
                 .push(MaterialPageRoute<void>(builder: (_) => PlaylistPage(playlist: p))),
@@ -451,58 +420,8 @@ class _RadarCard extends StatelessWidget {
           children: [
             Stack(
               children: [
-                CoverArt(
-                  palette: p.palette,
-                  seed: p.id,
-                  imageUrl: p.coverUrl,
-                  radius: radius,
-                ),
-                if (miuix) ...[
-                  Positioned(
-                    left: 8,
-                    top: 8,
-                    child: DecoratedBox(
-                      decoration: const ShapeDecoration(
-                        color: Color(0x6B000000),
-                        shape: StadiumBorder(),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(6, 2, 7, 2),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const AppIcon(Icons.headphones_rounded, size: 12, color: Colors.white),
-                            const SizedBox(width: 3),
-                            Text(
-                              formatPlayCount(p.playCount),
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                                height: 1.2,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 6,
-                    bottom: 6,
-                    child: IconButton(
-                      tooltip: '播放',
-                      style: IconButton.styleFrom(
-                        backgroundColor: const Color(0x73000000),
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(34, 34),
-                        padding: EdgeInsets.zero,
-                      ),
-                      onPressed: () => _play(context),
-                      icon: const AppIcon(Icons.play_arrow_rounded, size: 22),
-                    ),
-                  ),
-                ] else ...[
+                CoverArt(palette: p.palette, seed: p.id, imageUrl: p.coverUrl, radius: radius),
+                ...[
                   // 上下各垫一层渐变，保证白字可读。
                   const Positioned.fill(
                     child: DecoratedBox(
@@ -527,7 +446,7 @@ class _RadarCard extends StatelessWidget {
                     top: 6,
                     child: Row(
                       children: [
-                        const AppIcon(Icons.headphones_rounded, size: 14, color: Colors.white),
+                        const Icon(Icons.headphones_rounded, size: 14, color: Colors.white),
                         const SizedBox(width: 3),
                         Text(
                           formatPlayCount(p.playCount),
@@ -546,7 +465,7 @@ class _RadarCard extends StatelessWidget {
                     child: IconButton(
                       tooltip: '播放',
                       onPressed: () => _play(context),
-                      icon: const AppIcon(Icons.play_arrow_rounded, size: 30, color: Colors.white),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 30, color: Colors.white),
                     ),
                   ),
                 ],
@@ -558,8 +477,8 @@ class _RadarCard extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: miuix ? 13.5 : 15,
-                fontWeight: miuix ? FontWeight.w500 : FontWeight.w400,
+                fontSize: 15,
+                fontWeight: FontWeight.w400,
                 height: 1.38,
                 color: context.colors.textPrimary,
               ),
@@ -589,8 +508,7 @@ class _SongRcmdRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final song = item.song;
-    final m = context.miuix;
-    final miuix = m != null;
+
     final scheme = context.scheme;
     final player = PlayerScope.of(context);
     final playing = player.current?.id == song.id;
@@ -603,15 +521,15 @@ class _SongRcmdRow extends StatelessWidget {
     final rowContent = Row(
       children: [
         SizedBox(
-          width: miuix ? 52 : 60,
+          width: 60,
           child: CoverArt(
             palette: song.palette,
             seed: song.id,
             imageUrl: song.coverUrl,
-            radius: miuix ? 10 : AppRadius.card,
+            radius: AppRadius.card,
           ),
         ),
-        SizedBox(width: miuix ? 12 : 14),
+        SizedBox(width: 14),
         Expanded(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -622,7 +540,7 @@ class _SongRcmdRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: miuix ? 15.5 : 16,
+                  fontSize: 16,
                   fontWeight: playing ? FontWeight.w600 : FontWeight.w500,
                   color: playing ? context.colors.accent : context.colors.textPrimary,
                 ),
@@ -631,7 +549,7 @@ class _SongRcmdRow extends StatelessWidget {
               Row(
                 children: [
                   if (liked) ...[
-                    AppIcon(Icons.favorite_rounded, size: 14, color: context.colors.negative),
+                    Icon(Icons.favorite_rounded, size: 14, color: context.colors.negative),
                     const SizedBox(width: 4),
                   ],
                   if (badge != null) ...[
@@ -643,10 +561,7 @@ class _SongRcmdRow extends StatelessWidget {
                       song.artist,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: m?.summary ?? context.colors.textSecondary,
-                      ),
+                      style: TextStyle(fontSize: 13, color: context.colors.textSecondary),
                     ),
                   ),
                 ],
@@ -654,39 +569,24 @@ class _SongRcmdRow extends StatelessWidget {
             ],
           ),
         ),
-        if (miuix)
-          IconButton(
-            tooltip: sounding ? '暂停' : (playing ? '继续播放' : '播放'),
-            style: IconButton.styleFrom(
-              backgroundColor: playing ? scheme.primaryContainer : scheme.surfaceContainerHigh,
-              foregroundColor: playing ? scheme.primary : scheme.onSurfaceVariant,
-              minimumSize: const Size(34, 34),
-              padding: EdgeInsets.zero,
-            ),
-            onPressed: playing ? () => PlayerScope.read(context).toggle() : play,
-            icon: AppIcon(sounding ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 20),
-          )
-        else
-          IconButton(
-            tooltip: sounding ? '暂停' : (playing ? '继续播放' : '播放'),
-            visualDensity: VisualDensity.compact,
-            onPressed: playing ? () => PlayerScope.read(context).toggle() : play,
-            icon: AppIcon(
-              sounding ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              color: playing ? context.colors.accent : context.colors.textSecondary,
-            ),
+        IconButton(
+          tooltip: sounding ? '暂停' : (playing ? '继续播放' : '播放'),
+          visualDensity: VisualDensity.compact,
+          onPressed: playing ? () => PlayerScope.read(context).toggle() : play,
+          icon: Icon(
+            sounding ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            color: playing ? context.colors.accent : context.colors.textSecondary,
           ),
+        ),
       ],
     );
     return SizedBox(
       height: height,
       child: InkWell(
-        borderRadius: miuix ? null : BorderRadius.circular(AppRadius.card),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         onTap: play,
         onLongPress: () => showSongActions(context, song),
-        child: miuix
-            ? Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: rowContent)
-            : rowContent,
+        child: rowContent,
       ),
     );
   }
@@ -701,29 +601,18 @@ class _RcmdBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final miuix = context.miuix != null;
     final scheme = context.scheme;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 140),
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: miuix ? 5 : 4, vertical: 1),
-        decoration: miuix
-            ? ShapeDecoration(
-                color: filled ? scheme.primaryContainer : null,
-                shape: miuixSquircle(
-                  6,
-                  side: filled
-                      ? BorderSide.none
-                      : BorderSide(color: scheme.primary.withValues(alpha: 0.65), width: 0.8),
-                ),
-              )
-            : BoxDecoration(
-                color: filled ? scheme.tertiaryContainer : null,
-                border: Border.all(
-                  color: filled ? Colors.transparent : scheme.primary.withValues(alpha: 0.7),
-                ),
-                borderRadius: BorderRadius.circular(AppRadius.tag),
-              ),
+        padding: EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+        decoration: BoxDecoration(
+          color: filled ? scheme.tertiaryContainer : null,
+          border: Border.all(
+            color: filled ? Colors.transparent : scheme.primary.withValues(alpha: 0.7),
+          ),
+          borderRadius: BorderRadius.circular(AppRadius.tag),
+        ),
         child: Text(
           text,
           maxLines: 1,
@@ -745,45 +634,22 @@ class _Greeting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
     final text = Theme.of(context).textTheme;
     final heading = switch (AccountScope.of(context).profile) {
       final p? => '${greetingFor(DateTime.now())}，${p.nickname}',
       null => greetingFor(DateTime.now()),
     };
-    if (m != null) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              heading,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: context.scheme.onSurface,
-                height: 1.3,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text('由此开启好心情 ~', style: TextStyle(fontSize: 13, color: m.summary)),
-          ],
-        ),
-      );
-    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(heading, style: text.titleLarge?.copyWith(color: context.scheme.onSurface)),
         const SizedBox(height: 4),
-        Text('由此开启好心情 ~', style: text.bodyLarge?.copyWith(color: context.scheme.onSurfaceVariant)),
       ],
     );
   }
 }
 
-/// 分区标题：Material 3 用 titleLarge，Miuix 用 SmallTitle（14sp 粗体灰蓝字，左侧和卡片内容对齐）。
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle(this.title, {this.trailing, this.maxLines = 1});
 
@@ -795,14 +661,6 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (context.miuix != null) {
-      return MiuixSmallTitle(
-        title,
-        trailing: trailing,
-        maxLines: maxLines,
-        padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-      );
-    }
     return Row(
       children: [
         Expanded(
@@ -820,7 +678,6 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
-/// 填充卡片：Material 3 为 surfaceContainerHighest 圆角卡；Miuix 为 16dp 超椭圆卡片。
 class _Panel extends StatelessWidget {
   const _Panel({
     required this.child,
@@ -836,15 +693,6 @@ class _Panel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (context.miuix != null) {
-      return MiuixCard(
-        color: color,
-        padding: padding,
-        onTap: onTap,
-        pressScale: true,
-        child: child,
-      );
-    }
     return PressScale(
       child: Card(
         color: color ?? context.scheme.surfaceContainerHighest,
@@ -870,7 +718,6 @@ class _ShortcutCard extends StatelessWidget {
     required this.onTap,
     this.imageUrl,
     this.fallbackImage,
-    this.grouped = false,
   });
 
   final String title;
@@ -884,108 +731,56 @@ class _ShortcutCard extends StatelessWidget {
   final String? imageUrl;
   final Future<String?> Function()? fallbackImage;
 
-  /// Miuix 下嵌在 [MiuixGroupedCard] 里，自己不再套外层卡片。
-  final bool grouped;
-
   @override
   Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    final m = context.miuix;
-    final text = Theme.of(context).textTheme;
-    if (grouped && m != null) {
-      return InkWell(
+    return Material(
+      color: context.colors.card,
+      borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 56,
-                child: CoverArt(
-                  palette: palette,
-                  seed: seed,
-                  imageUrl: imageUrl,
-                  fallbackImage: fallbackImage,
-                  radius: 12,
-                ),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: 56,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  CoverArt(
+                    palette: palette,
+                    seed: seed,
+                    imageUrl: imageUrl,
+                    fallbackImage: fallbackImage,
+                    radius: 0,
+                  ),
+                  if (imageUrl == null) Icon(icon, color: Colors.white),
+                ],
               ),
-              const SizedBox(width: 14),
-              Expanded(
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        AppIcon(icon, size: 17, color: scheme.primary),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: scheme.onSurface,
-                            ),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                     ),
-                    const SizedBox(height: 3),
                     Text(
                       subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: m.summary),
+                      style: TextStyle(fontSize: 11, color: context.colors.textSecondary),
                     ),
                   ],
                 ),
               ),
-              AppIcon(Icons.chevron_right_rounded, size: 20, color: m.summary.withValues(alpha: 0.7)),
-            ],
-          ),
+            ),
+          ],
         ),
-      );
-    }
-    return _Panel(
-      onTap: onTap,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 64,
-            child: CoverArt(
-              palette: palette,
-              seed: seed,
-              imageUrl: imageUrl,
-              fallbackImage: fallbackImage,
-              radius: AppRadius.card,
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    AppIcon(icon, size: 18, color: scheme.primary),
-                    const SizedBox(width: 8),
-                    Text(title, style: text.titleMedium?.copyWith(color: scheme.onSurface)),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ),
-          AppIcon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
-        ],
       ),
     );
   }
@@ -993,9 +788,7 @@ class _ShortcutCard extends StatelessWidget {
 
 /// 每日推荐卡片：登录后用今天推荐的第一首歌的封面。
 class _DailyCard extends StatefulWidget {
-  const _DailyCard({super.key, this.grouped = false});
-
-  final bool grouped;
+  const _DailyCard({super.key});
 
   @override
   State<_DailyCard> createState() => _DailyCardState();
@@ -1034,7 +827,7 @@ class _DailyCardState extends State<_DailyCard> {
       palette: _dailyPalette,
       seed: 'daily',
       imageUrl: first?.coverUrl,
-      grouped: widget.grouped,
+
       onTap: () => loggedIn ? DailySongsPage.open(context) : LoginPage.open(context),
     );
   }
@@ -1090,11 +883,11 @@ class _PersonalFmCard extends StatelessWidget {
               ),
               for (final m in FmMode.values)
                 ListTile(
-                  leading: AppIcon(_fmIcons[m]),
+                  leading: Icon(_fmIcons[m]),
                   title: Text(m.label),
                   subtitle: Text(m.description),
                   trailing: m == settings.fmMode
-                      ? AppIcon(Icons.check_rounded, color: context.colors.accent)
+                      ? Icon(Icons.check_rounded, color: context.colors.accent)
                       : null,
                   onTap: () => Navigator.of(context).pop(m),
                 ),
@@ -1112,7 +905,7 @@ class _PersonalFmCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final player = PlayerScope.of(context);
     final scheme = context.scheme;
-    final miuix = context.miuix != null;
+
     final dark = Theme.of(context).brightness == Brightness.dark;
     final text = Theme.of(context).textTheme;
     // 正在放私人 FM：封面换成当前这首，点击打开播放页而不是重新开始。
@@ -1120,37 +913,28 @@ class _PersonalFmCard extends StatelessWidget {
     final open = playing != null ? () => openNowPlaying(context) : () => _start(context);
     return _Panel(
       color: scheme.primaryContainer,
-      padding: EdgeInsets.all(miuix ? 14 : 16),
+      padding: EdgeInsets.all(16),
       onTap: open,
       child: Row(
         children: [
           SizedBox(
-            width: miuix ? 80 : 88,
+            width: 88,
             child: CoverArt(
               palette: playing?.palette ?? _fmPalette,
               seed: playing?.id ?? 'fm',
               imageUrl: playing?.coverUrl,
-              radius: miuix ? 14 : AppRadius.card,
+              radius: AppRadius.card,
               icon: playing == null ? Icons.radio_rounded : null,
             ),
           ),
-          SizedBox(width: miuix ? 14 : 16),
+          SizedBox(width: 16),
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '私人 FM',
-                  style: miuix
-                      ? TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: scheme.onPrimaryContainer,
-                        )
-                      : text.titleLarge?.copyWith(color: scheme.onPrimaryContainer),
-                ),
-                SizedBox(height: miuix ? 4 : 2),
+                Text('私人 FM', style: text.titleLarge?.copyWith(color: scheme.onPrimaryContainer)),
+                SizedBox(height: 2),
                 ListenableBuilder(
                   listenable: AppScope.of(context).settings,
                   builder: (context, _) {
@@ -1158,36 +942,20 @@ class _PersonalFmCard extends StatelessWidget {
                     final pillContent = Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        AppIcon(_fmIcons[mode], size: 15, color: scheme.onPrimaryContainer),
+                        Icon(_fmIcons[mode], size: 15, color: scheme.onPrimaryContainer),
                         const SizedBox(width: 4),
                         Text(
                           '${mode.label}模式',
-                          style: (miuix
-                                  ? const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)
-                                  : text.labelLarge)
-                              ?.copyWith(color: scheme.onPrimaryContainer),
+                          style: (text.labelLarge)?.copyWith(color: scheme.onPrimaryContainer),
                         ),
-                        AppIcon(
+                        Icon(
                           Icons.arrow_drop_down_rounded,
                           size: 18,
                           color: scheme.onPrimaryContainer,
                         ),
                       ],
                     );
-                    if (miuix) {
-                      return Material(
-                        color: scheme.primary.withValues(alpha: dark ? 0.24 : 0.12),
-                        shape: const StadiumBorder(),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => _pickMode(context),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 3, 4, 3),
-                            child: pillContent,
-                          ),
-                        ),
-                      );
-                    }
+
                     return InkWell(
                       onTap: () => _pickMode(context),
                       borderRadius: BorderRadius.circular(12),
@@ -1198,12 +966,12 @@ class _PersonalFmCard extends StatelessWidget {
                     );
                   },
                 ),
-                SizedBox(height: miuix ? 4 : 2),
+                SizedBox(height: 2),
                 Text(
                   playing == null ? '根据你的口味连续播放' : '正在播放：${playing.title} - ${playing.artist}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: (miuix ? const TextStyle(fontSize: 13) : text.bodyMedium)?.copyWith(
+                  style: (text.bodyMedium)?.copyWith(
                     color: scheme.onPrimaryContainer.withValues(alpha: 0.78),
                   ),
                 ),
@@ -1211,24 +979,11 @@ class _PersonalFmCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          if (miuix)
-            IconButton.filled(
-              tooltip: playing != null ? '打开播放页' : '开始播放',
-              style: IconButton.styleFrom(
-                backgroundColor: scheme.primary,
-                foregroundColor: scheme.onPrimary,
-                shape: miuixSquircle(14),
-                minimumSize: const Size(44, 44),
-              ),
-              onPressed: open,
-              icon: AppIcon(playing != null ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded),
-            )
-          else
-            IconButton.filled(
-              tooltip: playing != null ? '打开播放页' : '开始播放',
-              onPressed: open,
-              icon: AppIcon(playing != null ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded),
-            ),
+          IconButton.filled(
+            tooltip: playing != null ? '打开播放页' : '开始播放',
+            onPressed: open,
+            icon: Icon(playing != null ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded),
+          ),
         ],
       ),
     );

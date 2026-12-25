@@ -7,7 +7,7 @@ import 'package:flutter/rendering.dart';
 import '../../app/app.dart';
 import '../../data/models.dart';
 import '../../state/player_controller.dart';
-import '../../theme/miuix_theme.dart';
+
 import '../../theme/highlight_color.dart';
 import 'karaoke_text.dart';
 import 'lyrics_copy.dart';
@@ -152,18 +152,16 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
     final focus = lyricFocusIndex(lyrics, active, player.lyricPosition);
     _follow(focus);
 
-    final m = context.miuix;
-    final scheme = Theme.of(context).colorScheme;
     final highlight = player.highlightCurrentLyrics
         ? player.highlightColor ?? coverHighlight(context, player.palette)
         : null;
-    final dotColor = highlight ?? (m != null ? scheme.primary : Colors.white);
+    final dotColor = highlight ?? (Colors.white);
 
     if (lines.isEmpty) {
       return Center(
         child: Text(
           player.lyricsLoading ? '歌词加载中…' : '暂无歌词，请欣赏音乐 ~',
-          style: TextStyle(fontSize: widget.fontSize * 0.7, color: m?.summary ?? Colors.white70),
+          style: TextStyle(fontSize: widget.fontSize * 0.7, color: Colors.white70),
         ),
       );
     }
@@ -326,17 +324,15 @@ class _LyricLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final sung = highlight ?? (m != null ? scheme.primary : _sung);
-    final dim = m != null ? scheme.onSurface.withValues(alpha: dark ? 0.36 : 0.34) : _dim;
-    final subActive = m != null ? scheme.onSurface.withValues(alpha: 0.78) : _sung.withValues(alpha: 0.8);
+    final sung = highlight ?? (_sung);
+    final dim = _dim;
+    final subActive = _sung.withValues(alpha: 0.8);
     // 距离淡出直接乘进文字颜色，不建离屏层；用补间让切行时平滑过渡。
     return TweenAnimationBuilder<double>(
       tween: Tween(end: fade),
       duration: const Duration(milliseconds: 450),
-      builder: (context, f, _) => _build(f, sung: sung, dim: dim, subActive: highlight ?? subActive),
+      builder: (context, f, _) =>
+          _build(f, sung: sung, dim: dim, subActive: highlight ?? subActive),
     );
   }
 

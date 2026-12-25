@@ -62,25 +62,6 @@ class AppColors extends ThemeExtension<AppColors> {
   /// 红心、推荐理由、错误（M3 error）。
   final Color negative;
 
-  /// 播放页的沉浸式暗色。播放页这一版不改，保留原来的颜色。
-  static const immersive = AppColors(
-    background: Color(0xFF121212),
-    surface: Color(0xFF181818),
-    surfaceHigh: Color(0xFF1F1F1F),
-    card: Color(0xFF202020),
-    cardHover: Color(0xFF2A2A2A),
-    border: Color(0xFF2E2E2E),
-    borderStrong: Color(0xFF4D4D4D),
-    outline: Color(0xFF7C7C7C),
-    textPrimary: Color(0xFFFFFFFF),
-    textSecondary: Color(0xFFB3B3B3),
-    textMuted: Color(0xFF7A7A7A),
-    accent: AppTheme.sakura,
-    accentSoft: Color(0xFFFFD3E6),
-    onAccent: Color(0xFF1A0F14),
-    negative: Color(0xFFF3727F),
-  );
-
   factory AppColors.fromScheme(ColorScheme s) => AppColors(
     background: s.surface,
     surface: s.surfaceContainerLow,
@@ -149,14 +130,14 @@ abstract final class AppRadius {
   static const double small = 8;
 
   /// 卡片、封面（medium）。
-  static const double card = 12;
+  static const double card = 8;
 
   /// 大卡片、面板（large）。
-  static const double panel = 16;
+  static const double panel = 12;
 
   /// 抽屉、底部面板、对话框（extra large）。
-  static const double sheet = 28;
-  static const double cover = 16;
+  static const double sheet = 22;
+  static const double cover = 6;
   static const double pill = 999;
 }
 
@@ -181,11 +162,13 @@ enum AppThemeMode {
 }
 
 abstract final class AppTheme {
-  /// 樱花粉，默认的种子色。
+  static const signal = Color(0xFFFF493E);
   static const sakura = Color(0xFFF5A3C7);
 
   /// 设置里可选的种子色（关掉动态取色时用）。
   static const seeds = <(String, Color)>[
+    ('信号红', signal),
+    ('播放绿', Color(0xFF1ED760)),
     ('樱花粉', sakura),
     ('珊瑚红', Color(0xFFE0574F)),
     ('琥珀橙', Color(0xFFE8A13A)),
@@ -195,29 +178,58 @@ abstract final class AppTheme {
     ('薰衣草', Color(0xFF8B6FD6)),
   ];
 
-  /// 由种子色生成的 M3 主题。
-  static ThemeData fromSeed(Color seed, Brightness brightness) => build(
-    ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: brightness,
-      dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
-    ),
-  );
+  /// 中性底色让封面保持原色，强调色用于播放、选择和进度。
+  static ThemeData fromSeed(Color seed, Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final palette = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+    Color neutral(int light, int night) => Color(dark ? night : light);
+    final surface = neutral(0xFFF7F7F5, 0xFF0B0B0B);
+    final ink = neutral(0xFF111111, 0xFFF8F8F8);
+    final accent = seed == signal ? neutral(0xFFC51C12, 0xFFFF594F) : palette.primary;
+    final panel = neutral(0xFFEAEAE8, 0xFF242424);
+    return build(
+      palette.copyWith(
+        surface: surface,
+        surfaceContainerLowest: neutral(0xFFFFFFFF, 0xFF000000),
+        surfaceContainerLow: neutral(0xFFFFFFFF, 0xFF151515),
+        surfaceContainer: neutral(0xFFF0F0EE, 0xFF1B1B1B),
+        surfaceContainerHigh: panel,
+        surfaceContainerHighest: neutral(0xFFE2E2DF, 0xFF303030),
+        onSurface: ink,
+        onSurfaceVariant: neutral(0xFF565654, 0xFFBCBCBC),
+        outlineVariant: neutral(0xFFD6D6D3, 0xFF353535),
+        outline: neutral(0xFF747474, 0xFF929292),
+        primary: accent,
+        onPrimary: accent.computeLuminance() > 0.18 ? Colors.black : Colors.white,
+        secondaryContainer: panel,
+        onSecondaryContainer: ink,
+        surfaceTint: Colors.transparent,
+      ),
+    );
+  }
 
-  /// Material 3 主题：颜色来自 [scheme]，字体用 M3 字号体系，形状用 M3 圆角等级。
   static ThemeData build(ColorScheme scheme) {
     final colors = AppColors.fromScheme(scheme);
     final base = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       visualDensity: VisualDensity.standard,
-      splashFactory: InkSparkle.splashFactory,
+      splashFactory: InkRipple.splashFactory,
     );
     // M3 字号体系（Typography.material2021），中文标题加一点字重更醒目。
     final text = base.textTheme.copyWith(
-      headlineMedium: base.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w500),
-      headlineSmall: base.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w500),
-      titleLarge: base.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w500),
+      headlineMedium: base.textTheme.headlineMedium?.copyWith(
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.6,
+      ),
+      headlineSmall: base.textTheme.headlineSmall?.copyWith(
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.6,
+      ),
+      titleLarge: base.textTheme.titleLarge?.copyWith(
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.6,
+      ),
     );
     const largeShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.all(Radius.circular(AppRadius.panel)),
@@ -230,7 +242,7 @@ abstract final class AppTheme {
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
-        scrolledUnderElevation: 3,
+        scrolledUnderElevation: 0,
         titleTextStyle: text.titleLarge?.copyWith(color: scheme.onSurface),
       ),
       cardTheme: CardThemeData(
@@ -250,46 +262,12 @@ abstract final class AppTheme {
         minVerticalPadding: 8,
       ),
       dividerTheme: DividerThemeData(color: scheme.outlineVariant, thickness: 1, space: 1),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: scheme.surfaceContainer,
-        indicatorColor: scheme.secondaryContainer,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        height: 80,
-        labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => text.labelMedium?.copyWith(
-            color: states.contains(WidgetState.selected)
-                ? scheme.onSurface
-                : scheme.onSurfaceVariant,
-            fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
-          ),
-        ),
-        iconTheme: WidgetStateProperty.resolveWith(
-          (states) => IconThemeData(
-            size: 24,
-            color: states.contains(WidgetState.selected)
-                ? scheme.onSecondaryContainer
-                : scheme.onSurfaceVariant,
-          ),
-        ),
-      ),
-      navigationDrawerTheme: NavigationDrawerThemeData(
-        backgroundColor: scheme.surfaceContainerLow,
-        surfaceTintColor: Colors.transparent,
-        indicatorColor: scheme.secondaryContainer,
-        tileHeight: 56,
-        labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => text.labelLarge?.copyWith(
-            color: states.contains(WidgetState.selected)
-                ? scheme.onSecondaryContainer
-                : scheme.onSurfaceVariant,
-          ),
-        ),
-      ),
-      drawerTheme: DrawerThemeData(
-        backgroundColor: scheme.surfaceContainerLow,
-        surfaceTintColor: Colors.transparent,
-        scrimColor: scheme.scrim.withValues(alpha: 0.32),
+      tabBarTheme: TabBarThemeData(
+        dividerColor: Colors.transparent,
+        labelColor: scheme.surface,
+        unselectedLabelColor: scheme.onSurfaceVariant,
+        indicatorSize: TabBarIndicatorSize.tab,
+        indicator: ShapeDecoration(color: scheme.onSurface, shape: const StadiumBorder()),
       ),
       searchBarTheme: SearchBarThemeData(
         elevation: const WidgetStatePropertyAll(0),
@@ -329,6 +307,8 @@ abstract final class AppTheme {
         ),
       ),
       chipTheme: ChipThemeData(
+        backgroundColor: scheme.surfaceContainerHigh,
+        selectedColor: scheme.primaryContainer,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.all(Radius.circular(AppRadius.small)),
         ),
@@ -368,85 +348,6 @@ abstract final class AppTheme {
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
           TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
         },
-      ),
-    );
-  }
-
-  /// 播放页用的沉浸式暗色主题，和改版前完全一样。
-  static ThemeData immersive() {
-    const c = AppColors.immersive;
-    final scheme = ColorScheme.dark(
-      primary: c.accent,
-      onPrimary: c.onAccent,
-      secondary: c.accentSoft,
-      onSecondary: c.onAccent,
-      surface: c.background,
-      onSurface: c.textPrimary,
-      onSurfaceVariant: c.textSecondary,
-      surfaceContainerLowest: c.background,
-      surfaceContainerLow: c.surface,
-      surfaceContainer: c.surfaceHigh,
-      surfaceContainerHigh: c.card,
-      surfaceContainerHighest: c.cardHover,
-      outline: c.outline,
-      outlineVariant: c.border,
-      error: c.negative,
-    );
-
-    final base = ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      colorScheme: scheme,
-      scaffoldBackgroundColor: c.background,
-      splashFactory: InkSparkle.splashFactory,
-      visualDensity: VisualDensity.standard,
-    );
-
-    // 紧凑的字号体系：10–24 之间，靠字重而非字号拉开层级。
-    final text = base.textTheme
-        .copyWith(
-          headlineMedium: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700, height: 1.2),
-          titleLarge: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-          titleMedium: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, height: 1.3),
-          titleSmall: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-          bodyLarge: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400),
-          bodyMedium: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
-          bodySmall: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
-          labelLarge: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-          labelMedium: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-          labelSmall: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
-        )
-        .apply(bodyColor: c.textPrimary, displayColor: c.textPrimary);
-
-    return base.copyWith(
-      textTheme: text,
-      extensions: const [AppColors.immersive],
-      iconTheme: IconThemeData(color: c.textSecondary, size: 20),
-      dividerTheme: DividerThemeData(color: c.border, thickness: 1, space: 1),
-      tooltipTheme: TooltipThemeData(
-        decoration: BoxDecoration(
-          color: c.cardHover,
-          borderRadius: BorderRadius.circular(AppRadius.tag),
-          boxShadow: AppShadows.heavy,
-        ),
-        textStyle: text.bodySmall,
-        waitDuration: const Duration(milliseconds: 500),
-      ),
-      bottomSheetTheme: BottomSheetThemeData(backgroundColor: c.surfaceHigh),
-      sliderTheme: SliderThemeData(
-        trackHeight: 3,
-        activeTrackColor: c.accent,
-        inactiveTrackColor: const Color(0x33FFFFFF),
-        thumbColor: c.accentSoft,
-        overlayColor: const Color(0x22F5A3C7),
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-        overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-        trackShape: const RoundedRectSliderTrackShape(),
-      ),
-      scrollbarTheme: ScrollbarThemeData(
-        thickness: const WidgetStatePropertyAll(6),
-        radius: const Radius.circular(AppRadius.pill),
-        thumbColor: WidgetStatePropertyAll(Colors.white.withValues(alpha: 0.18)),
       ),
     );
   }

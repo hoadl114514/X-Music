@@ -5,7 +5,7 @@
 <h1 align="center">X-Music</h1>
 
 <p align="center">
-  A third-party NetEase Cloud Music client built with Flutter, crafted in the <strong>Miuix</strong> design language for a pure listening experience.
+  A third-party NetEase Cloud Music client built with Flutter, crafted in the <strong>Spotify × Nothing OS</strong> design language for a pure listening experience.
 </p>
 
 <p align="center">
@@ -26,18 +26,6 @@
 
 ---
 
-## Screenshots
-
-| Home (Miuix Light) | Discover | Now Playing (Dual-Theme Card) | Lyrics (Miuix Dark) |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/preview/home.png" width="210" alt="Home"> | <img src="docs/preview/discover.png" width="210" alt="Discover"> | <img src="docs/preview/now-playing.png" width="210" alt="Now Playing"> | <img src="docs/preview/lyrics.png" width="210" alt="Lyrics"> |
-
-<p align="center">
-  <strong>Landscape Now Playing (Cover & Controls on Left · Live Lyrics / Song Wiki on Right)</strong><br><br>
-  <img src="docs/preview/now-playing-landscape.png" width="760" alt="Landscape Now Playing">
-</p>
-
----
 
 ## Download & Installation
 
@@ -51,11 +39,8 @@ Download the latest signed Android APK from [Releases](https://github.com/hoadl1
 
 ## UI & Interaction Design
 
-- **Miuix Visual Language (Default)**: Inspired by [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix), featuring light & dark themes, a floating frosted-glass pill navigation bar, frosted mini player bar, collapsing large headers, superellipse grouped cards, spring overscroll, and subtle press feedback.
-- **Official Miuix Vector Symbols**: Built-in HyperOS / Miuix variable-weight vector symbols extracted and verified from `miuix-icons-symbol`, adapting cleanly to component weights and visual proportions.
-- **Dual-Theme Card Now Playing**: Soft cover-art radial backdrop, centered top segmented pill (`Wiki | Cover | Lyrics`), and a bottom 28dp superellipse control card integrating track title, circle-plus playlist saver, thick pill seek bar, centered quality badge, and large playback controls.
+- **Interface** — Quick mixes, album artwork, a dot-matrix waveform and a high-contrast mini player. Choose light, dark or system appearance, custom accents or Android wallpaper colors.
 - **Portrait Lock + Landscape Now Playing**: Main screens and subpages stay locked to portrait so accidental rotation won't disrupt browsing; opening Now Playing unlocks rotation and switches to a split two-column landscape layout (cover & controls on the left, lyrics / song wiki toggle on the right).
-- **Dual Theme Support**: Switch back to the immersive dark **Material 3** style anytime in **Settings → Theme Settings**, with support for Android 12+ dynamic wallpaper colors and custom accent colors (defaulting to Sakura Pink in Miuix).
 
 ---
 
@@ -116,17 +101,16 @@ lib/
   api/        NetEase API client (EAPI / WEAPI encryption & decryption, cookie storage)
   audio/      Playback engine interface, just_audio implementation, media notifications, audio cache & song recognition
   lyrics/     Lyric parsers (LRC / YRC / QRC / TTML), QQ decryption & matching, AMLL lyrics & multi-source scheduler
-  theme/      Miuix and Material 3 dual themes, color tokens & motion specs
+  theme/      Colors, typography and shapes
   data/       Data models and formatting utilities
   state/      Player, account, Listen Together & local settings state management
   shell/      App shell: collapsing top bar, floating mini player bar, frosted-glass pill navigation bar
   pages/      Home, Discover, Search, Login, Settings, Playlist/Album/Artist/User pages, Portrait & Landscape Now Playing
-  widgets/    Shared components (Miuix cards & vector symbol library, cover art & palette extraction, menus, song tiles)
+  widgets/    Shared controls, artwork and song tiles
 ```
 
 ---
 
 ## Acknowledgements
 
-- [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) (Apache-2.0): Miuix design language and `miuix-icons-symbol` variable vector symbols.
 - [WXRIW/Lyricify-Lyrics-Helper](https://github.com/WXRIW/Lyricify-Lyrics-Helper) (Apache-2.0): QQ Music lyrics API and QRC decryption algorithm. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.

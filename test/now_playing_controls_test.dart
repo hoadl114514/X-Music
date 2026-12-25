@@ -8,8 +8,6 @@ import 'package:http/testing.dart';
 import 'package:netease_client/app/app.dart';
 import 'package:netease_client/pages/listen_together_page.dart';
 import 'package:netease_client/pages/now_playing/now_playing_page.dart';
-import 'package:netease_client/theme/miuix_theme.dart';
-import 'package:netease_client/widgets/miuix_symbols.dart';
 
 import 'support/fakes.dart';
 
@@ -70,7 +68,7 @@ void main() {
     expect(gap(), 0);
   });
 
-  testWidgets('Miuix 播放页继承浅/深色主题且顶部分段胶囊可点击切页', (tester) async {
+  testWidgets('暗色播放页顶部标签可点击切页', (tester) async {
     tester.view.physicalSize = const Size(400, 860);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -89,7 +87,7 @@ void main() {
     await tester.tap(find.text('歌曲1').last);
     await settle();
     final pageCtx = tester.element(find.byType(NowPlayingPage));
-    expect(pageCtx.miuix, isNotNull);
+    expect(Theme.of(pageCtx).brightness, Brightness.dark);
     expect(find.text('百科'), findsOneWidget);
     expect(find.text('封面'), findsOneWidget);
     expect(find.text('歌词'), findsOneWidget);
@@ -101,17 +99,6 @@ void main() {
     await tester.tap(find.text('百科'));
     await settle();
     expect(find.text('这首歌暂时没有百科'), findsOneWidget);
-
-    // 切回 Material 3 后播放页回到暗色沉浸主题，不显示分段胶囊。
-    await tester.tap(find.byTooltip('收起'));
-    await settle();
-    f.services.settings.uiStyle = UiStyle.md3;
-    await settle();
-    await tester.tap(find.text('歌曲1').last);
-    await settle();
-    final md3Ctx = tester.element(find.byType(NowPlayingPage));
-    expect(md3Ctx.miuix, isNull);
-    expect(find.text('百科'), findsNothing);
   });
 
   testWidgets('播放页使用圆圈加号收藏且切换播放模式不弹提示', (tester) async {
@@ -172,10 +159,9 @@ void main() {
     await tester.tap(find.text('歌曲1').last);
     await settle();
 
-    // 播放页去掉了独立的喜欢按钮，收藏图标为圆圈加号（Miuix 主题下渲染 Miuix 矢量符号）。
     expect(find.byTooltip('喜欢'), findsNothing);
     expect(
-      find.byWidgetPredicate((w) => w is AppIcon && w.icon == Icons.add_circle_outline_rounded),
+      find.byWidgetPredicate((w) => w is Icon && w.icon == Icons.add_circle_outline_rounded),
       findsOneWidget,
     );
 
@@ -211,8 +197,7 @@ void main() {
     await tester.tap(find.text('歌曲99').last);
     await settle();
 
-    // 左栏控制和右栏歌词同屏显示，且 Miuix 主题下渲染 Miuix 矢量符号。
-    expect(find.byType(MiuixSymbolIcon), findsWidgets);
+    expect(find.byType(Icon), findsWidgets);
     expect(find.byTooltip('收藏到歌单'), findsOneWidget);
     expect(find.text('暂无歌词，请欣赏音乐 ~'), findsOneWidget);
     expect(find.text('歌词'), findsOneWidget);

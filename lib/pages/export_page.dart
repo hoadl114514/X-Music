@@ -10,7 +10,6 @@ import '../state/account_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/share.dart';
 import '../widgets/app_dialog.dart';
-import '../widgets/miuix_symbols.dart';
 
 /// 一项可导出的歌曲列表：歌单或听歌记录。
 class _Source {
@@ -127,7 +126,7 @@ class _ExportPageState extends State<ExportPage> {
     await showDialog<void>(
       context: context,
       builder: (context) => AppAlertDialog(
-        icon: AppIcon(saved.isEmpty ? Icons.error_outline_rounded : Icons.task_alt_rounded),
+        icon: Icon(saved.isEmpty ? Icons.error_outline_rounded : Icons.task_alt_rounded),
         title: Text(saved.isEmpty ? '导出失败' : '已导出 ${saved.length} 个文件'),
         content: SingleChildScrollView(
           child: SelectableText(
@@ -222,7 +221,7 @@ class _ExportPageState extends State<ExportPage> {
                   ],
                   FilledButton.icon(
                     onPressed: _busy || chosen.isEmpty ? null : () => _export(chosen),
-                    icon: const AppIcon(Icons.file_download_outlined),
+                    icon: const Icon(Icons.file_download_outlined),
                     label: Text(chosen.isEmpty ? '选择要导出的列表' : '导出 ${chosen.length} 个列表'),
                   ),
                 ],
@@ -238,7 +237,7 @@ Future<void> exportCookie(BuildContext context) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AppAlertDialog(
-      icon: const AppIcon(Icons.warning_amber_rounded),
+      icon: const Icon(Icons.warning_amber_rounded),
       title: const Text('导出 Cookie'),
       content: const Text(
         'Cookie 就是你的登录凭证，拿到它的人不需要密码就能登录并操作你的网易云账号。\n\n'

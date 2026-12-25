@@ -5,7 +5,7 @@
 <h1 align="center">X-Music</h1>
 
 <p align="center">
-  一个基于 Flutter 开发的网易云音乐第三方客户端，采用 <strong>Miuix</strong> 风格设计，专注纯粹的听歌体验。
+  一个基于 Flutter 开发的网易云音乐第三方客户端，采用 <strong>Spotify × Nothing OS</strong> 风格设计，专注纯粹的听歌体验。
 </p>
 
 <p align="center">
@@ -26,18 +26,6 @@
 
 ---
 
-## 界面预览
-
-| 首页（Miuix 浅色） | 发现页 | 播放页（双色卡片） | 歌词页（Miuix 暗色） |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/preview/home.png" width="210" alt="首页"> | <img src="docs/preview/discover.png" width="210" alt="发现页"> | <img src="docs/preview/now-playing.png" width="210" alt="播放页"> | <img src="docs/preview/lyrics.png" width="210" alt="歌词页"> |
-
-<p align="center">
-  <strong>横屏播放页（左栏封面与控制 · 右栏实时歌词 / 歌曲百科）</strong><br><br>
-  <img src="docs/preview/now-playing-landscape.png" width="760" alt="横屏播放页">
-</p>
-
----
 
 ## 下载与安装
 
@@ -51,11 +39,8 @@
 
 ## 界面与交互设计
 
-- **Miuix 视觉语言（默认）**：参考 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) 打造的浅色 / 深色双色界面，支持悬浮毛玻璃胶囊底栏、毛玻璃迷你播放条、滚动折叠大标题、超椭圆分组卡片、弹性回弹与按压下沉反馈。
-- **官方 Miuix 矢量符号**：内置从 `miuix-icons-symbol` 提取并逐一核验的 HyperOS / Miuix 可变字重矢量符号，自动适配不同组件字重与视觉比例。
-- **双色卡片化播放页**：柔和的封面主色扩散背景，顶部居中「百科 | 封面 | 歌词」分段胶囊，底部 28dp 超椭圆控制卡片集成歌名、圆圈加号收藏、粗胶囊进度条、居中音质胶囊与大尺寸主控按钮。
+- **界面**：首页并排展示每日推荐和喜欢的音乐，点阵声波标识搭配黑白底色和红色播放控件。支持深浅色、跟随系统、自定义强调色与 Android 壁纸取色。
 - **竖屏锁定 + 横屏播放页**：首页与常规子页锁定竖屏、不受设备自动旋转干扰；进入全屏播放页自动开放横竖屏旋转，横屏切换为左右分栏（左封面与控制，右歌词 / 百科一键切换）。
-- **双主题切换**：在「设置 → 主题设置」中可随时切换回 **Material 3** 沉浸暗色风格，支持 Android 12+ 动态取色与自定义强调色。
 
 ---
 
@@ -116,17 +101,16 @@ lib/
   api/        网易云接口（EAPI / WEAPI 加解密、Cookie 管理）
   audio/      播放内核接口、just_audio 实现、系统媒体通知、听歌缓存与听歌识曲
   lyrics/     歌词解析（LRC / YRC / QRC / TTML）、QQ 解密匹配、AMLL 歌词与多源调度
-  theme/      Miuix 与 Material 3 双主题、色彩与动效规范
+  theme/      颜色、字体与形状规范
   data/       数据模型与格式化工具
   state/      播放器、账号、一起听与本地设置状态管理
   shell/      主框架：折叠顶栏、悬浮迷你播放条、毛玻璃胶囊底栏
   pages/      首页、发现、搜索、登录、设置、歌单/专辑/歌手/用户主页、横竖屏播放页与歌词
-  widgets/    通用组件（Miuix 卡片与矢量符号库、封面与主色提取、弹窗菜单、歌曲行等）
+  widgets/    通用控件、封面与歌曲行
 ```
 
 ---
 
 ## 致谢
 
-- [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）：Miuix 设计规范与 `miuix-icons-symbol` 可变矢量符号。
 - [WXRIW/Lyricify-Lyrics-Helper](https://github.com/WXRIW/Lyricify-Lyrics-Helper)（Apache-2.0）：QQ 音乐歌词接口与 QRC 解密算法。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

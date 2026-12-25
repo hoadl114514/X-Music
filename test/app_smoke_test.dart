@@ -4,7 +4,7 @@ import 'package:netease_client/app/app.dart';
 import 'package:netease_client/data/models.dart';
 import 'package:netease_client/pages/listen_together_page.dart';
 import 'package:netease_client/pages/login_page.dart';
-import 'package:netease_client/shell/pill_nav_bar.dart';
+import 'package:netease_client/shell/music_navigation.dart';
 import 'package:netease_client/pages/now_playing/lyrics_copy.dart';
 import 'package:netease_client/pages/now_playing/now_playing_page.dart';
 
@@ -45,7 +45,7 @@ void main() {
     await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -600));
     await settle(tester);
     expect(find.text('推荐歌单'), findsOneWidget);
-    expect(find.byType(PillNavBar), findsOneWidget);
+    expect(find.byType(MusicNavigation), findsOneWidget);
     // 没有在放的歌时不显示迷你播放条。
     expect(find.byTooltip('歌词'), findsNothing);
 

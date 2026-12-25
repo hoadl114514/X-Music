@@ -17,7 +17,6 @@ import '../listen_together_page.dart';
 import '../login_page.dart';
 import '../music/nav.dart';
 import 'lyrics_copy.dart';
-import '../../widgets/miuix_symbols.dart';
 
 Future<void> _sheet(BuildContext context, Widget child) => showAppBottomSheet<void>(
   context: context,
@@ -124,7 +123,7 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
                             dimension: 20,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : AppIcon(
+                        : Icon(
                             liked ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded,
                             color: liked ? colors.accent : colors.textSecondary,
                           ),
@@ -135,10 +134,7 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 28),
                       child: Center(
-                        child: Text(
-                          '还没有其他可收藏的歌单',
-                          style: TextStyle(color: colors.textSecondary),
-                        ),
+                        child: Text('还没有其他可收藏的歌单', style: TextStyle(color: colors.textSecondary)),
                       ),
                     )
                   else
@@ -157,17 +153,19 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
                         title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                         subtitle: Text('${p.trackCount} 首'),
                         trailing: account.inPlaylist(p.id, widget.song.id)
-                            ? AppIcon(Icons.check_circle_rounded, color: colors.accent)
-                            : AppIcon(Icons.add_circle_outline_rounded, color: colors.textSecondary),
-                        onTap: account.inPlaylist(p.id, widget.song.id) ? null : () async {
-                          Navigator.of(context).pop();
-                          try {
-                            await account.addToPlaylist(p, widget.song);
-                            AppScope.toast('已收藏到「${p.name}」');
-                          } catch (e) {
-                            AppScope.toast('收藏失败：$e');
-                          }
-                        },
+                            ? Icon(Icons.check_circle_rounded, color: colors.accent)
+                            : Icon(Icons.add_circle_outline_rounded, color: colors.textSecondary),
+                        onTap: account.inPlaylist(p.id, widget.song.id)
+                            ? null
+                            : () async {
+                                Navigator.of(context).pop();
+                                try {
+                                  await account.addToPlaylist(p, widget.song);
+                                  AppScope.toast('已收藏到「${p.name}」');
+                                } catch (e) {
+                                  AppScope.toast('收藏失败：$e');
+                                }
+                              },
                       ),
                 ],
               ),
@@ -319,7 +317,7 @@ class _SongMenu extends StatelessWidget {
                 subtitle: Text(song.artist),
                 trailing: IconButton(
                   tooltip: '复制歌名 / 歌手',
-                  icon: AppIcon(Icons.copy_rounded, color: context.colors.textSecondary),
+                  icon: Icon(Icons.copy_rounded, color: context.colors.textSecondary),
                   onPressed: () {
                     final nav = Navigator.of(context);
                     nav.pop();
@@ -330,7 +328,7 @@ class _SongMenu extends StatelessWidget {
               ),
               const Divider(),
               ListTile(
-                leading: AppIcon(Icons.graphic_eq_rounded, color: context.colors.textPrimary),
+                leading: Icon(Icons.graphic_eq_rounded, color: context.colors.textPrimary),
                 title: const Text('音质'),
                 subtitle: Text(
                   player.qualities.isEmpty ? '暂无可选音质' : '${player.qualities.length} 档可选',
@@ -342,7 +340,7 @@ class _SongMenu extends StatelessWidget {
                 onTap: player.qualities.isEmpty ? null : () => showQualitySheet(context),
               ),
               ListTile(
-                leading: AppIcon(Icons.lyrics_outlined, color: context.colors.textPrimary),
+                leading: Icon(Icons.lyrics_outlined, color: context.colors.textPrimary),
                 title: const Text('歌词来源'),
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -377,20 +375,20 @@ class _SongMenu extends StatelessWidget {
               ),
               if (lyrics.hasTranslation)
                 SwitchListTile(
-                  secondary: AppIcon(Icons.translate_rounded, color: context.colors.textPrimary),
+                  secondary: Icon(Icons.translate_rounded, color: context.colors.textPrimary),
                   title: const Text('显示翻译'),
                   value: settings.showTranslation,
                   onChanged: (v) => settings.showTranslation = v,
                 ),
               if (lyrics.hasRomaji)
                 SwitchListTile(
-                  secondary: AppIcon(Icons.abc_rounded, color: context.colors.textPrimary),
+                  secondary: Icon(Icons.abc_rounded, color: context.colors.textPrimary),
                   title: const Text('显示罗马音'),
                   value: settings.showRomaji,
                   onChanged: (v) => settings.showRomaji = v,
                 ),
               ListTile(
-                leading: AppIcon(Icons.av_timer_rounded, color: context.colors.textPrimary),
+                leading: Icon(Icons.av_timer_rounded, color: context.colors.textPrimary),
                 title: const Text('歌词偏移'),
                 subtitle: const Text('歌词和声音对不上时调整'),
                 trailing: Row(
@@ -399,7 +397,7 @@ class _SongMenu extends StatelessWidget {
                     IconButton(
                       onPressed: () => player.adjustLyricOffset(-_step),
                       tooltip: '歌词延后 0.5s',
-                      icon: const AppIcon(Icons.remove_rounded),
+                      icon: const Icon(Icons.remove_rounded),
                     ),
                     GestureDetector(
                       onTap: player.resetLyricOffset,
@@ -416,13 +414,13 @@ class _SongMenu extends StatelessWidget {
                     IconButton(
                       onPressed: () => player.adjustLyricOffset(_step),
                       tooltip: '歌词提前 0.5s',
-                      icon: const AppIcon(Icons.add_rounded),
+                      icon: const Icon(Icons.add_rounded),
                     ),
                   ],
                 ),
               ),
               ListTile(
-                leading: AppIcon(Icons.copy_rounded, color: context.colors.textPrimary),
+                leading: Icon(Icons.copy_rounded, color: context.colors.textPrimary),
                 title: const Text('复制当前歌词'),
                 enabled: active >= 0,
                 onTap: active < 0
@@ -439,7 +437,7 @@ class _SongMenu extends StatelessWidget {
                       },
               ),
               ListTile(
-                leading: AppIcon(Icons.checklist_rounded, color: context.colors.textPrimary),
+                leading: Icon(Icons.checklist_rounded, color: context.colors.textPrimary),
                 title: const Text('批量复制歌词'),
                 subtitle: const Text('也可以在歌词上长按'),
                 enabled: !lyrics.isEmpty,
@@ -459,7 +457,7 @@ class _SongMenu extends StatelessWidget {
               const Divider(),
               if (player.isRadio)
                 ListTile(
-                  leading: AppIcon(Icons.thumb_down_outlined, color: context.colors.textPrimary),
+                  leading: Icon(Icons.thumb_down_outlined, color: context.colors.textPrimary),
                   title: const Text('不喜欢这首'),
                   subtitle: const Text('私人 FM 不再推荐，并跳到下一首'),
                   onTap: () => then(() async {
@@ -473,7 +471,7 @@ class _SongMenu extends StatelessWidget {
                   }),
                 ),
               ListTile(
-                leading: AppIcon(Icons.playlist_add_rounded, color: context.colors.textPrimary),
+                leading: Icon(Icons.playlist_add_rounded, color: context.colors.textPrimary),
                 title: const Text('收藏到歌单'),
                 onTap: () {
                   final nav = Navigator.of(context);
@@ -483,7 +481,7 @@ class _SongMenu extends StatelessWidget {
               ),
               if (onWiki case final wiki?)
                 ListTile(
-                  leading: AppIcon(Icons.auto_stories_outlined, color: context.colors.textPrimary),
+                  leading: Icon(Icons.auto_stories_outlined, color: context.colors.textPrimary),
                   title: const Text('歌曲百科'),
                   subtitle: const Text('曲风、标签、相似歌曲；在播放页向左滑也能看到'),
                   onTap: () {
@@ -499,7 +497,7 @@ class _SongMenu extends StatelessWidget {
                 },
               ),
               ListTile(
-                leading: AppIcon(Icons.person_outline_rounded, color: context.colors.textPrimary),
+                leading: Icon(Icons.person_outline_rounded, color: context.colors.textPrimary),
                 title: const Text('查看歌手'),
                 subtitle: Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
                 enabled: song.artists.isNotEmpty,
@@ -510,7 +508,7 @@ class _SongMenu extends StatelessWidget {
                 },
               ),
               ListTile(
-                leading: AppIcon(Icons.album_outlined, color: context.colors.textPrimary),
+                leading: Icon(Icons.album_outlined, color: context.colors.textPrimary),
                 title: const Text('查看专辑'),
                 subtitle: Text(song.album, maxLines: 1, overflow: TextOverflow.ellipsis),
                 enabled: song.albumId != null,
@@ -521,7 +519,7 @@ class _SongMenu extends StatelessWidget {
                 },
               ),
               ListTile(
-                leading: AppIcon(Icons.bedtime_outlined, color: context.colors.textPrimary),
+                leading: Icon(Icons.bedtime_outlined, color: context.colors.textPrimary),
                 title: const Text('定时关闭'),
                 trailing: sleepAt == null
                     ? null
@@ -581,7 +579,7 @@ class _QualitySheetState extends State<_QualitySheet> {
               title: Text(info.quality.label),
               subtitle: Text(_describe(info, player.bitDepthOf(info.quality))),
               trailing: info.quality == player.quality
-                  ? AppIcon(Icons.check_rounded, color: context.colors.accent)
+                  ? Icon(Icons.check_rounded, color: context.colors.accent)
                   : null,
               onTap: () {
                 Navigator.of(context).pop();
@@ -669,7 +667,7 @@ class _QueueSheetState extends State<_QueueSheet> {
                     ),
                     subtitle: Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
                     trailing: current
-                        ? AppIcon(Icons.graphic_eq_rounded, color: context.colors.accent)
+                        ? Icon(Icons.graphic_eq_rounded, color: context.colors.accent)
                         : null,
                     onTap: () => player.jumpTo(i),
                     onLongPress: () => showCopySongSheet(context, s),
@@ -696,7 +694,7 @@ class _ListenTogetherTile extends StatelessWidget {
     return ListenableBuilder(
       listenable: listen,
       builder: (context, _) => ListTile(
-        leading: AppIcon(
+        leading: Icon(
           listen.active ? Icons.headphones_rounded : Icons.headphones_outlined,
           color: listen.active ? context.colors.accent : context.colors.textPrimary,
         ),

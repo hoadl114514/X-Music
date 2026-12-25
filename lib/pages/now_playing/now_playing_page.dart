@@ -7,15 +7,13 @@ import '../../data/models.dart';
 import '../../state/account_controller.dart';
 import '../../state/player_controller.dart';
 import '../../theme/app_theme.dart';
-import '../../theme/miuix_theme.dart';
+
 import '../../theme/highlight_color.dart';
-import '../../widgets/backdrop_color.dart';
 import '../../widgets/copy_sheet.dart';
 import '../../widgets/cover_art.dart';
 import '../../widgets/flow_background.dart';
 import '../../widgets/image_viewer.dart';
-import '../../widgets/miuix_widgets.dart';
-import '../../widgets/motion.dart';
+
 import '../../widgets/round_icon_button.dart';
 import '../../widgets/share.dart';
 import '../listen_together_page.dart';
@@ -24,7 +22,6 @@ import 'lyrics_view.dart';
 import 'player_controls.dart';
 import 'song_menu.dart';
 import 'song_wiki_view.dart';
-import '../../widgets/miuix_symbols.dart';
 
 /// 从底部滑出的页面路由。
 Route<void> slideUpRoute(Widget page) => PageRouteBuilder<void>(
@@ -44,23 +41,16 @@ Route<void> slideUpRoute(Widget page) => PageRouteBuilder<void>(
 );
 
 /// 打开播放页；[showLyrics] 为 true 时直接显示歌词。
-///
-/// Miuix 风格下继承主界面的浅色 / 深色双色主题（卡片化双色播放页）；
-/// Material 3 风格下保持原来的沉浸式暗色主题。
 Future<void> openNowPlaying(BuildContext context, {bool showLyrics = false}) {
-  final miuix = context.miuix != null;
   final page = NowPlayingPage(initialLyrics: showLyrics);
   return Navigator.of(context).push(
-    slideUpRoute(miuix ? page : Theme(data: _immersive, child: page)),
+    slideUpRoute(
+      Theme(data: AppTheme.fromSeed(context.scheme.primary, Brightness.dark), child: page),
+    ),
   );
 }
 
-final _immersive = AppTheme.immersive();
-
 /// 全屏播放页：竖屏为三页左右滑动（百科 ← 封面 → 歌词），横屏自动切换为左右分栏（左封面控制、右歌词/百科）。
-///
-/// Miuix 风格下为双色卡片化布局：浅灰 / 纯黑底色叠加柔和的封面微光，
-/// 顶部用分段胶囊切换三页，底部控制区收进一张 28dp 超椭圆卡片，歌词和百科也用卡片承托。
 class NowPlayingPage extends StatefulWidget {
   const NowPlayingPage({super.key, this.initialLyrics = false});
 
@@ -72,7 +62,6 @@ class NowPlayingPage extends StatefulWidget {
 
 class _NowPlayingPageState extends State<NowPlayingPage> {
   static const _hPad = EdgeInsets.symmetric(horizontal: 24);
-  static const _miuixPad = EdgeInsets.symmetric(horizontal: 16);
 
   // 从左到右：百科、封面、歌词。右滑看百科，左滑看歌词。
   static const _wikiPage = 0;
@@ -122,29 +111,22 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     final song = player.current;
     if (song == null) return Scaffold(backgroundColor: context.colors.background);
 
-    final m = context.miuix;
-    final miuix = m != null;
-    final pad = miuix ? _miuixPad : _hPad;
+    const pad = _hPad;
     final size = MediaQuery.sizeOf(context);
     final landscape = size.width > size.height && size.width >= 560;
 
-    final controlsBlock = miuix
-        ? Padding(
-            padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
-            child: _MiuixControlCard(song: song),
-          )
-        : const Padding(
-            padding: _hPad,
-            child: Column(
-              children: [
-                SeekBar(),
-                SizedBox(height: 4),
-                _QualityPill(),
-                SizedBox(height: 12),
-                _Controls(),
-              ],
-            ),
-          );
+    const controlsBlock = Padding(
+      padding: _hPad,
+      child: Column(
+        children: [
+          SeekBar(),
+          SizedBox(height: 4),
+          _QualityPill(),
+          SizedBox(height: 12),
+          _Controls(),
+        ],
+      ),
+    );
 
     final body = SafeArea(
       // 左右留白放在每一页里面而不是整个页面外面：PageView 占满屏宽，
@@ -158,7 +140,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
           : Column(
               children: [
                 Padding(
-                  padding: miuix ? const EdgeInsets.symmetric(horizontal: 12) : _hPad,
+                  padding: _hPad,
                   child: _TopBar(
                     controller: _pages,
                     onSelectPage: _goTo,
@@ -186,12 +168,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                     ],
                   ),
                 ),
-                if (!miuix) ...[
-                  const SizedBox(height: 8),
-                  _PageDots(controller: _pages, count: 3),
-                  const SizedBox(height: 8),
-                ] else
-                  const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 ClipRect(
                   clipper: _ControlsClipper(clipBottom: _controlsHidden),
                   child: AnimatedAlign(
@@ -208,23 +185,19 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                 ),
                 // 在一起听房间里时显示一起听条。不在房间时，封面页留一段空白方便拇指按；
                 // 百科页和歌词页没有播放控制，不留空白，内容一直铺到底。
-                ListenTogetherBar(
-                  idleGap: _controlsHidden ? 0 : ListenTogetherBar.defaultIdleGap,
-                ),
+                ListenTogetherBar(idleGap: _controlsHidden ? 0 : ListenTogetherBar.defaultIdleGap),
               ],
             ),
     );
 
     return Scaffold(
-      backgroundColor: miuix ? Theme.of(context).scaffoldBackgroundColor : Colors.black,
+      backgroundColor: Colors.black,
       body: GestureDetector(
         // 歌词列表、进度条自己的拖动优先；这里只接空白处的快速下滑。
         onVerticalDragEnd: (d) {
           if ((d.primaryVelocity ?? 0) > 700) Navigator.of(context).maybePop();
         },
-        child: miuix
-            ? _MiuixPlayerBackdrop(palette: player.palette, child: body)
-            : FlowBackground(palette: player.palette, imageUrl: song.coverUrl, child: body),
+        child: FlowBackground(palette: player.palette, imageUrl: song.coverUrl, child: body),
       ),
     );
   }
@@ -246,104 +219,8 @@ class _ControlsClipper extends CustomClipper<Rect> {
   bool shouldReclip(_ControlsClipper oldClipper) => oldClipper.clipBottom != clipBottom;
 }
 
-/// Miuix 双色播放页背景：浅色下在 #F7F7F7 顶部叠一层柔和的封面主色扩散渐变；
-/// 深色下在纯黑顶部透出低饱和封面微光。换歌时平滑过渡。
-class _MiuixPlayerBackdrop extends StatelessWidget {
-  const _MiuixPlayerBackdrop({required this.palette, required this.child});
-
-  final List<Color> palette;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final bg = Theme.of(context).scaffoldBackgroundColor;
-    final tint = backdropColorFor(palette);
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 500),
-      curve: Curves.easeOutCubic,
-      decoration: BoxDecoration(
-        color: bg,
-        gradient: RadialGradient(
-          center: const Alignment(0, -0.78),
-          radius: 1.25,
-          colors: [
-            tint.withValues(alpha: dark ? 0.34 : 0.24),
-            tint.withValues(alpha: dark ? 0.14 : 0.09),
-            tint.withValues(alpha: 0),
-          ],
-          stops: const [0, 0.48, 1],
-        ),
-      ),
-      child: child,
-    );
-  }
-}
-
-/// Miuix 封面页底部的统一控制卡片：28dp 超椭圆半透明卡片，收拢歌名、进度条、音质胶囊和主控。
-class _MiuixControlCard extends StatelessWidget {
-  const _MiuixControlCard({required this.song, this.compact = false});
-
-  final Song song;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = context.miuix!;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final radius = compact ? 22.0 : 28.0;
-    final shape = miuixSquircle(radius);
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: m.card.withValues(alpha: dark ? 0.88 : 0.92),
-        shape: miuixSquircle(
-          radius,
-          side: BorderSide(
-            color: dark
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.white.withValues(alpha: 0.9),
-            width: 0.8,
-          ),
-        ),
-        shadows: [
-          BoxShadow(
-            color: dark
-                ? Colors.black.withValues(alpha: 0.42)
-                : Colors.black.withValues(alpha: 0.07),
-            blurRadius: compact ? 18 : 24,
-            offset: Offset(0, compact ? 6 : 8),
-          ),
-        ],
-      ),
-      child: ClipPath(
-        clipper: ShapeBorderClipper(shape: shape),
-        child: Padding(
-          padding: compact
-              ? const EdgeInsets.fromLTRB(16, 12, 16, 12)
-              : const EdgeInsets.fromLTRB(20, 20, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _TitleRow(song: song, large: true, compact: compact),
-              SizedBox(height: compact ? 8 : 16),
-              const SeekBar(center: _QualityPill()),
-              SizedBox(height: compact ? 8 : 18),
-              _Controls(compact: compact),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 横屏播放页布局：左栏封面与控制卡片，右栏歌词 / 歌曲百科（顶栏右侧胶囊切换）。
 class _LandscapeBody extends StatelessWidget {
-  const _LandscapeBody({
-    required this.song,
-    required this.showWiki,
-    required this.onSelectWiki,
-  });
+  const _LandscapeBody({required this.song, required this.showWiki, required this.onSelectWiki});
 
   final Song song;
   final bool showWiki;
@@ -351,18 +228,12 @@ class _LandscapeBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final miuix = m != null;
-    final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final player = PlayerScope.of(context);
     final playing = player.isPlaying;
-    final iconColor = miuix ? scheme.onSurface : Colors.white70;
-    final subtitleColor = miuix ? m.summary : Colors.white60;
-    final radius = miuix ? 18.0 : 12.0;
-    final shadowAlpha = miuix
-        ? (dark ? (playing ? 0.45 : 0.25) : (playing ? 0.18 : 0.10))
-        : (playing ? 0.40 : 0.22);
+    final iconColor = Colors.white70;
+    final subtitleColor = Colors.white60;
+    final radius = 12.0;
+    final shadowAlpha = (playing ? 0.40 : 0.22);
 
     const lyrics = ShaderMask(
       shaderCallback: _fadeEdges,
@@ -373,7 +244,7 @@ class _LandscapeBody extends StatelessWidget {
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(miuix ? 12 : 20, 4, miuix ? 12 : 20, 2),
+          padding: EdgeInsets.fromLTRB(20, 4, 20, 2),
           child: SizedBox(
             height: 44,
             child: Row(
@@ -419,7 +290,7 @@ class _LandscapeBody extends StatelessWidget {
         ),
         Expanded(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(miuix ? 16 : 24, 4, miuix ? 16 : 24, 12),
+            padding: EdgeInsets.fromLTRB(24, 4, 24, 12),
             child: Row(
               children: [
                 Expanded(
@@ -447,27 +318,16 @@ class _LandscapeBody extends StatelessWidget {
                                   curve: playing ? Curves.easeOutBack : Curves.easeOutCubic,
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 500),
-                                    decoration: miuix
-                                        ? ShapeDecoration(
-                                            shape: miuixSquircle(radius),
-                                            shadows: [
-                                              BoxShadow(
-                                                color: Colors.black.withValues(alpha: shadowAlpha),
-                                                offset: Offset(0, playing ? 14 : 8),
-                                                blurRadius: playing ? 30 : 16,
-                                              ),
-                                            ],
-                                          )
-                                        : BoxDecoration(
-                                            borderRadius: BorderRadius.circular(radius),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: Colors.black.withValues(alpha: shadowAlpha),
-                                                offset: Offset(0, playing ? 14 : 8),
-                                                blurRadius: playing ? 28 : 14,
-                                              ),
-                                            ],
-                                          ),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(radius),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(alpha: shadowAlpha),
+                                          offset: Offset(0, playing ? 14 : 8),
+                                          blurRadius: playing ? 28 : 14,
+                                        ),
+                                      ],
+                                    ),
                                     child: CoverArt(
                                       palette: song.palette,
                                       seed: song.id,
@@ -482,19 +342,16 @@ class _LandscapeBody extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      if (miuix)
-                        _MiuixControlCard(song: song, compact: true)
-                      else
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _TitleRow(song: song, large: true, compact: true),
-                            const SizedBox(height: 6),
-                            const SeekBar(center: _QualityPill()),
-                            const SizedBox(height: 8),
-                            const _Controls(compact: true),
-                          ],
-                        ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _TitleRow(song: song, large: true, compact: true),
+                          const SizedBox(height: 6),
+                          const SeekBar(center: _QualityPill()),
+                          const SizedBox(height: 8),
+                          const _Controls(compact: true),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -510,13 +367,7 @@ class _LandscapeBody extends StatelessWidget {
                                 blendMode: BlendMode.dstIn,
                                 child: SongWikiView(song: song),
                               )
-                            : (miuix
-                                  ? const MiuixCard(
-                                      radius: 24,
-                                      padding: EdgeInsets.symmetric(horizontal: 20),
-                                      child: lyrics,
-                                    )
-                                  : lyrics),
+                            : (lyrics),
                       ),
                       const ListenTogetherBar(idleGap: 0),
                     ],
@@ -543,17 +394,10 @@ class _LandscapeRightTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final trackColor = m != null
-        ? scheme.onSurface.withValues(alpha: dark ? 0.10 : 0.06)
-        : Colors.white.withValues(alpha: 0.12);
-    final thumbColor = m != null
-        ? (dark ? const Color(0xFF2D2D2D) : Colors.white)
-        : Colors.white.withValues(alpha: 0.22);
-    final activeColor = m != null ? scheme.onSurface : Colors.white;
-    final idleColor = m != null ? m.summary : Colors.white70;
+    final trackColor = Colors.white.withValues(alpha: 0.12);
+    final thumbColor = Colors.white.withValues(alpha: 0.22);
+    final activeColor = Colors.white;
+    final idleColor = Colors.white70;
 
     return DecoratedBox(
       decoration: ShapeDecoration(color: trackColor, shape: const StadiumBorder()),
@@ -573,15 +417,7 @@ class _LandscapeRightTabs extends StatelessWidget {
                 decoration: ShapeDecoration(
                   color: thumbColor,
                   shape: const StadiumBorder(),
-                  shadows: m != null
-                      ? [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: dark ? 0.30 : 0.08),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
+                  shadows: null,
                 ),
               ),
             ),
@@ -633,131 +469,6 @@ class _LandscapeRightTabs extends StatelessWidget {
   }
 }
 
-/// 封面 / 歌词三页的位置指示（Material 3 沉浸模式下使用）。
-class _PageDots extends StatelessWidget {
-  const _PageDots({required this.controller, required this.count});
-
-  final PageController controller;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        final page = controller.hasClients && controller.position.haveDimensions
-            ? controller.page ?? controller.initialPage.toDouble()
-            : controller.initialPage.toDouble();
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (var i = 0; i < count; i++)
-              Container(
-                width: 6 + 8 * (1 - (page - i).abs()).clamp(0.0, 1.0),
-                height: 6,
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                decoration: BoxDecoration(
-                  color: Color.lerp(
-                    Colors.white24,
-                    Colors.white70,
-                    (1 - (page - i).abs()).clamp(0.0, 1.0),
-                  ),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// Miuix 顶栏分段胶囊：百科 | 封面 | 歌词，随 PageView 滑动高亮，也可直接点击切换。
-class _MiuixSegmentedTabs extends StatelessWidget {
-  const _MiuixSegmentedTabs({required this.controller, required this.onSelect});
-
-  final PageController controller;
-  final ValueChanged<int> onSelect;
-
-  static const _labels = ['百科', '封面', '歌词'];
-  static const _slotWidth = 50.0;
-  static const _inset = 3.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = context.miuix!;
-    final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final trackColor = scheme.onSurface.withValues(alpha: dark ? 0.10 : 0.06);
-    final thumbColor = dark ? const Color(0xFF2D2D2D) : Colors.white;
-
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        final page = controller.hasClients && controller.position.haveDimensions
-            ? (controller.page ?? controller.initialPage.toDouble()).clamp(0.0, 2.0)
-            : controller.initialPage.toDouble();
-        final active = page.round();
-        return DecoratedBox(
-          decoration: ShapeDecoration(color: trackColor, shape: const StadiumBorder()),
-          child: SizedBox(
-            width: _slotWidth * _labels.length + _inset * 2,
-            height: 32,
-            child: Stack(
-              children: [
-                Positioned(
-                  left: _inset + _slotWidth * page,
-                  top: _inset,
-                  bottom: _inset,
-                  width: _slotWidth,
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: thumbColor,
-                      shape: const StadiumBorder(),
-                      shadows: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: dark ? 0.30 : 0.08),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: _inset),
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < _labels.length; i++)
-                        SizedBox(
-                          width: _slotWidth,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => onSelect(i),
-                            child: Center(
-                              child: Text(
-                                _labels[i],
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: i == active ? FontWeight.w600 : FontWeight.w500,
-                                  color: i == active ? scheme.onSurface : m.summary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
 class _TopBar extends StatelessWidget {
   const _TopBar({required this.controller, required this.onSelectPage, required this.onWiki});
 
@@ -769,107 +480,25 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
     final scheme = Theme.of(context).colorScheme;
-    final iconColor = m != null ? scheme.onSurface : Colors.white70;
-    final handleColor = m != null ? scheme.onSurface.withValues(alpha: 0.18) : Colors.white38;
-    final queueTitle = PlayerScope.of(context).queueTitle;
-
-    if (m != null) {
-      return Column(
-        children: [
-          const SizedBox(height: 6),
-          Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(color: handleColor, borderRadius: BorderRadius.circular(2)),
-          ),
-          const SizedBox(height: 4),
-          // 用 Stack 保证三段胶囊始终视觉居中，不受左右按钮数量不对称的影响。
-          SizedBox(
-            height: 44,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: RoundIconButton(
-                    icon: Icons.keyboard_arrow_down_rounded,
-                    onPressed: Navigator.of(context).maybePop,
-                    tooltip: '收起',
-                    color: iconColor,
-                    iconSize: 28,
-                  ),
-                ),
-                _MiuixSegmentedTabs(controller: controller, onSelect: onSelectPage),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      RoundIconButton(
-                        icon: Icons.share_outlined,
-                        onPressed: () {
-                          final song = PlayerScope.read(context).current;
-                          if (song != null) shareSong(song);
-                        },
-                        tooltip: '分享',
-                        color: iconColor,
-                        iconSize: 21,
-                      ),
-                      RoundIconButton(
-                        icon: Icons.more_horiz_rounded,
-                        onPressed: () => showSongMenu(context, onWiki: onWiki),
-                        tooltip: '更多',
-                        color: iconColor,
-                        iconSize: 24,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (queueTitle.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                queueTitle,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11.5, color: m.summary),
-              ),
-            ),
-        ],
-      );
-    }
-
+    final queue = PlayerScope.of(context).queueTitle;
     return Column(
       children: [
-        const SizedBox(height: 6),
-        // 下拉提示条。
-        Container(
-          width: 36,
-          height: 5,
-          decoration: BoxDecoration(color: handleColor, borderRadius: BorderRadius.circular(3)),
-        ),
         Row(
           children: [
             RoundIconButton(
               icon: Icons.keyboard_arrow_down_rounded,
               onPressed: Navigator.of(context).maybePop,
               tooltip: '收起',
-              color: Colors.white70,
-              iconSize: 28,
+              color: Colors.white,
             ),
             Expanded(
               child: Text(
-                queueTitle,
-                textAlign: TextAlign.center,
+                queue,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, color: Colors.white70),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
               ),
             ),
             RoundIconButton(
@@ -879,24 +508,55 @@ class _TopBar extends StatelessWidget {
                 if (song != null) shareSong(song);
               },
               tooltip: '分享',
-              color: Colors.white70,
-              iconSize: 22,
+              color: Colors.white,
             ),
             RoundIconButton(
               icon: Icons.more_horiz_rounded,
               onPressed: () => showSongMenu(context, onWiki: onWiki),
               tooltip: '更多',
-              color: Colors.white70,
-              iconSize: 24,
+              color: Colors.white,
             ),
           ],
+        ),
+        AnimatedBuilder(
+          animation: controller,
+          builder: (context, _) {
+            final selected = controller.hasClients && controller.position.haveDimensions
+                ? controller.page?.round() ?? controller.initialPage
+                : controller.initialPage;
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (final (i, label) in const ['百科', '封面', '歌词'].indexed)
+                  Semantics(
+                    selected: selected == i,
+                    child: TextButton(
+                      onPressed: () => onSelectPage(i),
+                      style: TextButton.styleFrom(
+                        foregroundColor: selected == i ? Colors.white : Colors.white60,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(label),
+                          const SizedBox(height: 3),
+                          CircleAvatar(
+                            radius: 3,
+                            backgroundColor: selected == i ? scheme.primary : Colors.transparent,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ],
     );
   }
 }
 
-/// 封面页：大封面（Miuix 下歌名歌手合并在下方控制卡片里；沉浸模式下放在封面下方）。
 class _CoverPane extends StatelessWidget {
   const _CoverPane({required this.song, required this.onTapCover});
 
@@ -906,19 +566,16 @@ class _CoverPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final playing = PlayerScope.of(context).isPlaying;
-    final miuix = context.miuix != null;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final radius = miuix ? 22.0 : 14.0;
-    final shadowAlpha = miuix
-        ? (dark ? (playing ? 0.50 : 0.28) : (playing ? 0.16 : 0.10))
-        : (playing ? 0.45 : 0.25);
+
+    final radius = 14.0;
+    final shadowAlpha = (playing ? 0.45 : 0.25);
 
     return Column(
       children: [
         Expanded(
           child: Center(
             child: Padding(
-              padding: miuix ? const EdgeInsets.fromLTRB(16, 6, 16, 14) : EdgeInsets.zero,
+              padding: EdgeInsets.zero,
               child: GestureDetector(
                 onTap: onTapCover,
                 onLongPress: song.coverUrl == null
@@ -928,32 +585,21 @@ class _CoverPane extends StatelessWidget {
                   tag: 'now-playing-cover',
                   child: AnimatedScale(
                     // 暂停时封面缩小一点，播放时弹回。
-                    scale: playing ? 1 : (miuix ? 0.88 : 0.86),
+                    scale: playing ? 1 : (0.86),
                     duration: const Duration(milliseconds: 500),
                     curve: playing ? Curves.easeOutBack : Curves.easeOutCubic,
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 500),
-                      decoration: miuix
-                          ? ShapeDecoration(
-                              shape: miuixSquircle(radius),
-                              shadows: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: shadowAlpha),
-                                  offset: Offset(0, playing ? (dark ? 20 : 14) : 8),
-                                  blurRadius: playing ? (dark ? 44 : 32) : 18,
-                                ),
-                              ],
-                            )
-                          : BoxDecoration(
-                              borderRadius: BorderRadius.circular(radius),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: shadowAlpha),
-                                  offset: Offset(0, playing ? 18 : 8),
-                                  blurRadius: playing ? 40 : 20,
-                                ),
-                              ],
-                            ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(radius),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: shadowAlpha),
+                            offset: Offset(0, playing ? 18 : 8),
+                            blurRadius: playing ? 40 : 20,
+                          ),
+                        ],
+                      ),
                       child: CoverArt(
                         palette: song.palette,
                         seed: song.id,
@@ -967,22 +613,14 @@ class _CoverPane extends StatelessWidget {
             ),
           ),
         ),
-        if (!miuix) ...[
-          const SizedBox(height: 16),
-          _TitleRow(song: song, large: true),
-        ],
+        ...[const SizedBox(height: 16), _TitleRow(song: song, large: true)],
       ],
     );
   }
 }
 
-/// 歌词页与百科页共用的顶部小封面头栏：Miuix 下用 20dp 超椭圆卡片承托。
 class _MiniHeader extends StatelessWidget {
-  const _MiniHeader({
-    required this.song,
-    required this.onTap,
-    this.viewable = false,
-  });
+  const _MiniHeader({required this.song, required this.onTap, this.viewable = false});
 
   final Song song;
   final VoidCallback onTap;
@@ -990,32 +628,24 @@ class _MiniHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final miuix = context.miuix != null;
     Widget cover = CoverArt(
       palette: song.palette,
       seed: song.id,
       imageUrl: song.coverUrl,
-      radius: miuix ? 12 : 6,
-      shadow: miuix ? null : AppShadows.medium,
+      radius: 6,
+      shadow: AppShadows.medium,
     );
     if (viewable) {
       cover = ViewableImage(url: song.coverUrl, title: song.title, child: cover);
     }
     final row = Row(
       children: [
-        SizedBox.square(dimension: miuix ? 48 : 52, child: cover),
+        SizedBox.square(dimension: 52, child: cover),
         const SizedBox(width: 12),
         Expanded(child: _TitleRow(song: song, large: false)),
       ],
     );
-    if (miuix) {
-      return MiuixCard(
-        radius: 20,
-        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-        onTap: onTap,
-        child: row,
-      );
-    }
+
     return GestureDetector(onTap: onTap, behavior: HitTestBehavior.opaque, child: row);
   }
 }
@@ -1029,7 +659,6 @@ class _LyricsPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final miuix = context.miuix != null;
     const lyrics = ShaderMask(
       // 上下边缘淡出。
       shaderCallback: _fadeEdges,
@@ -1040,22 +669,13 @@ class _LyricsPane extends StatelessWidget {
       children: [
         const SizedBox(height: 4),
         _MiniHeader(song: song, onTap: onTapHeader, viewable: true),
-        SizedBox(height: miuix ? 10 : 8),
+        SizedBox(height: 8),
         Expanded(
-          child: miuix
-              ? const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
-                  child: MiuixCard(
-                    radius: 24,
-                    padding: EdgeInsets.symmetric(horizontal: 18),
-                    child: lyrics,
-                  ),
-                )
-              : const ShaderMask(
-                  shaderCallback: _fadeEdges,
-                  blendMode: BlendMode.dstIn,
-                  child: LyricsView(fontSize: 28, anchor: 0.25, depth: true),
-                ),
+          child: const ShaderMask(
+            shaderCallback: _fadeEdges,
+            blendMode: BlendMode.dstIn,
+            child: LyricsView(fontSize: 28, anchor: 0.25, depth: true),
+          ),
         ),
       ],
     );
@@ -1071,12 +691,11 @@ class _WikiPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final miuix = context.miuix != null;
     return Column(
       children: [
         const SizedBox(height: 4),
         _MiniHeader(song: song, onTap: onTapHeader),
-        SizedBox(height: miuix ? 6 : 0),
+        SizedBox(height: 0),
         Expanded(
           child: ShaderMask(
             shaderCallback: _fadeEdges,
@@ -1114,15 +733,11 @@ class _TitleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final miuix = m != null;
     final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final saved = large && AccountScope.of(context).isSaved(song.id);
-    final titleColor = miuix ? scheme.onSurface : Colors.white;
-    final artistColor = miuix ? m.summary : Colors.white60;
-    final iconColor = miuix ? scheme.onSurface : Colors.white;
-    final subtleBg = scheme.onSurface.withValues(alpha: dark ? 0.10 : 0.06);
+    final titleColor = Colors.white;
+    final artistColor = Colors.white60;
+    final iconColor = Colors.white;
 
     return Row(
       children: [
@@ -1140,7 +755,7 @@ class _TitleRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: large ? (compact ? 18 : 22) : (miuix ? 15.5 : 17),
+                    fontSize: large ? (compact ? 18 : 22) : (17),
                     fontWeight: FontWeight.w700,
                     color: titleColor,
                   ),
@@ -1153,7 +768,7 @@ class _TitleRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: large ? (compact ? 13 : (miuix ? 15 : 16)) : 13,
+                      fontSize: large ? (compact ? 13 : (16)) : 13,
                       color: artistColor,
                     ),
                   ),
@@ -1169,10 +784,9 @@ class _TitleRow extends StatelessWidget {
             icon: saved ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded,
             tooltip: saved ? '已收藏，管理歌单' : '收藏到歌单',
             color: saved ? scheme.primary : iconColor,
-            filled: miuix,
-            background: miuix ? subtleBg : null,
-            size: compact ? 40 : (miuix ? 46 : 42),
-            iconSize: compact ? 24 : (miuix ? 28 : 25),
+            background: null,
+            size: compact ? 40 : (42),
+            iconSize: compact ? 24 : (25),
             onPressed: () => showAddToPlaylistSheet(context, song),
           ),
         ] else ...[
@@ -1205,8 +819,6 @@ class _QualityPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final scheme = Theme.of(context).colorScheme;
     final player = PlayerScope.of(context);
     final q = player.quality;
     final label = [
@@ -1214,29 +826,26 @@ class _QualityPill extends StatelessWidget {
       if (player.trial != null) '试听',
     ].join(' · ');
     final quality = Material(
-      color: m != null ? scheme.primaryContainer : Colors.white.withValues(alpha: 0.12),
+      color: Colors.white.withValues(alpha: 0.12),
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: player.qualities.isEmpty ? null : () => showQualitySheet(context),
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: m != null ? 11 : 10, vertical: m != null ? 4 : 3),
+          padding: EdgeInsets.symmetric(horizontal: 10, vertical: 3),
           child: Text(
             label,
             style: TextStyle(
-              fontSize: m != null ? 11.5 : 11,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.5,
-              color: m != null ? scheme.primary : Colors.white70,
+              color: Colors.white70,
             ),
           ),
         ),
       ),
     );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [quality, const _HighlightPill()],
-    );
+    return Row(mainAxisSize: MainAxisSize.min, children: [quality, const _HighlightPill()]);
   }
 }
 
@@ -1265,12 +874,20 @@ class _HighlightPill extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(active ? Icons.equalizer_rounded : Icons.bolt_rounded,
-                      size: 14, color: active ? foreground : color),
+                  Icon(
+                    active ? Icons.equalizer_rounded : Icons.bolt_rounded,
+                    size: 14,
+                    color: active ? foreground : color,
+                  ),
                   const SizedBox(width: 2),
-                  Text(active ? '高潮中' : '跳高潮',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700,
-                          color: active ? foreground : color)),
+                  Text(
+                    active ? '高潮中' : '跳高潮',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: active ? foreground : color,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1288,10 +905,6 @@ class _Controls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.miuix;
-    final miuix = m != null;
-    final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final player = PlayerScope.of(context);
     final mode = player.playMode;
     final radio = player.isRadio;
@@ -1301,43 +914,20 @@ class _Controls extends StatelessWidget {
       PlayMode.shuffle => (Icons.shuffle_rounded, mode.label),
       PlayMode.one => (Icons.repeat_one_rounded, mode.label),
     };
-    final secondaryColor = miuix ? m.summary : Colors.white70;
-    final primaryIconColor = miuix ? scheme.onSurface : Colors.white;
-    final skipBg = scheme.onSurface.withValues(alpha: dark ? 0.10 : 0.06);
+    final secondaryColor = Colors.white70;
 
     Widget skipButton({
       required IconData icon,
       required VoidCallback onPressed,
       required String tooltip,
     }) {
-      if (!miuix) {
-        return RoundIconButton(
-          icon: icon,
-          onPressed: onPressed,
-          tooltip: tooltip,
-          color: Colors.white,
-          size: compact ? 48 : 60,
-          iconSize: compact ? 32 : 40,
-        );
-      }
-      final shape = miuixSquircle(compact ? 14 : 18);
-      return Tooltip(
-        message: tooltip,
-        child: PressScale(
-          child: SizedBox.square(
-            dimension: compact ? 42 : 54,
-            child: Material(
-              color: skipBg,
-              shape: shape,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onPressed,
-                customBorder: shape,
-                child: AppIcon(icon, size: compact ? 26 : 32, color: primaryIconColor),
-              ),
-            ),
-          ),
-        ),
+      return RoundIconButton(
+        icon: icon,
+        onPressed: onPressed,
+        tooltip: tooltip,
+        color: Colors.white,
+        size: compact ? 48 : 60,
+        iconSize: compact ? 32 : 40,
       );
     }
 
@@ -1349,8 +939,8 @@ class _Controls extends StatelessWidget {
           onPressed: player.cyclePlayMode,
           tooltip: label,
           color: secondaryColor,
-          size: compact ? 40 : (miuix ? 48 : 44),
-          iconSize: compact ? 21 : (miuix ? 25 : 22),
+          size: compact ? 40 : (44),
+          iconSize: compact ? 21 : (22),
         ),
         skipButton(icon: Icons.skip_previous_rounded, onPressed: player.previous, tooltip: '上一首'),
         PlayPauseButton(size: compact ? 50 : 76),
@@ -1360,8 +950,8 @@ class _Controls extends StatelessWidget {
           onPressed: () => showQueueSheet(context),
           tooltip: '播放列表',
           color: secondaryColor,
-          size: compact ? 40 : (miuix ? 48 : 44),
-          iconSize: compact ? 21 : (miuix ? 25 : 22),
+          size: compact ? 40 : (44),
+          iconSize: compact ? 21 : (22),
         ),
       ],
     );

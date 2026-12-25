@@ -13,7 +13,6 @@ void main() {
     expect(settings.showHighlights && settings.highlightLyrics, isTrue);
     expect(settings.highlightPill, isFalse);
     settings
-      ..miuixAccent = const Color(0xff001122)
       ..seedColor = const Color(0xff334455)
       ..highlightColor = const Color(0xff667788)
       ..highlightLyrics = false
@@ -26,24 +25,27 @@ void main() {
     expect((await AppSettings.load()).highlightColor, isNull);
     saved.highlightColor = AppSettings.highlightGold;
     expect((await AppSettings.load()).highlightColor, AppSettings.highlightGold);
-    expect(saved.miuixAccent, const Color(0xff001122));
     expect(saved.seedColor, const Color(0xff334455));
   });
 
   testWidgets('cover follows artwork and picker validates HEX before saving', (tester) async {
     Color? selected;
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: CustomColorButton(
-          initial: Colors.blue,
-          selected: false,
-          onSelected: (color) => selected = color,
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomColorButton(
+            initial: Colors.blue,
+            selected: false,
+            onSelected: (color) => selected = color,
+          ),
         ),
       ),
-    ));
+    );
     final context = tester.element(find.byType(CustomColorButton));
-    expect(coverHighlight(context, const [Colors.black, Colors.red]),
-        isNot(coverHighlight(context, const [Colors.black, Colors.blue])));
+    expect(
+      coverHighlight(context, const [Colors.black, Colors.red]),
+      isNot(coverHighlight(context, const [Colors.black, Colors.blue])),
+    );
     await tester.tap(find.byType(CustomColorButton));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'xyz');

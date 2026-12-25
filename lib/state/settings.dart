@@ -7,7 +7,6 @@ import '../audio/audio_cache.dart';
 import '../audio/audio_output.dart';
 import '../data/models.dart';
 import '../theme/app_theme.dart';
-import '../theme/miuix_theme.dart';
 
 /// 本地设置，写入 SharedPreferences。
 ///
@@ -35,11 +34,6 @@ class AppSettings extends ChangeNotifier {
   static const _kAudioCacheLimit = 'audio_cache_limit';
   static const _kDeviceId = 'device_id';
   static const _kThemeMode = 'theme_mode';
-  static const _kUiStyle = 'ui_style';
-  static const _kMiuixAccent = 'miuix_accent';
-  static const _kMiuixDynamic = 'miuix_dynamic_color';
-  static const _kMiuixBlurNav = 'miuix_blur_nav';
-  static const _kMiuixSlide = 'miuix_slide_transition';
   static const _kDynamicColor = 'dynamic_color';
   static const _kSeedColor = 'seed_color';
   static const _kMobileQuality = 'mobile_quality';
@@ -209,10 +203,6 @@ class AppSettings extends ChangeNotifier {
   int get audioCacheLimit => _prefs.getInt(_kAudioCacheLimit) ?? AudioCache.defaultLimit;
   set audioCacheLimit(int v) => _set(() => _prefs.setInt(_kAudioCacheLimit, v < 0 ? 0 : v));
 
-  /// 界面风格，默认 Miuix；设置里可以换回 Material 3。
-  UiStyle get uiStyle => UiStyle.byName(_prefs.getString(_kUiStyle));
-  set uiStyle(UiStyle v) => _set(() => _prefs.setString(_kUiStyle, v.name));
-
   bool get showHighlights => _prefs.getBool('show_highlights') ?? true;
   set showHighlights(bool v) => _set(() => _prefs.setBool('show_highlights', v));
 
@@ -235,32 +225,16 @@ class AppSettings extends ChangeNotifier {
   set highlightColor(Color? v) =>
       _set(() => _prefs.setInt('highlight_color', v?.toARGB32() ?? _followCover));
 
-  /// Miuix 的强调色，默认樱花粉。和 Material 3 的 [seedColor] 分开保存。
-  Color get miuixAccent => Color(_prefs.getInt(_kMiuixAccent) ?? MiuixTheme.sakura.toARGB32());
-  set miuixAccent(Color v) => _set(() => _prefs.setInt(_kMiuixAccent, v.toARGB32()));
-
-  /// Miuix 的强调色跟随壁纸（Android 12+），默认关闭。
-  bool get miuixDynamicColor => _prefs.getBool(_kMiuixDynamic) ?? false;
-  set miuixDynamicColor(bool v) => _set(() => _prefs.setBool(_kMiuixDynamic, v));
-
-  /// Miuix 底栏半透明并模糊后面的内容，默认开。关掉是不透明底色。
-  bool get miuixBlurNav => _prefs.getBool(_kMiuixBlurNav) ?? true;
-  set miuixBlurNav(bool v) => _set(() => _prefs.setBool(_kMiuixBlurNav, v));
-
-  /// Miuix 翻页用侧滑推入（可从左边缘滑回），默认开；关掉用 Material 的淡入转场。
-  bool get miuixSlideTransition => _prefs.getBool(_kMiuixSlide) ?? true;
-  set miuixSlideTransition(bool v) => _set(() => _prefs.setBool(_kMiuixSlide, v));
-
   /// 浅色 / 深色 / 跟随系统，默认跟随系统。
   AppThemeMode get themeMode => AppThemeMode.byName(_prefs.getString(_kThemeMode));
   set themeMode(AppThemeMode v) => _set(() => _prefs.setString(_kThemeMode, v.name));
 
   /// 动态取色：Android 12 及以上按壁纸取色。系统不支持时自动改用 [seedColor]。
-  bool get dynamicColor => _prefs.getBool(_kDynamicColor) ?? true;
+  bool get dynamicColor => _prefs.getBool(_kDynamicColor) ?? false;
   set dynamicColor(bool v) => _set(() => _prefs.setBool(_kDynamicColor, v));
 
-  /// 不用动态取色时的种子色，默认樱花粉。
-  Color get seedColor => Color(_prefs.getInt(_kSeedColor) ?? AppTheme.sakura.toARGB32());
+  /// 不用动态取色时的种子色，默认信号红。
+  Color get seedColor => Color(_prefs.getInt(_kSeedColor) ?? AppTheme.signal.toARGB32());
   set seedColor(Color v) => _set(() => _prefs.setInt(_kSeedColor, v.toARGB32()));
 
   /// SharedPreferences 的 set 会先更新内存缓存再异步落盘，所以读到的值立即是新的。

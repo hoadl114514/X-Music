@@ -4,14 +4,13 @@ import '../../app/app.dart';
 import '../../data/models.dart';
 import '../../shell/player_bar.dart';
 import '../../theme/app_theme.dart';
-import '../../theme/miuix_theme.dart';
+
 import '../../widgets/app_dialog.dart';
-import '../../widgets/miuix_widgets.dart';
+
 import '../../widgets/playlist_card.dart';
 import '../../widgets/scroll_hiding_header.dart';
 import '../library/track_list_view.dart';
 import 'new_songs_page.dart';
-import '../../widgets/miuix_symbols.dart';
 
 /// 发现：三个标签，歌单广场、排行榜、最新音乐。
 class DiscoverPage extends StatelessWidget {
@@ -21,30 +20,13 @@ class DiscoverPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final miuix = context.miuix != null;
-    final tabBar = miuix
-        ? Padding(
-            padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
-            child: SizedBox(
-              height: 40,
-              child: TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                padding: EdgeInsets.zero,
-                labelPadding: const EdgeInsets.symmetric(horizontal: 14),
-                labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                unselectedLabelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-                tabs: [for (final t in tabs) Tab(text: t)],
-              ),
-            ),
-          )
-        : TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            labelStyle: Theme.of(context).textTheme.titleMedium,
-            tabs: [for (final t in tabs) Tab(text: t)],
-          );
+    final tabBar = TabBar(
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      labelStyle: Theme.of(context).textTheme.titleMedium,
+      tabs: [for (final t in tabs) Tab(text: t)],
+    );
     return DefaultTabController(
       length: tabs.length,
       child: Column(
@@ -162,9 +144,8 @@ class _PlaylistSquareState extends State<_PlaylistSquare> with AutomaticKeepAliv
   Widget build(BuildContext context) {
     super.build(context);
     final scheme = context.scheme;
-    final m = context.miuix;
-    final miuix = m != null;
-    final hPad = miuix ? 12.0 : 16.0;
+
+    final hPad = 16.0;
     final error = _error;
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
@@ -176,22 +157,22 @@ class _PlaylistSquareState extends State<_PlaylistSquare> with AutomaticKeepAliv
         child: CustomScrollView(
           slivers: [
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(hPad, miuix ? 8 : 16, hPad, miuix ? 12 : 16),
+              padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 16),
               sliver: SliverToBoxAdapter(
                 child: Row(
                   children: [
                     ActionChip(
                       onPressed: _pickCategory,
-                      shape: miuix ? miuixSquircle(12) : const StadiumBorder(),
+                      shape: const StadiumBorder(),
                       side: BorderSide.none,
-                      backgroundColor: miuix ? m.card : scheme.surfaceContainerHigh,
+                      backgroundColor: scheme.surfaceContainerHigh,
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                       label: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(_cat == _all ? '全部歌单' : _cat),
                           const SizedBox(width: 4),
-                          const AppIcon(Icons.chevron_right_rounded, size: 20),
+                          const Icon(Icons.chevron_right_rounded, size: 20),
                         ],
                       ),
                     ),
@@ -329,8 +310,8 @@ class _ToplistsState extends State<_Toplists> with AutomaticKeepAliveClientMixin
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final miuix = context.miuix != null;
-    final hPad = miuix ? 12.0 : 16.0;
+
+    final hPad = 16.0;
     return FutureBuilder<List<Playlist>>(
       future: _future,
       builder: (context, snap) {
@@ -342,7 +323,7 @@ class _ToplistsState extends State<_Toplists> with AutomaticKeepAliveClientMixin
           child: CustomScrollView(
             slivers: [
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(hPad, miuix ? 8 : 16, hPad, 24 + floatingBarsInset(context)),
+                padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 24 + floatingBarsInset(context)),
                 sliver: SliverPlaylistGrid(playlists: tops),
               ),
             ],

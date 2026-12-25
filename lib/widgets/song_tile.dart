@@ -7,7 +7,6 @@ import '../theme/app_theme.dart';
 import '../pages/library/song_actions.dart';
 import 'copy_sheet.dart';
 import 'cover_art.dart';
-import 'miuix_symbols.dart';
 
 /// 歌曲列表的一行。正在播放的那首标题高亮；长按选择复制歌名或歌手。
 class SongTile extends StatelessWidget {
@@ -60,7 +59,7 @@ class SongTile extends StatelessWidget {
             if (selected case final checked?)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: AppIcon(
+                child: Icon(
                   checked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
                   color: checked ? context.colors.accent : context.colors.textMuted,
                 ),
@@ -136,7 +135,7 @@ class SongTile extends StatelessWidget {
               IconButton(
                 tooltip: '更多',
                 visualDensity: VisualDensity.compact,
-                icon: AppIcon(Icons.more_vert_rounded, color: context.colors.textSecondary),
+                icon: Icon(Icons.more_vert_rounded, color: context.colors.textSecondary),
                 onPressed: () => showSongActions(context, song, onRemove: onRemove),
               ),
           ],

@@ -9,11 +9,11 @@ import '../pages/library/library_page.dart';
 import '../pages/music/discover_page.dart';
 import '../pages/search_page.dart';
 import '../state/player_controller.dart';
-import '../theme/miuix_theme.dart';
+
 import '../widgets/motion.dart';
 import 'destinations.dart';
 import 'page_visit.dart';
-import 'pill_nav_bar.dart';
+import 'music_navigation.dart';
 import 'player_bar.dart';
 import 'top_bar.dart';
 
@@ -34,12 +34,9 @@ class _AppShellState extends State<AppShell> {
   /// 每个页面被切回来的次数，见 [PageVisit]。
   final _visits = <Destination, int>{};
 
-  /// 当前所在的底部标签。
-  int _tab = 0;
   final _searchKey = GlobalKey<SearchPageState>();
   StreamSubscription<String>? _notices;
 
-  /// Miuix 顶栏的收起程度（0–1），跟着当前页面的滚动距离走。
   final _collapse = ValueNotifier<double>(0);
 
   /// 每个页面最后的滚动距离，切回来时顶栏恢复到对应的收起程度。
@@ -103,7 +100,7 @@ class _AppShellState extends State<AppShell> {
     // 从别的页面切回已经建过的页面：通知它刷新。
     if (d != _current && !_visited.add(d)) _visits[d] = (_visits[d] ?? 0) + 1;
     _current = d;
-    _tab = Destination.tabs.indexOf(d);
+
     _syncCollapse();
   });
 
@@ -125,20 +122,8 @@ class _AppShellState extends State<AppShell> {
     ),
   );
 
-  /// Material 3：顶栏在内容上面，不悬浮。
-  Widget _materialBody() => Column(
-    children: [
-      // 搜索页自带搜索栏，不再显示大标题。
-      if (_current != Destination.search) TopBar(title: _current.shortLabel),
-      // 没显示的页面留在后台（动画暂停），只建进过的。
-      // 切标签时新页面淡入并轻微放大（M3 fade through）。
-      Expanded(child: _pages()),
-    ],
-  );
-
-  /// Miuix：顶栏悬浮在内容上方，内容从它下面滚过去；顶栏高度通过 MediaQuery 的顶部 padding
-  /// 告诉页面（见 [topBarsInset]）。滚动时顶栏收起成小标题并变成毛玻璃。
-  Widget _miuixBody(BuildContext context) {
+  /// 告诉页面（见 [topBarsInset]）。滚动时顶栏收起成小标题并变成实色。
+  Widget _body(BuildContext context) {
     final showTop = _current != Destination.search;
     final mq = MediaQuery.of(context);
     return NotificationListener<ScrollUpdateNotification>(
@@ -148,7 +133,7 @@ class _AppShellState extends State<AppShell> {
           Positioned.fill(
             child: MediaQuery(
               data: mq.copyWith(
-                padding: mq.padding.copyWith(top: showTop ? TopBar.miuixExpandedHeight : 0),
+                padding: mq.padding.copyWith(top: showTop ? TopBar.expandedHeight : 0),
               ),
               child: _pages(),
             ),
@@ -185,21 +170,12 @@ class _AppShellState extends State<AppShell> {
           bottom: false,
           // 用 Scaffold 给 body 的 MediaQuery（已经去掉键盘高度、加上底栏高度），
           // 不能用外面的 context：那样键盘高度会被算两次，内容区被压扁。
-          child: Builder(
-            builder: (context) => context.miuix != null ? _miuixBody(context) : _materialBody(),
-          ),
+          child: Builder(builder: (context) => _body(context)),
         ),
         // 内容延伸到播放条和底栏下面，两者悬浮在内容上方。
         extendBody: true,
         bottomNavigationBar: FloatingBottomBar(
-          navigation: PillNavBar(
-            selectedIndex: _tab,
-            onTap: (i) => _go(Destination.tabs[i]),
-            items: [
-              for (final d in Destination.tabs)
-                PillNavItem(icon: d.outlinedIcon, selectedIcon: d.icon, label: d.shortLabel),
-            ],
-          ),
+          navigation: MusicNavigation(selected: _current, onSelect: _go),
         ),
       ),
     );
