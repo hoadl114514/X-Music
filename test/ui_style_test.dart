@@ -23,7 +23,7 @@ void main() {
   });
 
   testWidgets('home collapses and theme settings update the navigation', (tester) async {
-    tester.view.physicalSize = const Size(400, 860);
+    tester.view.physicalSize = const Size(400, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final f = await fakeServices();
@@ -35,16 +35,21 @@ void main() {
     }
 
     await settle();
-    expect(find.byType(SignalMark), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(TopBar), matching: find.byType(SignalMark)),
+      findsOneWidget,
+    );
     expect(tester.getTopLeft(find.text('每日推荐')).dy, tester.getTopLeft(find.text('我喜欢的音乐')).dy);
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
     await settle();
     expect(tester.widget<TopBar>(find.byType(TopBar)).collapse, greaterThan(0));
     for (final label in ['更多', '设置', '主题设置']) {
+      if (label == '主题设置') await tester.scrollUntilVisible(find.text(label), 200);
       await tester.tap(label == '更多' ? find.byTooltip(label) : find.text(label));
       await settle();
     }
     expect(find.text('界面风格'), findsNothing);
+    await tester.ensureVisible(find.byTooltip('薄荷绿').first);
     await tester.tap(find.byTooltip('薄荷绿').first);
     await settle();
     expect(f.services.settings.seedColor, const Color(0xFF4CAF7D));
