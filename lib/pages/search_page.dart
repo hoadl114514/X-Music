@@ -111,7 +111,7 @@ class SearchPageState extends State<SearchPage> {
     final scaffold = Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: !widget.embedded,
-        titleSpacing: widget.embedded ? (12) : 0,
+        titleSpacing: widget.embedded ? 12 : 0,
         title: SizedBox(
           height: 44,
           child: TextField(

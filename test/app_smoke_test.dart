@@ -195,6 +195,31 @@ void main() {
     expect(find.textContaining('网易云 · 逐字 · 翻译'), findsOneWidget);
   });
 
+  testWidgets('歌词跟随不越过目标，手动浏览停止三秒后恢复', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byTooltip('歌词'));
+    await settle(tester);
+    final player = tester.widget<NeteaseClientApp>(find.byType(NeteaseClientApp)).services.player;
+    final line = find.text('第3行翻译');
+    final scroll = Scrollable.of(tester.element(line)).position;
+    await player.seek(const Duration(seconds: 16));
+    await tester.pump();
+    final start = scroll.pixels;
+    var last = start;
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(scroll.pixels, greaterThanOrEqualTo(last - 0.01));
+      last = scroll.pixels;
+    }
+    expect(last, greaterThan(start));
+    await tester.drag(line, const Offset(0, -90));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(scroll.pixels, greaterThan(last));
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(scroll.pixels, closeTo(last, 1));
+  });
+
   testWidgets('long-press a lyric line to copy it or batch-select lines', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.byTooltip('歌词'));

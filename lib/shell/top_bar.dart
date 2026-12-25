@@ -82,7 +82,22 @@ class _MoreMenu extends StatelessWidget {
       value: value,
       height: 56,
       padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Text(label, style: style),
+      child: Row(
+        children: [
+          Icon(
+            switch (value) {
+              _MenuItem.recognize => Icons.graphic_eq_rounded,
+              _MenuItem.listenTogether => Icons.headphones_outlined,
+              _MenuItem.settings => Icons.tune_rounded,
+              _MenuItem.account => Icons.person_outline_rounded,
+            },
+            color: scheme.onSurfaceVariant,
+            size: 21,
+          ),
+          const SizedBox(width: 12),
+          Flexible(child: Text(label, style: style)),
+        ],
+      ),
     );
     final entries = [
       item(_MenuItem.recognize, '听歌识曲'),
@@ -99,9 +114,9 @@ class _MoreMenu extends StatelessWidget {
       color: scheme.surfaceContainerHighest,
       // 不要投影：深色下投影是一圈黑边，靠细描边和底色区分层级。
       elevation: 0,
-      constraints: const BoxConstraints(minWidth: 160),
+      constraints: const BoxConstraints(minWidth: 186),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.sheet),
+        borderRadius: BorderRadius.circular(AppRadius.panel),
         side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
       ),
       onSelected: (v) => _onSelected(context, v),

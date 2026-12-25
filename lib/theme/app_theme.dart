@@ -179,6 +179,7 @@ abstract final class AppTheme {
   static const transition = Duration(milliseconds: 520);
 
   static const signal = Color(0xFFFF493E);
+  static const likedPalette = [Color(0xFF1ED760), Color(0xFF105937), Color(0xFF1F1A3A)];
   static const sakura = Color(0xFFF5A3C7);
 
   /// 设置里可选的种子色（关掉动态取色时用）。

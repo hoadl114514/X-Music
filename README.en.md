@@ -40,6 +40,7 @@ Download the latest signed Android APK from [Releases](https://github.com/hoadl1
 ## UI & Interaction Design
 
 - **Interface** — Quick mixes, album artwork, a dot-matrix waveform and a high-contrast mini player. Choose light, dark or system appearance, custom accents or Android wallpaper colors.
+- **Cover colors** — Enable “跟随专辑封面” in Theme Settings to tint backgrounds, cards and controls during playback. Missing artwork falls back to your wallpaper or chosen accent.
 - **Portrait Lock + Landscape Now Playing**: Main screens and subpages stay locked to portrait so accidental rotation won't disrupt browsing; opening Now Playing unlocks rotation and switches to a split two-column landscape layout (cover & controls on the left, lyrics / song wiki toggle on the right).
 
 ---
@@ -54,6 +55,7 @@ Download the latest signed Android APK from [Releases](https://github.com/hoadl1
 
 ### Multi-Source Word-by-Word Lyrics & Song Wiki
 - **Three-Source Scheduler**: Supports NetEase (YRC word-by-word / LRC line-by-line), [AMLL Hub](https://beta.amllhub.bikonoo.com/) (TTML word-by-word with background vocals, right-aligned duets, furigana, and sections), and QQ Music (client-side QRC decryption), with toggles for translations & romaji, customizable source priority, manual source switching, and lyric offset adjustment.
+- **Lyric timing** — Open More → 精细校准 to fine-tune in 50 ms increments. The total combines the saved song/source correction, a global correction, and an Android Bluetooth correction keyed by the reported output name. Devices sharing a name share their correction.
 - **Smooth Scrolling & Copy**: Word-by-word highlighting, frame-smooth scrolling, and breathing interlude dots; long-press a line to copy or multi-select lines (with optional translation / romaji), plus long-press copying for titles and artists.
 - **Song Wiki**: Swipe right on Now Playing (or tap **Wiki** at the top) to browse genres, tags, language, BPM, awards, similar tracks, artist info, and related playlists.
 

@@ -150,7 +150,7 @@ class _QrLoginState extends State<_QrLogin> with AutomaticKeepAliveClientMixin {
             height: 220,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: key == null || _error != null ? context.colors.card : Colors.white,
               borderRadius: BorderRadius.circular(AppRadius.panel),
             ),
             child: _error != null
@@ -158,7 +158,7 @@ class _QrLoginState extends State<_QrLogin> with AutomaticKeepAliveClientMixin {
                     child: Text(
                       _error!,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.black54),
+                      style: TextStyle(color: context.colors.textSecondary),
                     ),
                   )
                 : key == null

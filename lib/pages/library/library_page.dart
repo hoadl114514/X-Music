@@ -78,7 +78,7 @@ class _LibraryPageState extends State<LibraryPage> {
         if (!p.isLikedList && !account.isOwn(p) && !account.isShared(p)) p,
     ];
 
-    final hPad = MediaQuery.sizeOf(context).width < 600 ? (16.0) : 24.0;
+    final hPad = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
 
     List<Widget> playlistSection(List<Widget> tiles, String empty) {
       return tiles.isEmpty ? [_Empty(empty)] : tiles;
@@ -90,7 +90,7 @@ class _LibraryPageState extends State<LibraryPage> {
       child: ListView(
         padding: EdgeInsets.fromLTRB(
           0,
-          (12) + topBarsInset(context),
+          12 + topBarsInset(context),
           0,
           32 + floatingBarsInset(context),
         ),
@@ -286,7 +286,7 @@ class _LikedCard extends StatelessWidget {
         SizedBox(
           width: 72,
           child: CoverArt(
-            palette: const [Color(0xFF1ED760), Color(0xFF105937), Color(0xFF1F1A3A)],
+            palette: AppTheme.likedPalette,
             seed: 'liked',
             imageUrl: p?.coverUrl,
             fallbackImage: p == null ? null : playlistCoverFallback(context, p),
@@ -303,7 +303,14 @@ class _LikedCard extends StatelessWidget {
                 children: [
                   Icon(Icons.favorite_rounded, size: 20, color: context.colors.accent),
                   const SizedBox(width: 8),
-                  Text('我喜欢的音乐', style: Theme.of(context).textTheme.titleMedium),
+                  Expanded(
+                    child: Text(
+                      '我喜欢的音乐',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -314,7 +321,7 @@ class _LikedCard extends StatelessWidget {
             ],
           ),
         ),
-        Icon(Icons.chevron_right_rounded, size: null, color: context.colors.textMuted),
+        Icon(Icons.chevron_right_rounded, color: context.colors.textMuted),
       ],
     );
 

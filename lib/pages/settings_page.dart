@@ -344,13 +344,13 @@ class _HighlightSwatches extends StatelessWidget {
             onTap: () => settings.highlightColor = null,
             ring: ring,
           ),
-          for (final i in [0, 4, 3, 7, 6, 5, 2, 1])
+          for (final (name, color) in colors)
             _AccentDot(
-              name: colors[i].$1,
-              color: colors[i].$2,
-              selected: selected == colors[i].$2,
+              name: name,
+              color: color,
+              selected: selected == color,
               enabled: true,
-              onTap: () => settings.highlightColor = colors[i].$2,
+              onTap: () => settings.highlightColor = color,
               ring: ring,
             ),
           CustomColorButton(

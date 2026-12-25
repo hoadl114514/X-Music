@@ -23,7 +23,6 @@ import 'music/daily_songs_page.dart';
 import 'now_playing/now_playing_page.dart';
 
 const _dailyPalette = [Color(0xFF171717), Color(0xFFB51B16), Color(0xFFFF6554)];
-const _likedPalette = [Color(0xFF1ED760), Color(0xFF105937), Color(0xFF1F1A3A)];
 
 /// 首页：每日推荐、我喜欢、私人 FM、根据你喜爱的歌曲推荐、推荐歌单。
 class HomePage extends StatelessWidget {
@@ -35,14 +34,14 @@ class HomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
 
-    final hPad = width < 600 ? (16.0) : 24.0;
+    final hPad = width < 600 ? 16.0 : 24.0;
     final account = AccountScope.of(context);
 
     return Scrollbar(
       child: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(hPad, (12) + topBarsInset(context), hPad, 0),
+            padding: EdgeInsets.fromLTRB(hPad, 12 + topBarsInset(context), hPad, 0),
             sliver: SliverList.list(
               children: [
                 // 首屏逐块入场：问候语、快捷卡片、推荐依次从下方滑上来。
@@ -58,7 +57,7 @@ class HomePage extends StatelessWidget {
                             ? '${account.likedPlaylist?.trackCount ?? 0} 首'
                             : '登录后查看',
                         icon: Icons.favorite_rounded,
-                        palette: _likedPalette,
+                        palette: AppTheme.likedPalette,
                         seed: 'liked',
 
                         // 「我喜欢」歌单的封面就是最近喜欢的第一首歌的封面。
@@ -317,8 +316,6 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
                     children: [
                       IconButton(
                         tooltip: '换一批',
-                        visualDensity: null,
-                        iconSize: null,
                         color: actionColor,
                         onPressed: _refresh,
                         icon: const Icon(Icons.refresh_rounded),
@@ -326,16 +323,12 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
                       if (!narrow && columns > visible) ...[
                         IconButton(
                           tooltip: '上一页',
-                          visualDensity: null,
-                          iconSize: null,
                           color: actionColor,
                           onPressed: () => _turn(-1, visible, columns),
                           icon: const Icon(Icons.chevron_left_rounded),
                         ),
                         IconButton(
                           tooltip: '下一页',
-                          visualDensity: null,
-                          iconSize: null,
                           color: actionColor,
                           onPressed: () => _turn(1, visible, columns),
                           icon: const Icon(Icons.chevron_right_rounded),
@@ -414,7 +407,6 @@ class _RadarCard extends StatelessWidget {
     const radius = AppRadius.card;
     return PressScale(
       child: InkWell(
-        customBorder: null,
         borderRadius: BorderRadius.circular(radius),
         onTap: () =>
             Navigator.of(context)
@@ -610,7 +602,7 @@ class _RcmdBadge extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
         decoration: BoxDecoration(
-          color: filled ? scheme.tertiaryContainer : null,
+          color: filled ? scheme.primaryContainer : null,
           border: Border.all(
             color: filled ? Colors.transparent : scheme.primary.withValues(alpha: 0.7),
           ),
@@ -623,7 +615,7 @@ class _RcmdBadge extends StatelessWidget {
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w600,
-            color: filled ? scheme.onTertiaryContainer : scheme.primary,
+            color: filled ? scheme.onPrimaryContainer : scheme.primary,
             height: 1.3,
           ),
         ),

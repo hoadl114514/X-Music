@@ -105,7 +105,7 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
                     leading: SizedBox(
                       width: 44,
                       child: CoverArt(
-                        palette: const [Color(0xFFE85A9A), Color(0xFF6A4BC4), Color(0xFF1F1A3A)],
+                        palette: AppTheme.likedPalette,
                         seed: 'liked',
                         imageUrl: likedPlaylist?.coverUrl,
                         fallbackImage: likedPlaylist == null

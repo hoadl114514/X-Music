@@ -371,7 +371,7 @@ class _LandscapeBody extends StatelessWidget {
                                 blendMode: BlendMode.dstIn,
                                 child: SongWikiView(song: song),
                               )
-                            : (lyrics),
+                            : lyrics,
                       ),
                       const ListenTogetherBar(idleGap: 0),
                     ],
@@ -418,11 +418,7 @@ class _LandscapeRightTabs extends StatelessWidget {
               bottom: _inset,
               width: _slotWidth,
               child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: thumbColor,
-                  shape: const StadiumBorder(),
-                  shadows: null,
-                ),
+                decoration: ShapeDecoration(color: thumbColor, shape: const StadiumBorder()),
               ),
             ),
             Padding(
@@ -589,7 +585,7 @@ class _CoverPane extends StatelessWidget {
                   tag: 'now-playing-cover',
                   child: AnimatedScale(
                     // 暂停时封面缩小一点，播放时弹回。
-                    scale: playing ? 1 : (0.86),
+                    scale: playing ? 1 : 0.86,
                     duration: const Duration(milliseconds: 500),
                     curve: playing ? Curves.easeOutBack : Curves.easeOutCubic,
                     child: AnimatedContainer(
@@ -753,7 +749,7 @@ class _TitleRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: large ? (compact ? 18 : 22) : (17),
+                    fontSize: large ? (compact ? 18 : 22) : 17,
                     fontWeight: FontWeight.w700,
                     color: titleColor,
                   ),
@@ -766,7 +762,7 @@ class _TitleRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: large ? (compact ? 13 : (16)) : 13,
+                      fontSize: large ? (compact ? 13 : 16) : 13,
                       color: artistColor,
                     ),
                   ),
@@ -782,9 +778,8 @@ class _TitleRow extends StatelessWidget {
             icon: saved ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded,
             tooltip: saved ? '已收藏，管理歌单' : '收藏到歌单',
             color: saved ? scheme.primary : iconColor,
-            background: null,
-            size: compact ? 40 : (42),
-            iconSize: compact ? 24 : (25),
+            size: compact ? 40 : 42,
+            iconSize: compact ? 24 : 25,
             onPressed: () => showAddToPlaylistSheet(context, song),
           ),
         ] else ...[
@@ -937,8 +932,8 @@ class _Controls extends StatelessWidget {
           onPressed: player.cyclePlayMode,
           tooltip: label,
           color: secondaryColor,
-          size: compact ? 40 : (44),
-          iconSize: compact ? 21 : (22),
+          size: compact ? 40 : 44,
+          iconSize: compact ? 21 : 22,
         ),
         skipButton(icon: Icons.skip_previous_rounded, onPressed: player.previous, tooltip: '上一首'),
         PlayPauseButton(size: compact ? 50 : 76),
@@ -948,8 +943,8 @@ class _Controls extends StatelessWidget {
           onPressed: () => showQueueSheet(context),
           tooltip: '播放列表',
           color: secondaryColor,
-          size: compact ? 40 : (44),
-          iconSize: compact ? 21 : (22),
+          size: compact ? 40 : 44,
+          iconSize: compact ? 21 : 22,
         ),
       ],
     );
