@@ -193,6 +193,15 @@ void main() {
     await settle(tester);
     expect(find.text('+0.5s'), findsOneWidget);
     expect(find.textContaining('网易云 · 逐字 · 翻译'), findsOneWidget);
+
+    final keepAwake = find.widgetWithText(SwitchListTile, '播放页屏幕常亮');
+    await tester.ensureVisible(keepAwake);
+    await tester.pump();
+    expect(tester.widget<SwitchListTile>(keepAwake).value, isFalse);
+    await tester.tap(keepAwake);
+    await settle(tester);
+    expect(tester.widget<SwitchListTile>(keepAwake).value, isTrue);
+    expect(find.textContaining('网易云 · 逐字 · 翻译'), findsOneWidget);
   });
 
   testWidgets('歌词跟随不越过目标，手动浏览停止三秒后恢复', (tester) async {
