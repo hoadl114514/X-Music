@@ -62,7 +62,7 @@ class _SeekBarState extends State<SeekBar> {
               // 让轨道和下面的时间左右对齐。
               padding: EdgeInsets.zero,
             ),
-            child: child,
+            child: child!,
           ),
           child: SizedBox(
             height: 24,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'motion.dart';
 
 /// 圆形图标按钮。[filled] 为 true 时带底色（播放键、窗口按钮之类）。
 class RoundIconButton extends StatelessWidget {
@@ -27,6 +28,12 @@ class RoundIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final glyph = Icon(
+      icon,
+      key: ValueKey(icon),
+      size: iconSize ?? size * 0.5,
+      color: color ?? (filled ? context.colors.textPrimary : context.colors.textSecondary),
+    );
     final button = SizedBox.square(
       dimension: size,
       child: Material(
@@ -36,14 +43,18 @@ class RoundIconButton extends StatelessWidget {
         child: InkWell(
           onTap: onPressed,
           hoverColor: Colors.white.withValues(alpha: 0.08),
-          child: Icon(
-            icon,
-            size: iconSize ?? size * 0.5,
-            color: color ?? (filled ? context.colors.textPrimary : context.colors.textSecondary),
-          ),
+          child: MediaQuery.disableAnimationsOf(context)
+              ? glyph
+              : AnimatedSwitcher(
+                  duration: Durations.short4,
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: glyph,
+                ),
         ),
       ),
     );
-    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+    final interactive = onPressed == null ? button : PressScale(scale: 0.93, child: button);
+    return tooltip == null ? interactive : Tooltip(message: tooltip!, child: interactive);
   }
 }

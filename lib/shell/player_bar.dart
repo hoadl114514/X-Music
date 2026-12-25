@@ -51,7 +51,9 @@ class PlayerBar extends StatelessWidget {
           background: accent,
           foreground: onAccent,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 400),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 400),
             height: height,
             decoration: ShapeDecoration(
               color: card,
@@ -358,25 +360,20 @@ class _SwipeToSkipState extends State<_SwipeToSkip> with SingleTickerProviderSta
     final dx = _offset.value;
     final v = d.primaryVelocity ?? 0;
     final span = _width + _gap;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
     final toNext = (dx <= -_width * _fraction || v <= -_velocity) && dx < 0;
     final toPrevious = (dx >= _width * _fraction || v >= _velocity) && dx > 0;
     if (toNext && (widget.next != null || _canFetchNext)) {
       _committed = -1;
       unawaited(HapticFeedback.selectionClick());
-      await _offset.animateTo(
-        -span,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-      );
+      await _offset.animateTo(-span, duration: duration, curve: Curves.easeOut);
       widget.onNext();
     } else if (toPrevious && widget.previous != null) {
       _committed = 1;
       unawaited(HapticFeedback.selectionClick());
-      await _offset.animateTo(
-        span,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-      );
+      await _offset.animateTo(span, duration: duration, curve: Curves.easeOut);
       widget.onPrevious();
     } else {
       _settle();
@@ -393,8 +390,13 @@ class _SwipeToSkipState extends State<_SwipeToSkip> with SingleTickerProviderSta
     });
   }
 
-  void _settle() =>
-      _offset.animateTo(0, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
+  void _settle() => _offset.animateTo(
+    0,
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220),
+    curve: Curves.easeOutCubic,
+  );
 
   @override
   Widget build(BuildContext context) {

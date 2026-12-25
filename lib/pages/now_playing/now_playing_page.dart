@@ -13,7 +13,7 @@ import '../../widgets/copy_sheet.dart';
 import '../../widgets/cover_art.dart';
 import '../../widgets/flow_background.dart';
 import '../../widgets/image_viewer.dart';
-
+import '../../widgets/motion.dart';
 import '../../widgets/round_icon_button.dart';
 import '../../widgets/share.dart';
 import '../listen_together_page.dart';
@@ -24,9 +24,9 @@ import 'song_menu.dart';
 import 'song_wiki_view.dart';
 
 /// 从底部滑出的页面路由。
-Route<void> slideUpRoute(Widget page) => PageRouteBuilder<void>(
-  transitionDuration: const Duration(milliseconds: 380),
-  reverseTransitionDuration: const Duration(milliseconds: 300),
+Route<void> slideUpRoute(Widget page, {bool still = false}) => PageRouteBuilder<void>(
+  transitionDuration: still ? Duration.zero : const Duration(milliseconds: 380),
+  reverseTransitionDuration: still ? Duration.zero : const Duration(milliseconds: 300),
   pageBuilder: (_, _, _) => page,
   transitionsBuilder: (context, animation, _, child) => SlideTransition(
     position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(
@@ -53,6 +53,7 @@ Future<void> openNowPlaying(BuildContext context, {bool showLyrics = false}) {
           child: page,
         ),
       ),
+      still: MediaQuery.disableAnimationsOf(context),
     ),
   );
 }
@@ -374,13 +375,16 @@ class _LandscapeBody extends StatelessWidget {
                   child: Column(
                     children: [
                       Expanded(
-                        child: showWiki
-                            ? ShaderMask(
-                                shaderCallback: _fadeEdges,
-                                blendMode: BlendMode.dstIn,
-                                child: SongWikiView(song: song),
-                              )
-                            : lyrics,
+                        child: FadeThrough(
+                          trigger: showWiki,
+                          child: showWiki
+                              ? ShaderMask(
+                                  shaderCallback: _fadeEdges,
+                                  blendMode: BlendMode.dstIn,
+                                  child: SongWikiView(song: song),
+                                )
+                              : lyrics,
+                        ),
                       ),
                       const ListenTogetherBar(idleGap: 0),
                     ],
@@ -798,37 +802,40 @@ class _TitleRow extends StatelessWidget {
       children: [
         Expanded(
           // 长按歌名 / 歌手选择复制哪个。
-          child: GestureDetector(
-            onLongPress: () => showCopySongSheet(context, song),
-            behavior: HitTestBehavior.opaque,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  song.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: large ? (compact ? 18 : 22) : 17,
-                    fontWeight: FontWeight.w700,
-                    color: titleColor,
-                  ),
-                ),
-                SizedBox(height: compact ? 2 : 3),
-                GestureDetector(
-                  onTap: song.artists.isEmpty ? null : () => _openArtist(context),
-                  child: Text(
-                    song.artist,
+          child: FadeThrough(
+            trigger: song.id,
+            child: GestureDetector(
+              onLongPress: () => showCopySongSheet(context, song),
+              behavior: HitTestBehavior.opaque,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    song.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: large ? (compact ? 13 : 16) : 13,
-                      color: artistColor,
+                      fontSize: large ? (compact ? 18 : 22) : 17,
+                      fontWeight: FontWeight.w700,
+                      color: titleColor,
                     ),
                   ),
-                ),
-              ],
+                  SizedBox(height: compact ? 2 : 3),
+                  GestureDetector(
+                    onTap: song.artists.isEmpty ? null : () => _openArtist(context),
+                    child: Text(
+                      song.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: large ? (compact ? 13 : 16) : 13,
+                        color: artistColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
