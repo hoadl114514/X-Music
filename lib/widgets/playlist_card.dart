@@ -38,7 +38,7 @@ class SliverPlaylistGrid extends StatelessWidget {
     return SliverLayoutBuilder(
       builder: (context, c) {
         // 按宽度算列数和格子高度：封面正方形 + 间距 + 两行标题，避免固定宽高比导致溢出。
-        final spacing = 16.0;
+        const spacing = 16.0;
         const titleHeight = 10 + 14 * 1.4 * 2 + 4;
         final columns = ((c.crossAxisExtent + spacing) / (140 + spacing)).floor().clamp(2, 6);
         final cell = (c.crossAxisExtent - spacing * (columns - 1)) / columns;
@@ -65,7 +65,7 @@ class PlaylistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = AppRadius.panel;
+    const radius = AppRadius.panel;
     void open() =>
         Navigator.of(context)
             .push(MaterialPageRoute<void>(builder: (_) => PlaylistPage(playlist: playlist)));
@@ -142,7 +142,7 @@ class PlaylistCard extends StatelessWidget {
                 ],
               ),
             ),
-            SizedBox(height: 10),
+            const SizedBox(height: 10),
             Text(
               playlist.name,
               maxLines: 2,

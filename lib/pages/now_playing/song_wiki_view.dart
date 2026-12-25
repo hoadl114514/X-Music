@@ -66,7 +66,7 @@ class _SongWikiViewState extends State<SongWikiView> {
         }
         final wiki = snap.data;
         if (wiki == null) {
-          return Center(child: CircularProgressIndicator(color: Colors.white70));
+          return const Center(child: CircularProgressIndicator(color: Colors.white70));
         }
         return ListView(
           padding: const EdgeInsets.only(top: 8, bottom: 20),
@@ -116,7 +116,7 @@ class _Message extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(text, style: TextStyle(color: Colors.white60)),
+          Text(text, style: const TextStyle(color: Colors.white60)),
           ?action,
         ],
       ),
@@ -150,9 +150,9 @@ class _Fact extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final labelColor = Colors.white60;
+    const labelColor = Colors.white60;
     final chipBg = Colors.white.withValues(alpha: 0.12);
-    final chipFg = Colors.white;
+    const chipFg = Colors.white;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
@@ -244,8 +244,8 @@ class _SimilarCardState extends State<_SimilarCard> {
 
   @override
   Widget build(BuildContext context) {
-    final fg = Colors.white;
-    final sub = Colors.white54;
+    const fg = Colors.white;
+    const sub = Colors.white54;
     final pillBg = Colors.white.withValues(alpha: 0.1);
     final all = widget.songs;
     final shown = _expanded ? all : all.take(_folded).toList();
@@ -546,8 +546,8 @@ class _LatestAlbumRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = Colors.white;
-    final sub = Colors.white54;
+    const fg = Colors.white;
+    const sub = Colors.white54;
     final tagBg = Colors.white.withValues(alpha: 0.12);
     final time = album.publishTime;
     final isNew = time != null && DateTime.now().difference(time) < _newWithin;
@@ -591,7 +591,7 @@ class _LatestAlbumRow extends StatelessWidget {
                         ),
                         child: Text(
                           isNew ? '新专辑' : '最新专辑',
-                          style: TextStyle(fontSize: 10, color: Colors.white70),
+                          style: const TextStyle(fontSize: 10, color: Colors.white70),
                         ),
                       ),
                       if (date != null) ...[
@@ -628,8 +628,8 @@ class _AllArtistsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = Colors.white;
-    final sub = Colors.white54;
+    const fg = Colors.white;
+    const sub = Colors.white54;
     final api = AppScope.of(context).api;
     final faces = artists.take(3).toList();
     const size = 26.0;
@@ -761,7 +761,7 @@ class _PlaylistTile extends StatelessWidget {
               p.name,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: Colors.white70, height: 1.3),
+              style: const TextStyle(fontSize: 12, color: Colors.white70, height: 1.3),
             ),
           ],
         ),

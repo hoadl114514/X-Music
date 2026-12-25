@@ -455,18 +455,3 @@ class _SwipeToSkipState extends State<_SwipeToSkip> with SingleTickerProviderSta
     );
   }
 }
-
-final _coverSchemes = <(int, Brightness), ColorScheme>{};
-
-/// 以封面主色为种子的 M3 配色。按颜色缓存，切歌回到听过的封面不用重新算。
-ColorScheme coverScheme(Color seed, Brightness brightness) {
-  if (_coverSchemes.length > 64) _coverSchemes.clear();
-  return _coverSchemes.putIfAbsent(
-    (seed.toARGB32(), brightness),
-    () => ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: brightness,
-      dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
-    ),
-  );
-}

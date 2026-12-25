@@ -431,7 +431,22 @@ class ListSearchField extends StatelessWidget {
           fillColor: context.colors.surfaceHigh,
           hintText: hint,
           prefixIcon: const Icon(Icons.search_rounded, size: 20),
-          suffixIcon: null,
+          suffixIcon: m == null
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('$m 个结果', style: TextStyle(fontSize: 12, color: context.colors.textMuted)),
+                    IconButton(
+                      tooltip: '清空',
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () {
+                        controller.clear();
+                        onChanged('');
+                      },
+                    ),
+                  ],
+                ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(20),
             borderSide: BorderSide.none,

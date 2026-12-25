@@ -111,19 +111,16 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     final song = player.current;
     if (song == null) return Scaffold(backgroundColor: context.colors.background);
 
-    const pad = _hPad;
     final size = MediaQuery.sizeOf(context);
     final landscape = size.width > size.height && size.width >= 560;
 
-    const controlsBlock = Padding(
+    final controlsBlock = Padding(
       padding: _hPad,
       child: Column(
         children: [
-          SeekBar(),
-          SizedBox(height: 4),
-          _QualityPill(),
-          SizedBox(height: 12),
-          _Controls(),
+          const SeekBar(center: _QualityPill()),
+          const SizedBox(height: 12),
+          _Controls(compact: size.width < 348),
         ],
       ),
     );
@@ -154,15 +151,15 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                     clipBehavior: Clip.none,
                     children: [
                       Padding(
-                        padding: pad,
+                        padding: _hPad,
                         child: _WikiPane(song: song, onTapHeader: () => _goTo(_coverPage)),
                       ),
                       Padding(
-                        padding: pad,
+                        padding: _hPad,
                         child: _CoverPane(song: song, onTapCover: () => _goTo(_lyricsPage)),
                       ),
                       Padding(
-                        padding: pad,
+                        padding: _hPad,
                         child: _LyricsPane(song: song, onTapHeader: () => _goTo(_coverPage)),
                       ),
                     ],
@@ -230,9 +227,9 @@ class _LandscapeBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final player = PlayerScope.of(context);
     final playing = player.isPlaying;
-    final iconColor = Colors.white70;
-    final subtitleColor = Colors.white60;
-    final radius = 12.0;
+    const iconColor = Colors.white70;
+    const subtitleColor = Colors.white60;
+    const radius = 12.0;
     final shadowAlpha = (playing ? 0.40 : 0.22);
 
     const lyrics = ShaderMask(
@@ -244,7 +241,7 @@ class _LandscapeBody extends StatelessWidget {
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(20, 4, 20, 2),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 2),
           child: SizedBox(
             height: 44,
             child: Row(
@@ -290,7 +287,7 @@ class _LandscapeBody extends StatelessWidget {
         ),
         Expanded(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(24, 4, 24, 12),
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
             child: Row(
               children: [
                 Expanded(
@@ -396,8 +393,8 @@ class _LandscapeRightTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final trackColor = Colors.white.withValues(alpha: 0.12);
     final thumbColor = Colors.white.withValues(alpha: 0.22);
-    final activeColor = Colors.white;
-    final idleColor = Colors.white70;
+    const activeColor = Colors.white;
+    const idleColor = Colors.white70;
 
     return DecoratedBox(
       decoration: ShapeDecoration(color: trackColor, shape: const StadiumBorder()),
@@ -567,7 +564,7 @@ class _CoverPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final playing = PlayerScope.of(context).isPlaying;
 
-    final radius = 14.0;
+    const radius = AppRadius.cover;
     final shadowAlpha = (playing ? 0.45 : 0.25);
 
     return Column(
@@ -659,19 +656,13 @@ class _LyricsPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const lyrics = ShaderMask(
-      // 上下边缘淡出。
-      shaderCallback: _fadeEdges,
-      blendMode: BlendMode.dstIn,
-      child: LyricsView(fontSize: 26, anchor: 0.28, depth: true),
-    );
     return Column(
       children: [
         const SizedBox(height: 4),
         _MiniHeader(song: song, onTap: onTapHeader, viewable: true),
-        SizedBox(height: 8),
-        Expanded(
-          child: const ShaderMask(
+        const SizedBox(height: 8),
+        const Expanded(
+          child: ShaderMask(
             shaderCallback: _fadeEdges,
             blendMode: BlendMode.dstIn,
             child: LyricsView(fontSize: 28, anchor: 0.25, depth: true),
@@ -695,7 +686,7 @@ class _WikiPane extends StatelessWidget {
       children: [
         const SizedBox(height: 4),
         _MiniHeader(song: song, onTap: onTapHeader),
-        SizedBox(height: 0),
+
         Expanded(
           child: ShaderMask(
             shaderCallback: _fadeEdges,
@@ -735,9 +726,9 @@ class _TitleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final saved = large && AccountScope.of(context).isSaved(song.id);
-    final titleColor = Colors.white;
-    final artistColor = Colors.white60;
-    final iconColor = Colors.white;
+    const titleColor = Colors.white;
+    const artistColor = Colors.white60;
+    const iconColor = Colors.white;
 
     return Row(
       children: [
@@ -832,10 +823,10 @@ class _QualityPill extends StatelessWidget {
       child: InkWell(
         onTap: player.qualities.isEmpty ? null : () => showQualitySheet(context),
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
           child: Text(
             label,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.5,
@@ -914,7 +905,7 @@ class _Controls extends StatelessWidget {
       PlayMode.shuffle => (Icons.shuffle_rounded, mode.label),
       PlayMode.one => (Icons.repeat_one_rounded, mode.label),
     };
-    final secondaryColor = Colors.white70;
+    const secondaryColor = Colors.white70;
 
     Widget skipButton({
       required IconData icon,

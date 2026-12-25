@@ -204,7 +204,7 @@ class _Results extends StatelessWidget {
     final api = AppScope.of(context).api;
     final k = keyword;
 
-    final tabBar = const TabBar(
+    const tabBar = TabBar(
       tabs: [
         Tab(text: '单曲'),
         Tab(text: '歌单'),
@@ -508,7 +508,7 @@ class _SuggestionsState extends State<_Suggestions> {
                 ],
               ),
               ...[const SizedBox(height: 4), historyChips],
-              SizedBox(height: 24),
+              const SizedBox(height: 24),
             ],
             if (_hot.isNotEmpty) ...[
               ...[

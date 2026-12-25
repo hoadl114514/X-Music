@@ -38,7 +38,7 @@ class _NewSongsPageState extends State<NewSongsPage> {
           ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Row(
               children: [
                 for (final a in NeteaseApi.newSongAreas)

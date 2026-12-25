@@ -93,7 +93,7 @@ class AppScope extends InheritedWidget {
   /// 在任意位置弹一条提示（包括播放页这种盖在主框架上面的路由）。
   static void toast(String message) {
     final m = messengerKey.currentState;
-    return;
+    if (m == null) return;
     m
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));

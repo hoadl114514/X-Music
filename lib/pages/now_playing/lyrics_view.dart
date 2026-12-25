@@ -325,7 +325,7 @@ class _LyricLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sung = highlight ?? (_sung);
-    final dim = _dim;
+    const dim = _dim;
     final subActive = _sung.withValues(alpha: 0.8);
     // 距离淡出直接乘进文字颜色，不建离屏层；用补间让切行时平滑过渡。
     return TweenAnimationBuilder<double>(

@@ -13,6 +13,7 @@ import '../widgets/app_dialog.dart';
 import '../widgets/cover_art.dart';
 
 import '../widgets/motion.dart';
+import '../widgets/signal_mark.dart';
 import '../widgets/playlist_card.dart';
 import 'library/library_page.dart';
 import 'library/playlist_page.dart';
@@ -23,7 +24,6 @@ import 'now_playing/now_playing_page.dart';
 
 const _dailyPalette = [Color(0xFF171717), Color(0xFFB51B16), Color(0xFFFF6554)];
 const _likedPalette = [Color(0xFF1ED760), Color(0xFF105937), Color(0xFF1F1A3A)];
-const _fmPalette = [Color(0xFF1B1036), Color(0xFF303030), Color(0xFF777777)];
 
 /// 首页：每日推荐、我喜欢、私人 FM、根据你喜爱的歌曲推荐、推荐歌单。
 class HomePage extends StatelessWidget {
@@ -47,7 +47,7 @@ class HomePage extends StatelessWidget {
               children: [
                 // 首屏逐块入场：问候语、快捷卡片、推荐依次从下方滑上来。
                 const Entrance(index: 0, child: _Greeting()),
-                SizedBox(height: 24),
+                const SizedBox(height: 24),
                 Entrance(
                   index: 1,
                   child: LayoutBuilder(
@@ -88,7 +88,11 @@ class HomePage extends StatelessWidget {
                             );
                       if (c.maxWidth < 760) {
                         return Column(
-                          children: [shortcuts, SizedBox(height: 16), const _PersonalFmCard()],
+                          children: [
+                            shortcuts,
+                            const SizedBox(height: 16),
+                            const _PersonalFmCard(),
+                          ],
                         );
                       }
                       return IntrinsicHeight(
@@ -96,7 +100,7 @@ class HomePage extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Expanded(child: shortcuts),
-                            SizedBox(width: 20),
+                            const SizedBox(width: 20),
                             const Expanded(child: _PersonalFmCard()),
                           ],
                         ),
@@ -104,7 +108,7 @@ class HomePage extends StatelessWidget {
                     },
                   ),
                 ),
-                SizedBox(height: 32),
+                const SizedBox(height: 32),
                 // 登录状态变了（换号、退出）就重新拉推荐。
                 Entrance(index: 2, child: _SongRcmdSection(key: ValueKey(account.profile?.userId))),
               ],
@@ -266,7 +270,7 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
       );
     }
     final songs = [for (final i in items) i.song];
-    final rowHeight = _rowHeight;
+    const rowHeight = _rowHeight;
     return PageView.builder(
       controller: _controllerFor(fraction),
       padEnds: false,
@@ -340,15 +344,15 @@ class _SongRcmdSectionState extends State<_SongRcmdSection> {
                     ],
                   ),
                 ),
-                SizedBox(height: 12),
+                const SizedBox(height: 12),
                 SizedBox(
                   height: _rowHeight * _perColumn,
                   child: _body(snap, items, columns, fraction),
                 ),
                 if (radar.isNotEmpty) ...[
-                  SizedBox(height: 32),
+                  const SizedBox(height: 32),
                   _SectionTitle(snap.data!.radarTitle, maxLines: 2),
-                  SizedBox(height: 12),
+                  const SizedBox(height: 12),
                   _RadarPlaylists(playlists: radar, narrow: narrow),
                 ],
               ],
@@ -407,7 +411,7 @@ class _RadarCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = playlist;
 
-    final radius = AppRadius.card;
+    const radius = AppRadius.card;
     return PressScale(
       child: InkWell(
         customBorder: null,
@@ -509,7 +513,6 @@ class _SongRcmdRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final song = item.song;
 
-    final scheme = context.scheme;
     final player = PlayerScope.of(context);
     final playing = player.current?.id == song.id;
     final liked = AccountScope.of(context).isLiked(song.id);
@@ -529,7 +532,7 @@ class _SongRcmdRow extends StatelessWidget {
             radius: AppRadius.card,
           ),
         ),
-        SizedBox(width: 14),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -605,7 +608,7 @@ class _RcmdBadge extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 140),
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
         decoration: BoxDecoration(
           color: filled ? scheme.tertiaryContainer : null,
           border: Border.all(
@@ -678,36 +681,6 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
-class _Panel extends StatelessWidget {
-  const _Panel({
-    required this.child,
-    this.padding = const EdgeInsets.all(12),
-    this.onTap,
-    this.color,
-  });
-
-  final Widget child;
-  final EdgeInsets padding;
-  final VoidCallback? onTap;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    return PressScale(
-      child: Card(
-        color: color ?? context.scheme.surfaceContainerHighest,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(AppRadius.panel)),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(padding: padding, child: child),
-        ),
-      ),
-    );
-  }
-}
-
 class _ShortcutCard extends StatelessWidget {
   const _ShortcutCard({
     required this.title,
@@ -743,18 +716,13 @@ class _ShortcutCard extends StatelessWidget {
           children: [
             SizedBox.square(
               dimension: 56,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  CoverArt(
-                    palette: palette,
-                    seed: seed,
-                    imageUrl: imageUrl,
-                    fallbackImage: fallbackImage,
-                    radius: 0,
-                  ),
-                  if (imageUrl == null) Icon(icon, color: Colors.white),
-                ],
+              child: CoverArt(
+                palette: palette,
+                seed: seed,
+                imageUrl: imageUrl,
+                fallbackImage: fallbackImage,
+                icon: icon,
+                radius: 0,
               ),
             ),
             Expanded(
@@ -906,85 +874,106 @@ class _PersonalFmCard extends StatelessWidget {
     final player = PlayerScope.of(context);
     final scheme = context.scheme;
 
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final text = Theme.of(context).textTheme;
     // 正在放私人 FM：封面换成当前这首，点击打开播放页而不是重新开始。
     final playing = player.isRadio ? player.current : null;
     final open = playing != null ? () => openNowPlaying(context) : () => _start(context);
-    return _Panel(
-      color: scheme.primaryContainer,
-      padding: EdgeInsets.all(16),
-      onTap: open,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 88,
-            child: CoverArt(
-              palette: playing?.palette ?? _fmPalette,
-              seed: playing?.id ?? 'fm',
-              imageUrl: playing?.coverUrl,
-              radius: AppRadius.card,
-              icon: playing == null ? Icons.radio_rounded : null,
-            ),
-          ),
-          SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return PressScale(
+      child: Material(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(AppRadius.panel),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: open,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
               children: [
-                Text('私人 FM', style: text.titleLarge?.copyWith(color: scheme.onPrimaryContainer)),
-                SizedBox(height: 2),
-                ListenableBuilder(
-                  listenable: AppScope.of(context).settings,
-                  builder: (context, _) {
-                    final mode = AppScope.of(context).settings.fmMode;
-                    final pillContent = Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(_fmIcons[mode], size: 15, color: scheme.onPrimaryContainer),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${mode.label}模式',
-                          style: (text.labelLarge)?.copyWith(color: scheme.onPrimaryContainer),
+                SizedBox.square(
+                  dimension: MediaQuery.sizeOf(context).width < 360 ? 54 : 80,
+                  child: playing == null
+                      ? DecoratedBox(
+                          decoration: BoxDecoration(color: scheme.surface, shape: BoxShape.circle),
+                          child: const FractionallySizedBox(
+                            widthFactor: 0.6,
+                            heightFactor: 0.6,
+                            child: SignalMark(),
+                          ),
+                        )
+                      : CoverArt(
+                          palette: playing.palette,
+                          seed: playing.id,
+                          imageUrl: playing.coverUrl,
+                          radius: AppRadius.card,
                         ),
-                        Icon(
-                          Icons.arrow_drop_down_rounded,
-                          size: 18,
-                          color: scheme.onPrimaryContainer,
-                        ),
-                      ],
-                    );
-
-                    return InkWell(
-                      onTap: () => _pickMode(context),
-                      borderRadius: BorderRadius.circular(12),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: pillContent,
-                      ),
-                    );
-                  },
                 ),
-                SizedBox(height: 2),
-                Text(
-                  playing == null ? '根据你的口味连续播放' : '正在播放：${playing.title} - ${playing.artist}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: (text.bodyMedium)?.copyWith(
-                    color: scheme.onPrimaryContainer.withValues(alpha: 0.78),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('私人 FM', style: text.titleLarge?.copyWith(color: scheme.onSurface)),
+                      const SizedBox(height: 2),
+                      ListenableBuilder(
+                        listenable: AppScope.of(context).settings,
+                        builder: (context, _) {
+                          final mode = AppScope.of(context).settings.fmMode;
+                          final pillContent = Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(_fmIcons[mode], size: 15, color: scheme.onSurface),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  '${mode.label}模式',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: text.labelLarge?.copyWith(color: scheme.onSurface),
+                                ),
+                              ),
+                              Icon(
+                                Icons.arrow_drop_down_rounded,
+                                size: 18,
+                                color: scheme.onSurface,
+                              ),
+                            ],
+                          );
+
+                          return InkWell(
+                            onTap: () => _pickMode(context),
+                            borderRadius: BorderRadius.circular(12),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: pillContent,
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        playing == null
+                            ? '根据你的口味连续播放'
+                            : '正在播放：${playing.title} - ${playing.artist}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: (text.bodyMedium)?.copyWith(
+                          color: scheme.onSurface.withValues(alpha: 0.78),
+                        ),
+                      ),
+                    ],
                   ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  tooltip: playing != null ? '打开播放页' : '开始播放',
+                  onPressed: open,
+                  icon: Icon(playing != null ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          IconButton.filled(
-            tooltip: playing != null ? '打开播放页' : '开始播放',
-            onPressed: open,
-            icon: Icon(playing != null ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded),
-          ),
-        ],
+        ),
       ),
     );
   }

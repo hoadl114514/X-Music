@@ -77,7 +77,7 @@ class SettingsPage extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.palette_outlined),
                 title: const Text('主题设置'),
-                subtitle: Text('${settings.themeMode.label}'),
+                subtitle: Text(settings.themeMode.label),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => ThemeSettingsPage.open(context),
               ),
@@ -284,7 +284,7 @@ class ThemeSettingsPage extends StatelessWidget {
               title: const Text('主题色'),
               subtitle: swatches([
                 for (final (name, color) in AppTheme.seeds)
-                  _SeedSwatch(
+                  _AccentDot(
                     name: name,
                     color: color,
                     selected: !useDynamic && settings.seedColor == color,
@@ -412,80 +412,6 @@ class _AccentDot extends StatelessWidget {
   }
 }
 
-/// 一个主题色圆点：上半是种子色生成的 primary，下半是 tertiary，和系统壁纸取色的样式一致。
-class _SeedSwatch extends StatelessWidget {
-  const _SeedSwatch({
-    required this.name,
-    required this.color,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-    required this.ring,
-  });
-
-  final String name;
-  final Color color;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback onTap;
-  final Color ring;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = ColorScheme.fromSeed(seedColor: color, brightness: Theme.of(context).brightness);
-    return Tooltip(
-      message: name,
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: name,
-        child: InkResponse(
-          onTap: enabled ? onTap : null,
-          radius: 26,
-          child: Opacity(
-            opacity: enabled ? 1 : 0.38,
-            child: Container(
-              width: 44,
-              height: 44,
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: selected ? ring : Colors.transparent, width: 2),
-              ),
-              child: ClipOval(
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: ColoredBox(color: s.primary, child: const SizedBox.expand()),
-                    ),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: ColoredBox(
-                              color: s.secondaryContainer,
-                              child: const SizedBox.expand(),
-                            ),
-                          ),
-                          Expanded(
-                            child: ColoredBox(color: s.tertiary, child: const SizedBox.expand()),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 通知关着时提示去打开：后台播放的媒体通知、控制中心和锁屏卡片都依赖它。
-/// 从系统设置回来时重新检查。
 class _NotificationTile extends StatefulWidget {
   const _NotificationTile();
 

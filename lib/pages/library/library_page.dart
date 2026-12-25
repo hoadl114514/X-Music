@@ -121,7 +121,7 @@ class _LibraryPageState extends State<LibraryPage> {
               ],
             ),
           ),
-          SizedBox(height: 24),
+          const SizedBox(height: 24),
           _SectionHeader(
             title: '创建的歌单',
             count: created.length,
@@ -294,7 +294,7 @@ class _LikedCard extends StatelessWidget {
             radius: AppRadius.card,
           ),
         ),
-        SizedBox(width: 16),
+        const SizedBox(width: 16),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,7 +306,7 @@ class _LikedCard extends StatelessWidget {
                   Text('我喜欢的音乐', style: Theme.of(context).textTheme.titleMedium),
                 ],
               ),
-              SizedBox(height: 6),
+              const SizedBox(height: 6),
               Text(
                 p == null ? '加载中…' : '${p.trackCount} 首',
                 style: TextStyle(fontSize: 13, color: context.colors.textSecondary),

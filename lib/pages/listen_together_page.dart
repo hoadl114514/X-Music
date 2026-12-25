@@ -310,7 +310,6 @@ class _BarBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final n = listen.users.length;
     final link = listen.inviteLink;
     final status = listen.struggling
@@ -318,8 +317,8 @@ class _BarBody extends StatelessWidget {
         : listen.isHost
         ? '你是房主'
         : '已加入好友的房间';
-    final fg = Colors.white;
-    final sub = Colors.white60;
+    const fg = Colors.white;
+    const sub = Colors.white60;
     return Material(
       color: Colors.white.withValues(alpha: 0.14),
       shape: const StadiumBorder(),

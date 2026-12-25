@@ -145,7 +145,7 @@ class _PlaylistSquareState extends State<_PlaylistSquare> with AutomaticKeepAliv
     super.build(context);
     final scheme = context.scheme;
 
-    final hPad = 16.0;
+    const hPad = 16.0;
     final error = _error;
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
@@ -311,7 +311,7 @@ class _ToplistsState extends State<_Toplists> with AutomaticKeepAliveClientMixin
   Widget build(BuildContext context) {
     super.build(context);
 
-    final hPad = 16.0;
+    const hPad = 16.0;
     return FutureBuilder<List<Playlist>>(
       future: _future,
       builder: (context, snap) {

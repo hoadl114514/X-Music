@@ -35,9 +35,9 @@ class _SeekBarState extends State<SeekBar> {
 
     final trackHeight = (_dragging == null ? 3.0 : 6.0);
     final activeTrack = scheme.primary;
-    final inactiveTrack = Colors.white24;
+    const inactiveTrack = Colors.white24;
     final thumbColor = scheme.primary;
-    final overlayColor = Colors.white12;
+    const overlayColor = Colors.white12;
 
     final ranges = player.highlights;
     final elapsed = Text(formatDuration(total * value), style: timeStyle);
