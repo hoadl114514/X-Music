@@ -637,6 +637,8 @@ class _AllArtistsRow extends StatelessWidget {
       final picked = await showAppBottomSheet<ArtistRef>(
         context: context,
         showDragHandle: true,
+        useSafeArea: true,
+        isScrollControlled: true,
         builder: (context) => SafeArea(
           child: ListView(
             shrinkWrap: true,

@@ -32,6 +32,7 @@ Future<void> showCopySongSheet(BuildContext context, Song song) {
     context: context,
     backgroundColor: context.colors.surfaceHigh,
     showDragHandle: true,
+    useSafeArea: true,
     isScrollControlled: true,
     builder: (context) => SafeArea(
       child: ConstrainedBox(
@@ -71,9 +72,12 @@ Future<void> showTextCopySheet(BuildContext context, String text, {required Stri
     context: context,
     backgroundColor: context.colors.surfaceHigh,
     showDragHandle: true,
+    useSafeArea: true,
+    isScrollControlled: true,
     builder: (sheet) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
         children: [
           ListTile(
             leading: Icon(Icons.copy_rounded, color: context.colors.textPrimary),

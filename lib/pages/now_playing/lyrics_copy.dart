@@ -24,6 +24,8 @@ Future<void> showLyricLineActions(BuildContext context, Song song, Lyrics lyrics
     context: context,
     backgroundColor: context.colors.surfaceHigh,
     showDragHandle: true,
+    useSafeArea: true,
+    isScrollControlled: true,
     builder: (sheet) {
       void copy(String text) {
         Navigator.of(sheet).pop();
@@ -31,8 +33,9 @@ Future<void> showLyricLineActions(BuildContext context, Song song, Lyrics lyrics
       }
 
       return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
+          padding: EdgeInsets.zero,
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),

@@ -24,8 +24,15 @@ Future<void> _sheet(BuildContext context, Widget child) => showAppBottomSheet<vo
   backgroundColor: context.colors.surfaceHigh,
   showDragHandle: true,
   isScrollControlled: true,
+  useSafeArea: true,
   builder: (_) => child,
 );
+
+// 横屏时让歌单、队列用满弹窗可用高度，保留竖屏原有比例。
+double _listHeight(BuildContext context, double fraction) {
+  final size = MediaQuery.sizeOf(context);
+  return size.width > size.height ? size.height : size.height * fraction;
+}
 
 /// 播放页 / 歌词页右上角「更多」：音质、歌词来源与显示、歌词偏移、歌曲操作。
 /// [onWiki] 给了时多一项「歌曲百科」，点了收起菜单再调用它。
@@ -91,7 +98,7 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
 
     return SafeArea(
       child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.56,
+        height: _listHeight(context, 0.56),
         child: Column(
           children: [
             const Padding(
@@ -201,8 +208,9 @@ class _SleepSheet extends StatelessWidget {
     }
 
     return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
         children: [
           for (final m in _options)
             ListTile(
@@ -699,8 +707,9 @@ class _QualitySheetState extends State<_QualitySheet> {
     // 高音质排在上面。
     final options = player.qualities.reversed.toList();
     return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -763,7 +772,7 @@ class _QueueSheetState extends State<_QueueSheet> {
     final queue = player.queue;
     return SafeArea(
       child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.6,
+        height: _listHeight(context, 0.6),
         child: Column(
           children: [
             Padding(
@@ -774,10 +783,15 @@ class _QueueSheetState extends State<_QueueSheet> {
                     '播放列表（${queue.length}）',
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
-                  const Spacer(),
-                  Text(
-                    player.queueTitle,
-                    style: TextStyle(fontSize: 13, color: context.colors.textSecondary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      player.queueTitle,
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, color: context.colors.textSecondary),
+                    ),
                   ),
                 ],
               ),

@@ -13,12 +13,17 @@ import 'support/fakes.dart';
 void main() {
   final queue = [song('1'), song('2')];
 
-  Future<FakeBackend> pumpApp(WidgetTester tester, {bool withQueue = true}) async {
+  Future<FakeBackend> pumpApp(
+    WidgetTester tester, {
+    bool withQueue = true,
+    List<AudioQuality>? qualities,
+  }) async {
     tester.view.physicalSize = const Size(400, 860);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final f = await fakeServices();
-    f.backend.qualityMap['1'] = [AudioQuality.standard, AudioQuality.exhigh, AudioQuality.lossless];
+    f.backend.qualityMap['1'] =
+        qualities ?? const [AudioQuality.standard, AudioQuality.exhigh, AudioQuality.lossless];
     f.backend.lyricsMap[('1', LyricSource.netease)] = karaoke();
     await tester.pumpWidget(NeteaseClientApp(services: f.services));
     if (withQueue) {
@@ -142,6 +147,45 @@ void main() {
     await tester.tap(find.text('无损'));
     await settle(tester);
     expect(find.text('无损'), findsOneWidget); // 进度条下方的音质标签。
+  });
+
+  testWidgets('横屏音质面板可滚动到末档并切换，旋转时保留面板', (tester) async {
+    await pumpApp(tester, qualities: AudioQuality.values);
+    await tester.tap(find.text('歌曲1').last);
+    await settle(tester);
+    await tester.tap(find.text('极高'));
+    await settle(tester);
+    tester.view.physicalSize = const Size(640, 320);
+    await settle(tester);
+    expect(find.text('超清母带').hitTestable(), findsOneWidget);
+    final list = find.descendant(of: find.byType(BottomSheet), matching: find.byType(ListView));
+    await tester.drag(list, const Offset(0, -600));
+    await settle(tester);
+    await tester.tap(find.text('标准').hitTestable());
+    await settle(tester);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('标准').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('小屏横屏可滚动到定时关闭的自定义选项', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('歌曲1').last);
+    await settle(tester);
+    tester.view.physicalSize = const Size(640, 320);
+    await settle(tester);
+    await tester.tap(find.byTooltip('更多'));
+    await settle(tester);
+    await tester.ensureVisible(find.text('定时关闭'));
+    await settle(tester);
+    await tester.tap(find.text('定时关闭'));
+    await settle(tester);
+    await tester.drag(find.text('30 分钟'), const Offset(0, -250));
+    await settle(tester);
+    await tester.tap(find.text('自定义…').hitTestable());
+    await settle(tester);
+    expect(find.text('确定').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await settle(tester);
   });
 
   testWidgets('lyrics page shows lyrics; menu switches source and offset', (tester) async {
