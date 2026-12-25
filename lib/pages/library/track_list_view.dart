@@ -508,7 +508,7 @@ class CollectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cover = SizedBox(
-      width: 112,
+      width: MediaQuery.sizeOf(context).width < 360 ? 88 : 112,
       child: ViewableImage(
         url: coverUrl,
         title: title,
@@ -518,83 +518,91 @@ class CollectionHeader extends StatelessWidget {
           imageUrl: coverUrl,
           fallbackImage: fallbackCover,
           icon: icon,
-          radius: circular ? 56 : AppRadius.panel,
-          shadow: AppShadows.medium,
+          radius: circular ? 56 : AppRadius.cover,
         ),
       ),
     );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Row(
-        children: [
-          cover,
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                if (link case final l?) ...[
-                  const SizedBox(height: 4),
-                  GestureDetector(
-                    onTap: l.onTap,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            l.text,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 13, color: context.colors.textPrimary),
-                          ),
-                        ),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          size: 16,
-                          color: context.colors.textSecondary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                if (extra case final e?) ...[const SizedBox(height: 8), e],
-                for (final l in lines) ...[
-                  const SizedBox(height: 4),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [context.scheme.primaryContainer, context.colors.background],
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+        child: Row(
+          children: [
+            cover,
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    l,
+                    title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: context.colors.textSecondary),
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
-                ],
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: onPlayAll,
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('播放全部'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: context.colors.accent,
-                        foregroundColor: context.colors.onAccent,
+                  if (link case final l?) ...[
+                    const SizedBox(height: 4),
+                    GestureDetector(
+                      onTap: l.onTap,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              l.text,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13, color: context.colors.textPrimary),
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: context.colors.textSecondary,
+                          ),
+                        ],
                       ),
                     ),
-                    ...actions,
                   ],
-                ),
-              ],
+                  if (extra case final e?) ...[const SizedBox(height: 8), e],
+                  for (final l in lines) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      l,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, color: context.colors.textSecondary),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: onPlayAll,
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('播放全部'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: context.colors.accent,
+                          foregroundColor: context.colors.onAccent,
+                        ),
+                      ),
+                      ...actions,
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

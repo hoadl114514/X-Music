@@ -65,7 +65,7 @@ class PlaylistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const radius = AppRadius.panel;
+    const radius = AppRadius.cover;
     void open() =>
         Navigator.of(context)
             .push(MaterialPageRoute<void>(builder: (_) => PlaylistPage(playlist: playlist)));
@@ -99,7 +99,7 @@ class PlaylistCard extends StatelessWidget {
                     child: Container(
                       padding: const EdgeInsets.fromLTRB(8, 8, 10, 16),
                       decoration: const BoxDecoration(
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.panel)),
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
@@ -149,9 +149,9 @@ class PlaylistCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 14,
-                fontWeight: FontWeight.w400,
+                fontWeight: FontWeight.w600,
                 height: 1.38,
-                color: hovered ? context.colors.textPrimary : context.colors.textSecondary,
+                color: context.colors.textPrimary,
               ),
             ),
           ],

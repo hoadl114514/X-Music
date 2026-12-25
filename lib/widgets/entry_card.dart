@@ -18,17 +18,17 @@ class EntryCard extends StatelessWidget {
 
     return PressScale(
       child: Material(
-        color: scheme.secondaryContainer,
+        color: scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(AppRadius.panel),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+            padding: const EdgeInsets.fromLTRB(10, 12, 8, 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, color: scheme.onSecondaryContainer),
+                Icon(icon, color: scheme.primary),
                 const SizedBox(height: 10),
                 Text(
                   label,

@@ -22,6 +22,27 @@ void main() {
     }
   });
 
+  test('封面只轻微染色，深浅主题的正文、卡片和弹窗都有足够对比度', () {
+    for (final brightness in Brightness.values) {
+      final base = AppTheme.fromSeed(AppTheme.signal, brightness);
+      final theme = AppTheme.fromSeed(AppTheme.signal, brightness, artwork: Colors.blue);
+      final scheme = theme.colorScheme;
+      expect(scheme.surface, isNot(base.colorScheme.surface));
+      expect(scheme.primary, isNot(base.colorScheme.primary));
+      for (final bg in [
+        scheme.surface,
+        scheme.surfaceContainerHigh,
+        scheme.surfaceContainerHighest,
+        theme.dialogTheme.backgroundColor!,
+        theme.snackBarTheme.backgroundColor!,
+      ]) {
+        final a = bg.computeLuminance() + 0.05;
+        final b = scheme.onSurfaceVariant.computeLuminance() + 0.05;
+        expect(a > b ? a / b : b / a, greaterThanOrEqualTo(4.5));
+      }
+    }
+  });
+
   testWidgets('home collapses and theme settings update the navigation', (tester) async {
     tester.view.physicalSize = const Size(400, 720);
     tester.view.devicePixelRatio = 1;

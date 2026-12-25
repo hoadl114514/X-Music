@@ -50,7 +50,7 @@ class _NeteaseClientAppState extends State<NeteaseClientApp> {
             controller: s.player,
             child: DynamicColorBuilder(
               builder: (lightDynamic, darkDynamic) => ListenableBuilder(
-                listenable: s.settings,
+                listenable: Listenable.merge([s.settings, s.player.artwork]),
                 builder: (context, _) {
                   final settings = s.settings;
                   // 动态取色：用系统壁纸色的主色做种子，重新生成完整的 M3 配色（各级 surface 齐全）。
@@ -60,14 +60,21 @@ class _NeteaseClientAppState extends State<NeteaseClientApp> {
                   final darkSeed = useDynamic
                       ? (darkDynamic ?? lightDynamic).primary
                       : settings.seedColor;
-                  return MaterialApp(
-                    title: AppInfo.name,
-                    debugShowCheckedModeBanner: false,
-                    theme: AppTheme.fromSeed(lightSeed, Brightness.light),
-                    darkTheme: AppTheme.fromSeed(darkSeed, Brightness.dark),
-                    themeMode: settings.themeMode.mode,
-                    scaffoldMessengerKey: AppScope.messengerKey,
-                    home: const AppShell(),
+                  final cover = settings.coverTheme ? s.player.artwork.value : null;
+                  final dark = AppTheme.fromSeed(darkSeed, Brightness.dark, artwork: cover);
+                  return PlayerTheme(
+                    dark: dark,
+                    child: MaterialApp(
+                      themeAnimationDuration: AppTheme.transition,
+                      themeAnimationCurve: Curves.easeInOutCubic,
+                      title: AppInfo.name,
+                      debugShowCheckedModeBanner: false,
+                      theme: AppTheme.fromSeed(lightSeed, Brightness.light, artwork: cover),
+                      darkTheme: dark,
+                      themeMode: settings.themeMode.mode,
+                      scaffoldMessengerKey: AppScope.messengerKey,
+                      home: const AppShell(),
+                    ),
                   );
                 },
               ),

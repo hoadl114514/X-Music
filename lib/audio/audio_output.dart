@@ -91,6 +91,17 @@ class AudioOutput {
   static String sampleRateLabel(int rate) =>
       rate == 0 ? '跟随音源' : '${(rate / 1000).toStringAsFixed(rate % 1000 == 0 ? 0 : 1)} kHz';
 
+  /// 只返回当前媒体路由，不把其他已连接的蓝牙设备算作正在使用。
+  Future<String?> activeBluetooth() async {
+    try {
+      return await _channel.invokeMethod<String>('activeBluetooth');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   Future<List<AudioOutputDevice>> devices() async {
     try {
       final list = await _channel.invokeListMethod<Map<Object?, Object?>>('devices') ?? const [];

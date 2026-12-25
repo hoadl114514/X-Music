@@ -156,7 +156,7 @@ class _SubscribeButtonState extends State<_SubscribeButton> {
       icon: Icon(subscribed ? Icons.check_rounded : Icons.add_rounded, size: 18),
       label: Text(subscribed ? '已收藏' : '收藏'),
       style: OutlinedButton.styleFrom(
-        foregroundColor: Colors.white,
+        foregroundColor: context.colors.textPrimary,
         side: BorderSide(color: context.colors.outline),
       ),
     );

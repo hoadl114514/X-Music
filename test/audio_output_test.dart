@@ -9,6 +9,10 @@ class FakeOutput extends AudioOutput {
   FakeOutput();
 
   bool cellular = false;
+  String? bluetooth;
+
+  @override
+  Future<String?> activeBluetooth() async => bluetooth;
   final applied =
       <({AudioOutputDevice? device, OutputBitDepth bitDepth, int sampleRate, bool usb})>[];
 
@@ -51,6 +55,30 @@ void main() {
     );
     return (player, engine, backend, output);
   }
+
+  test('蓝牙校准只叠加当前设备，切回扬声器只保留全局和本曲偏移', () async {
+    final (player, _, backend, output) = await setUp();
+    addTearDown(player.dispose);
+    backend.lyricsMap[('1', LyricSource.netease)] = karaoke();
+    await player.playQueue([song('1')]);
+    await pumpEventQueue();
+    player.adjustLyricOffset(const Duration(milliseconds: 500));
+    player.setGlobalOffset(const Duration(milliseconds: -50));
+    output.bluetooth = '耳机 A';
+    await player.refreshBluetooth();
+    player.setDeviceOffset(const Duration(milliseconds: -200));
+    expect(player.lyricOffset.inMilliseconds, 250);
+    output.bluetooth = '耳机 B';
+    await player.refreshBluetooth();
+    expect(player.lyricOffset.inMilliseconds, 450);
+    player.setDeviceOffset(const Duration(milliseconds: -100));
+    output.bluetooth = '耳机 A';
+    await player.refreshBluetooth();
+    expect(player.lyricOffset.inMilliseconds, 250);
+    output.bluetooth = null;
+    await player.refreshBluetooth();
+    expect(player.lyricOffset.inMilliseconds, 450);
+  });
 
   test('mobile network uses the mobile quality, Wi-Fi the default one', () async {
     final (player, _, backend, output) = await setUp();

@@ -70,14 +70,13 @@ class LyricService {
     return Lyrics.empty;
   }
 
-  /// 缓存的歌词还能不能直接用：手动选的一直用；自动取的，排在它前面的来源都试过没有才用。
+  /// 缓存的歌词还能不能直接用：手动选的在来源仍启用时沿用；自动取的，排在它前面的来源都试过没有才用。
   /// 这样改了来源顺序、把前面的来源调上来之后，会按新顺序重新取。
   static bool _stillValid(_Saved saved, List<LyricSource> tries) {
-    if (saved.manual) return true;
     final source = saved.lyrics.source;
     final i = source == null ? -1 : tries.indexOf(source);
     if (i < 0) return false; // 这个来源被关掉了。
-    return tries.take(i).every(saved.missed.contains);
+    return saved.manual || tries.take(i).every(saved.missed.contains);
   }
 
   Future<_Saved?> _readSaved(String songId) async {

@@ -6,6 +6,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioMixerAttributes
+import android.media.MediaRouter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -24,6 +25,7 @@ class AudioOutputChannel(private val context: Context, messenger: BinaryMessenge
     private val audio = context.getSystemService(AudioManager::class.java)
 
     /** 上次设了独占的 USB 设备，关闭或换设备时要清掉。 */
+    private var preferred: AudioDeviceInfo? = null
     private var exclusiveDevice: AudioDeviceInfo? = null
 
     private val mediaAttributes = AudioAttributes.Builder()
@@ -35,6 +37,7 @@ class AudioOutputChannel(private val context: Context, messenger: BinaryMessenge
         MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "devices" -> result.success(devices())
+                "activeBluetooth" -> result.success(runCatching { activeBluetooth() }.getOrNull())
                 "isCellular" -> result.success(isCellular())
                 "apply" -> result.success(
                     apply(
@@ -56,6 +59,24 @@ class AudioOutputChannel(private val context: Context, messenger: BinaryMessenge
     private fun devices(): List<Map<String, Any>> = outputs().map {
         mapOf("type" to it.type, "name" to "${it.productName ?: ""}")
     }.distinct()
+
+    // 尊重应用内指定的输出。系统自动路由时按媒体用途查询，避免把仅连接的耳机当成播放设备。
+    @Suppress("DEPRECATION")
+    private fun activeBluetooth(): String? {
+        fun name(device: AudioDeviceInfo): String? =
+            if (device.type in setOf(8, 26, 27, 30)) device.productName?.toString()?.takeIf { it.isNotBlank() }
+            else null
+        preferred?.let { target ->
+            outputs().firstOrNull { it.id == target.id }?.let { return name(it) }
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            return audio.getAudioDevicesForAttributes(mediaAttributes).firstNotNullOfOrNull(::name)
+        }
+        val router = context.getSystemService(MediaRouter::class.java) ?: return null
+        val route = router.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO)
+        return if (route.deviceType == MediaRouter.RouteInfo.DEVICE_TYPE_BLUETOOTH)
+            route.name?.toString()?.takeIf { it.isNotBlank() } else null
+    }
 
     private fun isCellular(): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
@@ -100,6 +121,7 @@ class AudioOutputChannel(private val context: Context, messenger: BinaryMessenge
                 device = usb
             }
         }
+        preferred = device
         OutputConfig.setPreferredDevice(device)
         return mapOf(
             "exclusive" to exclusive,

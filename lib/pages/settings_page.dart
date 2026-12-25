@@ -272,6 +272,13 @@ class ThemeSettingsPage extends StatelessWidget {
           title: '强调色',
           children: [
             SwitchListTile(
+              secondary: const Icon(Icons.album_outlined),
+              title: const Text('跟随专辑封面'),
+              subtitle: const Text('背景、卡片和播放控件随封面变色，无封面时使用下方配色'),
+              value: settings.coverTheme,
+              onChanged: (value) => settings.coverTheme = value,
+            ),
+            SwitchListTile(
               secondary: const Icon(Icons.wallpaper_rounded),
               title: const Text('动态取色'),
               subtitle: Text(supported ? '跟随系统壁纸的颜色' : '需要 Android 12 及以上'),
@@ -401,7 +408,11 @@ class _AccentDot extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(color: color, gradient: gradient, shape: BoxShape.circle),
                 child: selected
-                    ? const Icon(Icons.check_rounded, color: Colors.white, size: 20)
+                    ? Icon(
+                        Icons.check_rounded,
+                        color: color.computeLuminance() > 0.18 ? Colors.black : Colors.white,
+                        size: 20,
+                      )
                     : null,
               ),
             ),
@@ -645,7 +656,7 @@ class _Header extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
       child: Text(
         title,
-        style: TextStyle(color: context.colors.accent, fontWeight: FontWeight.w700),
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
       ),
     );
   }
@@ -661,7 +672,25 @@ class _Section extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [_Header(title), ...children],
+      children: [
+        _Header(title),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Material(
+            color: context.colors.surface,
+            borderRadius: BorderRadius.circular(AppRadius.panel),
+            clipBehavior: Clip.antiAlias,
+            child: ListTileTheme(
+              data: ListTileTheme.of(context).copyWith(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                minLeadingWidth: 22,
+                horizontalTitleGap: 12,
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

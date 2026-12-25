@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../pages/library/song_actions.dart';
 import 'copy_sheet.dart';
 import 'cover_art.dart';
+import 'signal_mark.dart';
 
 /// 歌曲列表的一行。正在播放的那首标题高亮；长按选择复制歌名或歌手。
 class SongTile extends StatelessWidget {
@@ -67,10 +68,15 @@ class SongTile extends StatelessWidget {
             if (index != null)
               SizedBox(
                 width: 32,
-                child: Text(
-                  '$index',
-                  style: TextStyle(color: context.colors.textMuted, fontSize: 13),
-                ),
+                child: playing
+                    ? const Align(
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox.square(dimension: 18, child: SignalMark()),
+                      )
+                    : Text(
+                        '$index',
+                        style: TextStyle(color: context.colors.textMuted, fontSize: 13),
+                      ),
               ),
             SizedBox(
               width: 48,
@@ -78,10 +84,10 @@ class SongTile extends StatelessWidget {
                 palette: song.palette,
                 seed: song.id,
                 imageUrl: song.coverUrl,
-                radius: AppRadius.small,
+                radius: AppRadius.cover,
               ),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -102,7 +108,7 @@ class SongTile extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 16,
                       color: titleColor,
-                      fontWeight: playing ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: playing ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
                   const SizedBox(height: 2),

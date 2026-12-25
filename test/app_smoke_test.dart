@@ -180,6 +180,19 @@ void main() {
     await tester.tap(find.text('QQ 音乐').last);
     await settle(tester);
     expect(find.text('QQ 音乐没有这首歌的歌词'), findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await settle(tester);
+    await tester.tap(find.text('AMLL'));
+    await settle(tester);
+    final dialog = find.byType(AlertDialog);
+    expect(find.descendant(of: dialog, matching: find.text('AMLL没有这首歌的歌词')), findsOneWidget);
+    final theme = Theme.of(tester.element(dialog));
+    expect(theme.brightness, Brightness.dark);
+    expect(theme.dialogTheme.backgroundColor!.computeLuminance(), lessThan(0.2));
+    await tester.tap(find.text('知道了').hitTestable());
+    await settle(tester);
+    expect(find.text('+0.5s'), findsOneWidget);
+    expect(find.textContaining('网易云 · 逐字 · 翻译'), findsOneWidget);
   });
 
   testWidgets('long-press a lyric line to copy it or batch-select lines', (tester) async {

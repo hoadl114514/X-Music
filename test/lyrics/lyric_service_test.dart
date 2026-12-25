@@ -226,6 +226,16 @@ void main() {
       expect((netease.calls, amllCalls), (1, 1));
     });
 
+    test('关闭手动选过的来源后不复用它的缓存', () async {
+      await service().fetch(_song, LyricSource.amll, fallback: false);
+      final result = await service().fetch(
+        _song,
+        LyricSource.netease,
+        order: [LyricSource.netease],
+      );
+      expect(result.source, LyricSource.netease);
+    });
+
     test('手动换的来源没有歌词时不动原来的缓存', () async {
       await service().fetch(_song, LyricSource.netease);
       final none = await LyricService(

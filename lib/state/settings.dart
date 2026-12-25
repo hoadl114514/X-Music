@@ -225,6 +225,27 @@ class AppSettings extends ChangeNotifier {
   set highlightColor(Color? v) =>
       _set(() => _prefs.setInt('highlight_color', v?.toARGB32() ?? _followCover));
 
+  /// 封面不可用时，继续使用壁纸色或手动选择的主题色。
+  bool get coverTheme => _prefs.getBool('cover_theme') ?? false;
+  set coverTheme(bool v) => _set(() => _prefs.setBool('cover_theme', v));
+
+  Duration _offset(String key) => Duration(milliseconds: _prefs.getInt(key) ?? 0);
+
+  void _saveOffset(String key, Duration offset) {
+    final ms = offset.inMilliseconds.clamp(-30000, 30000);
+    _set(() => ms == 0 ? _prefs.remove(key) : _prefs.setInt(key, ms));
+  }
+
+  Duration songOffset(String id, LyricSource source) => _offset('lyric_song_${source.name}_$id');
+  void saveSongOffset(String id, LyricSource source, Duration value) =>
+      _saveOffset('lyric_song_${source.name}_$id', value);
+
+  Duration get globalOffset => _offset('lyric_global');
+  set globalOffset(Duration value) => _saveOffset('lyric_global', value);
+
+  Duration bluetoothOffset(String device) => _offset('lyric_bt_$device');
+  void saveBluetoothOffset(String device, Duration value) => _saveOffset('lyric_bt_$device', value);
+
   /// 浅色 / 深色 / 跟随系统，默认跟随系统。
   AppThemeMode get themeMode => AppThemeMode.byName(_prefs.getString(_kThemeMode));
   set themeMode(AppThemeMode v) => _set(() => _prefs.setString(_kThemeMode, v.name));

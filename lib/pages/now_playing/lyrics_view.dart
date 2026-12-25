@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -56,7 +57,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
   /// 导致上方高度变化时，当前行也会平滑停到锚点，不会跳。
   late final _followAnim = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 700),
+    duration: const Duration(milliseconds: 470),
   )..addListener(_onFollowFrame);
   int _followTarget = -1;
   double _followFrom = 0;
@@ -64,10 +65,13 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
   List<LyricInterlude> _interludes = const [];
   Lyrics? _lyrics;
   int _lastActive = -2;
-  DateTime _userScrolledAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _dragging = false;
+  Timer? _resume;
+  int _followGeneration = 0;
 
   @override
   void dispose() {
+    _resume?.cancel();
     _ticker.dispose();
     _followAnim.dispose();
     _clock.dispose();
@@ -78,24 +82,29 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
   /// 换歌或换歌词来源时重建行 key 并回到顶部。
   void _syncKeys(Lyrics lyrics) {
     if (identical(_lyrics, lyrics)) return;
+    _resume?.cancel();
+    _dragging = false;
+    _followGeneration++;
+    _followAnim.stop();
     _lyrics = lyrics;
     _keys = List.generate(lyrics.lines.length, (_) => GlobalKey());
     _interludes = lyricInterludes(lyrics);
     _lastActive = -2;
-    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   void _follow(int active, {bool force = false}) {
     if (active == _lastActive && !force) return;
     final first = _lastActive == -2;
     _lastActive = active;
-    if (active < 0) return;
-    if (!force && DateTime.now().difference(_userScrolledAt) < _followPause) return;
+    final generation = ++_followGeneration;
+    _followAnim.stop();
+    if (_dragging || (_resume?.isActive ?? false)) return;
+    final still = MediaQuery.disableAnimationsOf(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
+      if (!mounted || generation != _followGeneration || !_scroll.hasClients) return;
       _followTarget = active;
-      if (first) {
-        final offset = _offsetFor(active);
+      if (first || still || active < 0) {
+        final offset = active < 0 ? 0.0 : _offsetFor(active);
         if (offset != null) _scroll.jumpTo(offset);
         return;
       }
@@ -119,8 +128,8 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
     if (!_scroll.hasClients) return;
     final to = _offsetFor(_followTarget);
     if (to == null) return;
-    // 略带回弹，接近弹簧滚动的手感。
-    final t = Curves.easeOutBack.transform(_followAnim.value);
+    // 单调曲线不会越过锚点。连续短句从上一次停下的位置接续。
+    final t = Curves.easeInOutCubic.transform(_followAnim.value);
     _scroll.jumpTo(_followFrom + (to - _followFrom) * t);
   }
 
@@ -177,7 +186,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
       right: x.after + 1 < lines.length && lines[x.after + 1].duet,
       color: dotColor,
     );
-    final browsing = DateTime.now().difference(_userScrolledAt) < _followPause;
+    final browsing = _dragging || (_resume?.isActive ?? false);
     final depth = widget.depth && !browsing && active >= 0;
 
     return LayoutBuilder(
@@ -224,7 +233,8 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
                                 player.lyricOffset -
                                 (player.trial?.start ?? Duration.zero),
                           );
-                          _userScrolledAt = DateTime.fromMillisecondsSinceEpoch(0);
+                          _dragging = false;
+                          _resume?.cancel();
                           _follow(i, force: true);
                         }
                       : null,
@@ -239,14 +249,24 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
           ),
         );
         if (!widget.interactive) return list;
-        return NotificationListener<UserScrollNotification>(
-          onNotification: (_) {
-            final wasBrowsing = DateTime.now().difference(_userScrolledAt) < _followPause;
-            _userScrolledAt = DateTime.now();
-            // 手动滚动时停下跟随动画，交给用户。
-            _followAnim.stop();
-            // 开始手动滚动时立刻取消淡出（暂停时没有进度刷新来触发重建）。
-            if (!wasBrowsing && widget.depth) setState(() {});
+        return NotificationListener<ScrollNotification>(
+          onNotification: (event) {
+            if (event.depth != 0) return false;
+            if (event is ScrollStartNotification && event.dragDetails != null ||
+                event is UserScrollNotification && event.direction != ScrollDirection.idle) {
+              _followGeneration++;
+              _followAnim.stop();
+              _resume?.cancel();
+              _resume = null;
+              if (!_dragging) setState(() => _dragging = true);
+            } else if (event is ScrollEndNotification && _dragging) {
+              _dragging = false;
+              _resume = Timer(_followPause, () {
+                if (!mounted) return;
+                setState(() {});
+                _follow(_lastActive, force: true);
+              });
+            }
             return false;
           },
           child: ScrollConfiguration(
@@ -260,7 +280,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
 
   /// 和当前行相距 [d] 行时的不透明度：越远越淡，营造景深感。
   /// 不用实时模糊：每行一个 saveLayer + 高斯模糊在滚动时每帧都要重算，中端机会掉帧。
-  static double _fadeFor(int d) => d == 0 ? 1 : math.max(0.35, 1 - d * 0.14);
+  static double _fadeFor(int d) => d == 0 ? 1 : math.max(0.48, 1 - d * 0.12);
 }
 
 /// 重叠演唱：下一行已经开始，但这一行（或它的背景人声）还没唱完时，继续当作当前行显示。
@@ -280,7 +300,7 @@ int lyricFocusIndex(Lyrics lyrics, int active, Duration position) {
 enum _LineState { past, active, future }
 
 /// 非当前行和未唱部分的颜色。
-const _dim = Color(0x61FFFFFF);
+const _dim = Color(0x8AFFFFFF);
 const _sung = Colors.white;
 
 class _LyricLine extends StatelessWidget {
@@ -330,7 +350,8 @@ class _LyricLine extends StatelessWidget {
     // 距离淡出直接乘进文字颜色，不建离屏层；用补间让切行时平滑过渡。
     return TweenAnimationBuilder<double>(
       tween: Tween(end: fade),
-      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeInOut,
+      duration: const Duration(milliseconds: 380),
       builder: (context, f, _) =>
           _build(f, sung: sung, dim: dim, subActive: highlight ?? subActive),
     );
@@ -426,9 +447,9 @@ class _LyricLine extends StatelessWidget {
   /// 当前行原尺寸，其他行略小（按对齐的一侧缩放，只是变换，不建离屏层）。
   Widget _effects(bool active, Widget child) {
     return AnimatedScale(
-      scale: active ? 1 : 0.94,
+      scale: active ? 1 : 0.975,
       alignment: line.duet ? Alignment.centerRight : Alignment.centerLeft,
-      duration: const Duration(milliseconds: 450),
+      duration: const Duration(milliseconds: 380),
       curve: Curves.easeOutCubic,
       child: child,
     );

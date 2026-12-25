@@ -45,7 +45,14 @@ Future<void> openNowPlaying(BuildContext context, {bool showLyrics = false}) {
   final page = NowPlayingPage(initialLyrics: showLyrics);
   return Navigator.of(context).push(
     slideUpRoute(
-      Theme(data: AppTheme.fromSeed(context.scheme.primary, Brightness.dark), child: page),
+      Builder(
+        builder: (context) => AnimatedTheme(
+          data: PlayerTheme.of(context),
+          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppTheme.transition,
+          curve: Curves.easeInOutCubic,
+          child: page,
+        ),
+      ),
     ),
   );
 }

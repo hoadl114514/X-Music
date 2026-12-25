@@ -73,7 +73,7 @@ class AppColors extends ThemeExtension<AppColors> {
     outline: s.outline,
     textPrimary: s.onSurface,
     textSecondary: s.onSurfaceVariant,
-    textMuted: Color.alphaBlend(s.onSurfaceVariant.withValues(alpha: 0.72), s.surface),
+    textMuted: Color.alphaBlend(s.onSurfaceVariant.withValues(alpha: 0.87), s.surface),
     accent: s.primary,
     accentSoft: s.primaryFixedDim,
     onAccent: s.onPrimary,
@@ -161,7 +161,23 @@ enum AppThemeMode {
       values.firstWhere((m) => m.name == name, orElse: () => system);
 }
 
+/// 播放器使用同一套配色的深色版本，切歌后已打开的路由也会更新。
+class PlayerTheme extends InheritedWidget {
+  const PlayerTheme({super.key, required this.dark, required super.child});
+
+  final ThemeData dark;
+
+  static ThemeData of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PlayerTheme>()?.dark ??
+      AppTheme.fromSeed(AppTheme.signal, Brightness.dark);
+
+  @override
+  bool updateShouldNotify(PlayerTheme oldWidget) => dark != oldWidget.dark;
+}
+
 abstract final class AppTheme {
+  static const transition = Duration(milliseconds: 520);
+
   static const signal = Color(0xFFFF493E);
   static const sakura = Color(0xFFF5A3C7);
 
@@ -179,27 +195,34 @@ abstract final class AppTheme {
   ];
 
   /// 中性底色让封面保持原色，强调色用于播放、选择和进度。
-  static ThemeData fromSeed(Color seed, Brightness brightness) {
+  static ThemeData fromSeed(Color seed, Brightness brightness, {Color? artwork}) {
     final dark = brightness == Brightness.dark;
-    final palette = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+    final palette = ColorScheme.fromSeed(seedColor: artwork ?? seed, brightness: brightness);
+    // 用色调化的容器做低比例混合，避免纯白封面把暗色卡片漂白。
+    Color tint(Color base, double strength) =>
+        artwork == null ? base : Color.lerp(base, palette.primaryContainer, strength)!;
     Color neutral(int light, int night) => Color(dark ? night : light);
-    final surface = neutral(0xFFF7F7F5, 0xFF0B0B0B);
+    final surface = tint(neutral(0xFFF7F7F5, 0xFF0B0B0B), 0.16);
     final ink = neutral(0xFF111111, 0xFFF8F8F8);
-    final accent = seed == signal ? neutral(0xFFC51C12, 0xFFFF594F) : palette.primary;
-    final panel = neutral(0xFFEAEAE8, 0xFF242424);
+    final accent = artwork == null && seed == signal
+        ? neutral(0xFFB91B12, 0xFFFF7167)
+        : palette.primary;
+    final panel = tint(neutral(0xFFEAEAE8, 0xFF222222), 0.22);
     return build(
       palette.copyWith(
         surface: surface,
         surfaceContainerLowest: neutral(0xFFFFFFFF, 0xFF000000),
-        surfaceContainerLow: neutral(0xFFFFFFFF, 0xFF151515),
-        surfaceContainer: neutral(0xFFF0F0EE, 0xFF1B1B1B),
+        surfaceContainerLow: tint(neutral(0xFFFFFFFF, 0xFF151515), 0.12),
+        surfaceContainer: tint(neutral(0xFFF0F0EE, 0xFF1B1B1B), 0.18),
         surfaceContainerHigh: panel,
-        surfaceContainerHighest: neutral(0xFFE2E2DF, 0xFF303030),
+        surfaceContainerHighest: tint(neutral(0xFFE2E2DF, 0xFF2C2C2C), 0.26),
         onSurface: ink,
         onSurfaceVariant: neutral(0xFF565654, 0xFFBCBCBC),
         outlineVariant: neutral(0xFFD6D6D3, 0xFF353535),
         outline: neutral(0xFF747474, 0xFF929292),
         primary: accent,
+        primaryContainer: Color.lerp(panel, accent, dark ? 0.14 : 0.08),
+        onPrimaryContainer: ink,
         onPrimary: accent.computeLuminance() > 0.18 ? Colors.black : Colors.white,
         secondaryContainer: panel,
         onSecondaryContainer: ink,
@@ -276,7 +299,9 @@ abstract final class AppTheme {
         constraints: const BoxConstraints(minHeight: 56),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: scheme.surfaceContainerLow,
+        backgroundColor: scheme.surfaceContainer,
+        modalBackgroundColor: scheme.surfaceContainer,
+        dragHandleColor: scheme.outline,
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
         shape: const RoundedRectangleBorder(
@@ -299,20 +324,34 @@ abstract final class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: scheme.inverseSurface,
-        contentTextStyle: text.bodyMedium?.copyWith(color: scheme.onInverseSurface),
-        actionTextColor: scheme.inversePrimary,
+        backgroundColor: scheme.surfaceContainerHighest,
+        contentTextStyle: text.bodyMedium?.copyWith(color: scheme.onSurface),
+        actionTextColor: scheme.primary,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(AppRadius.tag)),
+          borderRadius: BorderRadius.all(Radius.circular(AppRadius.small)),
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? scheme.onSurface
+                : scheme.surfaceContainerHigh,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) =>
+                states.contains(WidgetState.selected) ? scheme.surface : scheme.onSurfaceVariant,
+          ),
+          side: WidgetStatePropertyAll(BorderSide(color: scheme.outlineVariant)),
         ),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: scheme.surfaceContainerHigh,
         selectedColor: scheme.primaryContainer,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(AppRadius.small)),
-        ),
-        side: BorderSide(color: scheme.outlineVariant),
+        labelStyle: text.labelLarge?.copyWith(color: scheme.onSurface),
+        checkmarkColor: scheme.onSurface,
+        shape: const StadiumBorder(),
+        side: BorderSide.none,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(minimumSize: const Size(64, 40)),
@@ -324,10 +363,10 @@ abstract final class AppTheme {
       ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
-          color: scheme.inverseSurface,
-          borderRadius: BorderRadius.circular(AppRadius.tag),
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(AppRadius.small),
         ),
-        textStyle: text.bodySmall?.copyWith(color: scheme.onInverseSurface),
+        textStyle: text.bodySmall?.copyWith(color: scheme.onSurface),
         waitDuration: const Duration(milliseconds: 500),
       ),
       sliderTheme: SliderThemeData(

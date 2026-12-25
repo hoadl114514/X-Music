@@ -286,7 +286,7 @@ class _LikedCard extends StatelessWidget {
         SizedBox(
           width: 72,
           child: CoverArt(
-            palette: const [Color(0xFFE85A9A), Color(0xFF6A4BC4), Color(0xFF1F1A3A)],
+            palette: const [Color(0xFF1ED760), Color(0xFF105937), Color(0xFF1F1A3A)],
             seed: 'liked',
             imageUrl: p?.coverUrl,
             fallbackImage: p == null ? null : playlistCoverFallback(context, p),

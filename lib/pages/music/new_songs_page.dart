@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../api/netease_api.dart';
 import '../../app/app.dart';
-import '../../theme/app_theme.dart';
 
 import '../library/track_list_view.dart';
 
@@ -47,7 +46,7 @@ class _NewSongsPageState extends State<NewSongsPage> {
                     child: ChoiceChip(
                       label: Text(a.$1),
                       selected: a == area,
-                      selectedColor: context.colors.accent.withValues(alpha: 0.25),
+
                       onSelected: (_) => setState(() => _area = a),
                     ),
                   ),
