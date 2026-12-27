@@ -13,6 +13,100 @@ import 'package:netease_client/state/listen_together.dart';
 import 'support/fakes.dart';
 
 void main() {
+  const invite =
+      '一起听听@网易云乐迷一起听主理人在听什么，和大家一起边听边聊吧~'
+      'https://st.music.163.com/listen-together/multishare/index.html?'
+      'roomId=fl_o_ar_32540734_7d8d1c0&inviterUid=9134907512&isFLT=true&roomType=normal (@网易云音乐)';
+
+  test('主理人分享文案先解析当前场次，回执从快照读取房间号，从 DTO 读取聊天室号', () async {
+    final parsed = ListenTogether.parseLink(invite)!;
+    expect(parsed.roomId, 'fl_o_ar_32540734_7d8d1c0');
+    expect(parsed.inviterId, '9134907512');
+    expect(parsed.follow, isTrue);
+    final paths = <String>[];
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        final path = req.url.path;
+        paths.add(path);
+        if (req.url.host == 'ac.dun.163yun.com')
+          return http.Response('null([200,123,"test"])', 200);
+        final data = switch (path) {
+          '/eapi/listen/together/multi/landing/info/get' => {
+            'roomId': 'session',
+            'roomStatus': 'AVAILABLE',
+          },
+          '/eapi/listen/together/multi/match/ack' => {
+            'multiLtRoomSnapshot': {
+              'roomId': 'session',
+              'multiRoomInfoDTO': {'chatRoomId': '12345'},
+            },
+          },
+          '/eapi/listen/together/multi/match/status/get' => {
+            'multiLtRoomInfo': {
+              'roomId': 'session',
+              'imRoomInfo': {'roomId': '12345'},
+            },
+          },
+          _ => <String, Object?>{},
+        };
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'profile': {'userId': 9, 'nickname': '我'},
+            'data': data,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    final listen = f.services.listen;
+    await listen.join(invite);
+    expect(listen.roomId, 'session');
+    expect(listen.feed!.follow, isTrue);
+    expect(listen.feed!.chatId, '12345');
+    expect(
+      paths,
+      containsAllInOrder([
+        '/eapi/listen/together/multi/landing/info/get',
+        '/eapi/listen/together/multi/match/ack',
+      ]),
+    );
+    expect(paths, isNot(contains('/eapi/listen/together/multi/match/status/get')));
+    await listen.refresh();
+    await listen.refresh();
+    expect(listen.active, isTrue);
+    await listen.leave();
+  });
+
+  test('加入失败时保留主理人房的拒绝原因，不误入账号上次所在的房间', () async {
+    final paths = <String>[];
+    final api = NeteaseApi(
+      client: MockClient((req) async {
+        paths.add(req.url.path);
+        if (req.url.host == 'ac.dun.163yun.com')
+          return http.Response('null([200,123,"test"])', 200);
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'data': {
+              'data': {'success': false, 'failedMessage': '本场已结束'},
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    addTearDown(api.close);
+    await expectLater(
+      api.joinMulti('many', '123'),
+      throwsA(isA<ApiException>().having((e) => e.message, 'message', '本场已结束')),
+    );
+    expect(paths.last, '/eapi/listen/together/multi/match/ack');
+  });
+
   test('多人验证按写操作独立请求，验证未完成不会发送写请求', () async {
     var attempts = 0;
     final paths = <String>[];
@@ -24,7 +118,7 @@ void main() {
           return http.Response('null([200,123,"test-$attempts"])', 200);
         }
         paths.add(request.url.path);
-        return http.Response('{"code":200,"data":{"multiLtRoomSnapshot":{}}}', 200);
+        return http.Response('{"code":200,"data":{"multiLtRoomSnapshot":{"roomId":"room"}}}', 200);
       }),
     );
     addTearDown(api.close);

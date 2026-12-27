@@ -1878,11 +1878,22 @@ class NeteaseApi {
       }
       rethrow;
     }
-    final data = roomMap(response['data']);
-    if (data['result'] == false || response['data'] == false) {
-      throw ApiException(_str(data['failedMsg']) ?? _str(response['message']) ?? '房间操作未成功');
+    final outer = roomMap(response['data']);
+    final inner = roomMap(outer['data']);
+    for (final layer in [response, outer, inner]) {
+      if (layer['success'] == false || layer['result'] == false || layer['data'] == false) {
+        final reason =
+            _str(layer['failedMessage']) ??
+            _str(layer['failedMsg']) ??
+            _str(layer['message']) ??
+            _str(layer['msg']) ??
+            _str(outer['failedMessage']) ??
+            _str(response['message']);
+        final type = layer['failedType'];
+        throw ApiException(reason ?? (type == null ? '房间操作未成功' : '房间操作未成功（$type）'));
+      }
     }
-    return data;
+    return inner.isEmpty ? outer : {...outer, ...inner};
   }
 
   static const _multi = 'listen/together/multi';
@@ -1901,13 +1912,60 @@ class NeteaseApi {
     }),
   );
 
-  Future<MultiRoom> joinMulti(String roomId, String inviter) async {
+  /// 主理人的分享号可能指向当前场次。先按分享落地页解析，绝不把预览当成入房成功。
+  Future<String> _followRoomId(String shared, int inviter) async {
+    final RoomData landing;
+    try {
+      landing = await _roomRequest('$_multi/landing/info/get', {
+        'roomId': shared,
+        'inviterUid': inviter,
+      });
+    } on ApiException catch (e) {
+      if (e.needsLogin || e.riskControl || e.code == 488) rethrow;
+      if (e.network || e.code == 404) return shared;
+      rethrow;
+    }
+    final status = _str(landing['roomStatus']);
+    final room = MultiRoom(landing);
+    if (room.closed ||
+        roomNumber(landing['expire']) < 0 ||
+        const {'CLOSED', 'ENDED', 'EXPIRED'}.contains(status)) {
+      throw const ApiException('主理人已结束本场一起听，请使用最新邀请');
+    }
+    return room.id.isEmpty ? shared : room.id;
+  }
+
+  Future<MultiRoom> joinMulti(String roomId, String inviter, {bool follow = false}) async {
+    final uid = int.parse(inviter);
+    final target = follow ? await _followRoomId(roomId, uid) : roomId;
     final data = await _roomRequest('$_multi/match/ack', {
-      'roomId': roomId,
-      'inviterUid': int.parse(inviter),
+      'roomId': target,
+      'inviterUid': uid,
       'agree': true,
     });
-    return data['multiLtRoomSnapshot'] == null ? multiStatus() : MultiRoom(data);
+    final ack = MultiRoom(data);
+    if (ack.closed) throw const ApiException('房间已结束');
+    if (ack.id.isNotEmpty) {
+      // 当前邀请的直接成功回执可以返回实际场次号。账号状态接口则可能
+      // 短暂返回上一个房间，不能将其当作这次邀请的回执。
+      if (ack.id == target || ack.id == roomId || (follow && data['success'] == true)) {
+        return ack;
+      }
+      throw const ApiException('加入回执与邀请房间不一致，请刷新邀请链接');
+    }
+    if (data['success'] != true) {
+      final reason =
+          _str(data['failedMessage']) ?? _str(data['failedMsg']) ?? _str(data['message']);
+      if (reason != null) throw ApiException(reason);
+    }
+    final current = await multiStatus();
+    if (current.id.isEmpty) {
+      throw const ApiException('未收到房间信息，请稍后点「继续已有多人房间」');
+    }
+    if (current.id != target && current.id != roomId) {
+      throw const ApiException('当前账号还在其他房间，请退出后再加入');
+    }
+    return current;
   }
 
   Future<void> exitMulti(String roomId) async {

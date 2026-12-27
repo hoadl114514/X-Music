@@ -186,7 +186,9 @@ class _InRoom extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         Text(
-          listen.multi
+          listen.feed?.follow == true
+              ? '主理人一起听'
+              : listen.multi
               ? '多人一起听'
               : listen.isHost
               ? '你是房主'
@@ -195,7 +197,9 @@ class _InRoom extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          listen.multi
+          listen.feed?.follow == true
+              ? '跟随主理人播放，和房间里的听友聊天。'
+              : listen.multi
               ? '大家都可以点歌，播放进度跟随房间。'
               : listen.isHost
               ? '你和好友谁切歌、暂停、拖进度，都会同步给对方。'

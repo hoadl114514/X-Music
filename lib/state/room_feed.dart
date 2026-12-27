@@ -7,7 +7,8 @@ import '../data/listen_room.dart';
 
 /// 每个多人房间单独持有聊天、待播和已播，退出后不复用。
 class RoomFeed extends ChangeNotifier {
-  RoomFeed(this.api, this.id, this.me, this.onMessage);
+  RoomFeed(this.api, this.id, this.me, this.onMessage, {this.follow = false});
+  final bool follow;
   final NeteaseApi api;
   final String id;
   final int me;

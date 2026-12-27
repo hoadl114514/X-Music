@@ -43,22 +43,51 @@ class RoomMessage {
 
 class MultiRoom {
   MultiRoom(RoomData data) {
-    final snapshot = roomMap(data['multiLtRoomSnapshot'] ?? data);
-    final info = roomMap(snapshot['multiRoomInfoDTO']);
-    id = '${info['roomId'] ?? ''}';
-    chatId = '${info['chatRoomId'] ?? ''}';
-    creator = roomNumber(info['creatorId']);
-    closed = info['roomClosed'] == true;
-    final agg = roomMap(snapshot['multiLtRoomUserAgg']);
+    // 分享落地页、加入回执和状态接口的包装层不同。业务房间号有时
+    // 位于快照上，内层 DTO 只包含云信聊天室号。
+    final snapshot = roomMap(
+      data['multiLtRoomSnapshot'] ??
+          data['multiLtRoomInfo'] ??
+          data['multiRoomInfo'] ??
+          data['snapshot'] ??
+          data['roomSnapshot'] ??
+          data,
+    );
+    final info = roomMap(
+      snapshot['multiRoomInfoDTO'] ?? snapshot['roomInfo'] ?? data['multiRoomInfoDTO'],
+    );
+    final im = roomMap(snapshot['imRoomInfo']);
+    String first(List<Object?> options) => options
+        .map((v) => v?.toString().trim() ?? '')
+        .firstWhere((v) => v.isNotEmpty && v != '0', orElse: () => '');
+    id = first([info['roomId'], snapshot['roomId'], data['roomId']]);
+    chatId = first([
+      info['chatRoomId'],
+      info['chatroomId'],
+      snapshot['chatRoomId'],
+      im['roomId'],
+      data['chatRoomId'],
+    ]);
+    creator = roomNumber(info['creatorId'] ?? snapshot['creatorId'] ?? snapshot['creatorUid']);
+    closed =
+        info['roomClosed'] == true || snapshot['roomClosed'] == true || data['roomClosed'] == true;
+    final agg = roomMap(snapshot['multiLtRoomUserAgg'] ?? snapshot['roomUserList']);
+    final members =
+        agg['onlineUserInfos'] ??
+        agg['userList'] ??
+        agg['list'] ??
+        snapshot['roomUsers'] ??
+        info['roomUsers'] ??
+        snapshot['roomUserList'];
     users = [
-      for (final user in roomRows(agg['onlineUserInfos']))
+      for (final user in roomRows(members))
         SocialUser(
           userId: roomNumber(user['uid'] ?? user['userId']),
           nickname: '${user['nickname'] ?? '听友'}',
           avatarUrl: (user['avatarUrl'] ?? user['avatar'])?.toString(),
         ),
     ];
-    final play = roomMap(snapshot['roomPlaySongInfo']);
+    final play = roomMap(snapshot['roomPlaySongInfo'] ?? data['roomPlaySongInfo']);
     final song = roomMap(play['playSong']);
     songId = '${song['songId'] ?? ''}';
     version = roomNumber(play['version']);

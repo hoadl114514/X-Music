@@ -117,13 +117,12 @@ class ListenTogether extends ChangeNotifier {
     await _openMulti(await api.multiStatus());
   });
 
-  Future<void> _openMulti(MultiRoom room, {bool host = false, String? expected}) async {
-    if (room.id.isEmpty || room.closed || (expected != null && room.id != expected)) {
-      throw const ApiException('未找到可加入的多人房间');
-    }
+  Future<void> _openMulti(MultiRoom room, {bool host = false, bool follow = false}) async {
+    if (room.closed) throw const ApiException('房间已结束');
+    if (room.id.isEmpty) throw const ApiException('当前账号没有可恢复的多人房间');
     if (_disposed) return;
     final uid = account.profile!.userId;
-    _feed = RoomFeed(api, room.id, uid, _announce);
+    _feed = RoomFeed(api, room.id, uid, _announce, follow: follow || room.id.startsWith('fl_'));
     _enter(room.id, host: host || uid == room.creator, inviterId: '$uid');
     final feed = _feed!;
     unawaited(feed.refreshChat());
@@ -263,15 +262,18 @@ class ListenTogether extends ChangeNotifier {
   }
 
   /// 从邀请链接里取房间号和邀请人；不是一起听链接时返回 null。
-  static ({String roomId, String inviterId, bool multi})? parseLink(String text) {
+  static ({String roomId, String inviterId, bool multi, bool follow})? parseLink(String text) {
     final match = RegExp(r'https?://\S+').firstMatch(text.trim());
     final uri = Uri.tryParse(match?.group(0) ?? text.trim());
     final room = uri?.queryParameters['roomId'];
-    final multi = uri?.queryParameters.containsKey('inviterUid') ?? false;
-    final inviter = uri?.queryParameters[multi ? 'inviterUid' : 'inviterId'];
+    final follow =
+        uri?.queryParameters['isFLT']?.toLowerCase() == 'true' ||
+        (room?.startsWith('fl_') ?? false);
+    final multi = follow || (uri?.queryParameters.containsKey('inviterUid') ?? false);
+    final inviter = uri?.queryParameters['inviterUid'] ?? uri?.queryParameters['inviterId'];
     if (multi && roomNumber(inviter) <= 0) return null;
     if (room == null || room.isEmpty || inviter == null || inviter.isEmpty) return null;
-    return (roomId: room, inviterId: inviter, multi: multi);
+    return (roomId: room, inviterId: inviter, multi: multi, follow: follow);
   }
 
   /// 开一个房间，自己当房主。当前有在放的歌就把播放列表同步进去。
@@ -292,8 +294,8 @@ class ListenTogether extends ChangeNotifier {
     if (parsed == null) throw const ApiException('这不是一起听的邀请链接');
     if (parsed.multi) {
       await _openMulti(
-        await api.joinMulti(parsed.roomId, parsed.inviterId),
-        expected: parsed.roomId,
+        await api.joinMulti(parsed.roomId, parsed.inviterId, follow: parsed.follow),
+        follow: parsed.follow,
       );
       return;
     }
