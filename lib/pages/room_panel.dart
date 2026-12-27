@@ -240,13 +240,13 @@ class _Tracks extends StatelessWidget {
       );
     }
     return RefreshIndicator(
-      onRefresh: () => feed.refreshTracks(played),
+      onRefresh: () => feed.refreshTracks(played, force: true),
       child: ListView.builder(
         key: PageStorageKey(played),
         primary: false,
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-        itemCount: songs.length + (feed.hasMore(played) || loading ? 1 : 0),
+        itemCount: songs.length + (feed.hasMore(played) ? 1 : 0),
         itemBuilder: (context, i) {
           if (i == songs.length) {
             return Padding(

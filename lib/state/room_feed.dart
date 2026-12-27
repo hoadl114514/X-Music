@@ -179,33 +179,53 @@ class RoomFeed extends ChangeNotifier {
     }
   }
 
-  Future<void> refreshTracks(bool played, {bool more = false}) async {
+  /// 待播最多取这么多首，防止服务端一直说还有下一页。
+  static const _queueLimit = 2000;
+
+  /// 待播第一页没变时，隔这么久才重新取完整列表。
+  static const _queueRecheck = Duration(seconds: 60);
+
+  /// 上次完整取到的待播第一页，用来判断列表有没有变。
+  List<String>? _queueHead;
+  DateTime _queueAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<({List<RoomTrack> tracks, String? cursor})> _page(bool played, String? cursor) async {
+    if (!follow) {
+      final page = await api.multiTracks(id, played: played, cursor: cursor);
+      return (tracks: page.tracks, cursor: page.cursor == cursor ? null : page.cursor);
+    }
+    final index = roomNumber(cursor);
+    final data = await api.followPage(id, index);
+    return (
+      tracks: roomRows(data['songList'])
+          .map(RoomTrack.new)
+          .where((s) => roomNumber(s.id) > 0)
+          .toList(),
+      cursor: data['hasMore'] == true ? '${index + 1}' : null,
+    );
+  }
+
+  /// 刷新歌曲列表。已播一页一页加载；待播一次取完，定时刷新时只看第一页，变了才重新取完。
+  /// [force] 不管第一页变没变都取完整的待播。
+  Future<void> refreshTracks(bool played, {bool more = false, bool force = false}) async {
     if (_closed) return;
     if (follow && played) return;
+    if (!played && force) _queueHead = null;
     if (!_loading.add(played)) {
       if (!more) _dirty.add(played);
       return;
     }
     notifyListeners();
     try {
-      final cursor = more ? _cursor[played] : null;
-      if (follow) {
-        final index = roomNumber(cursor);
-        final data = await api.followPage(id, index);
+      if (played) {
+        final page = await _page(true, more ? _cursor[true] : null);
         if (_closed) return;
-        if (!more) tracks[false]!.clear();
-        tracks[false]!.addAll(
-          roomRows(data['songList']).map(RoomTrack.new).where((s) => roomNumber(s.id) > 0),
-        );
-        _cursor[false] = data['hasMore'] == true ? '${index + 1}' : null;
-        errors.remove(false);
-        return;
+        if (!more) tracks[true]!.clear();
+        tracks[true]!.addAll(page.tracks);
+        _cursor[true] = page.cursor;
+      } else {
+        await _loadQueue(more: more);
       }
-      final page = await api.multiTracks(id, played: played, cursor: cursor);
-      if (_closed) return;
-      if (!more) tracks[played]!.clear();
-      tracks[played]!.addAll(page.tracks);
-      _cursor[played] = page.cursor == cursor ? null : page.cursor;
       errors.remove(played);
     } catch (_) {
       errors[played] = '歌曲列表加载失败';
@@ -216,6 +236,48 @@ class RoomFeed extends ChangeNotifier {
         if (_dirty.remove(played)) unawaited(refreshTracks(played));
       }
     }
+  }
+
+  Future<void> _loadQueue({required bool more}) async {
+    final list = tracks[false]!;
+    final page = await _page(false, more ? _cursor[false] : null);
+    if (_closed) return;
+    final head = [for (final t in page.tracks) '${t.id}/${t.requester}'];
+    if (!more) {
+      if (listEquals(head, _queueHead) && DateTime.now().difference(_queueAt) < _queueRecheck) {
+        return;
+      }
+      _queueHead = null;
+    }
+    // 接着加载或列表还空着：边取边显示。已有内容时取完再整体替换，列表不会跳动。
+    final live = more || list.isEmpty;
+    final all = live ? list : <RoomTrack>[];
+    all.addAll(page.tracks);
+    var cursor = page.cursor;
+    final seen = <String>{};
+    while (cursor != null && all.length < _queueLimit && seen.add(cursor)) {
+      if (live) {
+        _cursor[false] = cursor;
+        notifyListeners();
+      }
+      final next = await _page(false, cursor);
+      if (_closed) return;
+      if (next.tracks.isEmpty && next.cursor == null) {
+        cursor = null;
+        break;
+      }
+      all.addAll(next.tracks);
+      cursor = next.cursor;
+    }
+    if (!live) {
+      list
+        ..clear()
+        ..addAll(all);
+    }
+    _cursor[false] = null;
+    if (more) return;
+    _queueHead = head;
+    _queueAt = DateTime.now();
   }
 
   /// 推送是否可用。不可用时聊天页自己频繁拉取。
@@ -265,7 +327,7 @@ class RoomFeed extends ChangeNotifier {
   Future<void> enqueue(String songId) async {
     if (_closed) throw const ApiException('已退出房间');
     await api.queueMultiSong(id, songId, follow: follow);
-    await refreshTracks(false);
+    await refreshTracks(false, force: true);
   }
 
   @override

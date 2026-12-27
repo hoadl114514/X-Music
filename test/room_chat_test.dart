@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:netease_client/api/eapi_crypto.dart';
 import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/app/app.dart';
 import 'package:netease_client/pages/room_panel.dart';
@@ -197,5 +199,70 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     expect(history, before);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('待播一次取完，第一页没变时不重复取，变了整体替换，中途失败可以接着取', () async {
+    var queue = [for (var i = 1; i <= 40; i++) i];
+    final pages = <int>[];
+    int? failAt;
+    final api = NeteaseApi(
+      client: MockClient((req) async {
+        final cipher = Uri.splitQueryString(req.body)['params']!;
+        final plain = EapiCrypto.decrypt(
+          Uint8List.fromList([
+            for (var i = 0; i < cipher.length; i += 2)
+              int.parse(cipher.substring(i, i + 2), radix: 16),
+          ]),
+        );
+        final body = jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>;
+        final page = body['pageNo']! as int;
+        final size = body['pageSize']! as int;
+        pages.add(page);
+        if (page == failAt) return http.Response('{"code":500}', 200);
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'data': {
+              'songList': [
+                for (final id in queue.skip(page * size).take(size)) {'songId': id},
+              ],
+              'hasMore': queue.length > (page + 1) * size,
+            },
+          }),
+          200,
+        );
+      }),
+    );
+    final feed = RoomFeed(api, 'room', 9, (_) {}, follow: true);
+    addTearDown(feed.dispose);
+    List<String> ids() => [for (final t in feed.tracks[false]!) t.id];
+    await feed.refreshTracks(false);
+    expect(ids(), [for (final id in queue) '$id']);
+    expect(feed.hasMore(false), isFalse);
+    expect(pages, [0, 1, 2]);
+
+    pages.clear();
+    await feed.refreshTracks(false);
+    expect(pages, [0]);
+    expect(ids(), hasLength(40));
+
+    queue = queue.sublist(1);
+    await feed.refreshTracks(false);
+    expect(ids(), [for (final id in queue) '$id']);
+
+    // 刷新中途失败：保留原来的完整列表。
+    failAt = 1;
+    await feed.refreshTracks(false, force: true);
+    expect(ids(), hasLength(39));
+
+    final fresh = RoomFeed(api, 'room', 9, (_) {}, follow: true);
+    addTearDown(fresh.dispose);
+    await fresh.refreshTracks(false);
+    expect(fresh.tracks[false], hasLength(15));
+    expect(fresh.hasMore(false), isTrue);
+    failAt = null;
+    await fresh.refreshTracks(false, more: true);
+    expect([for (final t in fresh.tracks[false]!) t.id], [for (final id in queue) '$id']);
+    expect(fresh.hasMore(false), isFalse);
   });
 }
