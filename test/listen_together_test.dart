@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -12,6 +13,154 @@ import 'package:netease_client/state/listen_together.dart';
 import 'support/fakes.dart';
 
 void main() {
+  testWidgets('双人空闲不查询快照或成员，云信推送触发一次同步，退出后不再响应', (tester) async {
+    const channel = MethodChannel('xmusic/room');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    int? serial;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'connect') serial = call.argument<int>('serial');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final paths = <String>[];
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        paths.add(req.url.path);
+        final data = switch (req.url.path) {
+          '/eapi/listen/together/room/create' => {
+            'roomInfo': {'roomId': 'duo', 'chatRoomId': '1234'},
+          },
+          '/eapi/middle/im/token-and-chatroom-addr/get' => {
+            'accId': '1',
+            'token': 'test',
+            'addr': 'example.org:443',
+          },
+          '/weapi/listen/together/status/get' => {
+            'inRoom': true,
+            'roomInfo': {'roomId': 'duo'},
+          },
+          _ => <String, Object?>{},
+        };
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'profile': {'userId': 9, 'nickname': '我'},
+            'data': data,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    final listen = f.services.listen;
+    await listen.createRoom();
+    await tester.pump();
+    expect(serial, isNotNull);
+    Future<void> event(String method) async {
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(MethodCall(method, serial)),
+        (_) {},
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    paths.clear();
+    await tester.pump(const Duration(seconds: 45));
+    expect(paths.where((v) => v.endsWith('/get')), isEmpty);
+    await event('online');
+    expect(listen.realtime, isTrue);
+    paths.clear();
+    await event('changed');
+    expect(paths.where((v) => v.endsWith('/playlist/get')), hasLength(1));
+    expect(paths.where((v) => v.endsWith('/status/get')), hasLength(1));
+    await listen.leave();
+    paths.clear();
+    await event('changed');
+    expect(paths, isEmpty);
+  });
+
+  test('多人邀请、聊天去重、点歌、已播分页及退出使用各自的接口', () async {
+    final paths = <String>[];
+    var played = 0;
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        final path = req.url.path;
+        paths.add(path);
+        final data = switch (path) {
+          '/eapi/listen/together/multi/match/ack' => {
+            'multiLtRoomSnapshot': {
+              'multiRoomInfoDTO': {'roomId': 'many', 'chatRoomId': '123', 'creatorId': 7},
+              'multiLtRoomUserAgg': {
+                'onlineUserInfos': [
+                  {'uid': 7, 'nickname': '房主'},
+                ],
+              },
+            },
+          },
+          '/eapi/listen/together/multi/match/msg/history' => {
+            'records': [
+              {
+                'sendUid': 7,
+                'sendTime': 1,
+                'imChatRoomMsgBody': {'text': '你好'},
+              },
+            ],
+          },
+          '/eapi/listen/together/multi/match/wait/song/list' => {
+            'songLists': [
+              {
+                'songInfo': {'resourceId': 12, 'title': '排队中'},
+              },
+            ],
+          },
+          '/eapi/listen/together/multi/match/played/song/list' => {
+            'records': [
+              {'songId': ++played},
+            ],
+            'page': {'more': played == 1, 'cursor': 'next'},
+          },
+          _ => <String, Object?>{},
+        };
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'profile': {'userId': 9, 'nickname': '我'},
+            'data': data,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    final listen = f.services.listen;
+    await listen.join(
+      'https://st.music.163.com/listen-together/multishare/index.html?roomId=many&inviterUid=7',
+    );
+    await pumpEventQueue();
+    expect(listen.multi, isTrue);
+    expect(listen.users.single.nickname, '房主');
+    final feed = listen.feed!;
+    expect(feed.chatId, '123');
+    await feed.send('测试');
+    expect(feed.messages.single.text, '你好');
+    await feed.enqueue('12');
+    expect(feed.tracks[false]!.single.id, '12');
+    await feed.refreshTracks(true);
+    expect(feed.hasMore(true), isTrue);
+    await feed.refreshTracks(true, more: true);
+    expect(feed.tracks[true]!.map((t) => t.id), ['1', '2']);
+    expect(feed.hasMore(true), isFalse);
+    await listen.leave();
+    expect(paths, contains('/eapi/middle/im/chatroom/send'));
+    expect(paths, contains('/eapi/listen/together/multi/match/song/operate'));
+    expect(paths, contains('/eapi/listen/together/multi/match/exit'));
+    expect(paths, isNot(contains('/eapi/listen/together/end/v2')));
+    expect(listen.feed, isNull);
+  });
+
   test('parseLink reads room and inviter from a share text', () {
     final r = ListenTogether.parseLink(
       '来和我一起听歌吧：https://st.music.163.com/listen-together/share/?songId=1&roomId=abc&inviterId=42',
@@ -99,8 +248,10 @@ void main() {
   });
 
   test('joining follows the room: its list, song, progress and play state', () async {
+    var commands = 0;
     final now = DateTime.now().millisecondsSinceEpoch;
     final client = MockClient((req) async {
+      if (req.url.path.endsWith('/play/command/report')) commands++;
       final body = switch (req.url.path) {
         '/api/nuser/account/get' => {
           'code': 200,
@@ -162,6 +313,14 @@ void main() {
     expect(player.isPlaying, isTrue);
     // 30 秒 + 服务器收到指令后过去的约 5 秒。
     expect(player.position.inSeconds, inInclusiveRange(34, 37));
+    await player.pause();
+    await pumpEventQueue();
+    expect(commands, 1, reason: '进房就按暂停也要上报');
+    await player.play();
+    await player.seek(const Duration(seconds: 90));
+    await pumpEventQueue();
+    await listen.pullNow();
+    expect(player.position.inSeconds, 90, reason: '旧播放指令不能覆盖本地拖动');
     await listen.leave();
   });
 
@@ -230,8 +389,7 @@ void main() {
     final player = f.services.player;
     expect(player.current?.id, '12');
 
-    // 一起听的回声窗口过了之后，从歌单里点了一首别的歌。
-    await Future<void>.delayed(const Duration(milliseconds: 2100));
+    // 进房后立即从歌单点歌。
     paths.clear();
     await player.playQueue([song('21'), song('22')], title: '歌单');
     await pumpEventQueue();

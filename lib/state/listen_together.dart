@@ -212,8 +212,9 @@ class ListenTogether extends ChangeNotifier {
     final room = _roomId;
     if (room == null) return null;
     final inviter = _inviterId ?? '${account.profile?.userId ?? 0}';
-    if (multi)
+    if (multi) {
       return 'https://st.music.163.com/listen-together/multishare/index.html?roomId=${Uri.encodeQueryComponent(room)}&inviterUid=$inviter';
+    }
     final song = player.current?.id ?? '';
     return 'https://st.music.163.com/listen-together/share/?songId=$song&roomId=$room&inviterId=$inviter';
   }
