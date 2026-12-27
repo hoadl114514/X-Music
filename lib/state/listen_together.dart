@@ -175,10 +175,8 @@ class ListenTogether extends ChangeNotifier {
     final feed = _feed!;
     feed.chatId = room.chatId;
     unawaited(feed.refreshChat());
-    if (!feed.follow) {
-      unawaited(feed.refreshTracks(false));
-      if (feed.tab == 2) unawaited(feed.refreshTracks(true));
-    }
+    unawaited(feed.refreshTracks(false));
+    if (!feed.follow && feed.tab == 2) unawaited(feed.refreshTracks(true));
     try {
       await _applyMulti(room);
     } catch (_) {
@@ -209,10 +207,7 @@ class ListenTogether extends ChangeNotifier {
     }
     if (room.version > 0 && room.version < _version) return;
     if (room.version > 0) _version = room.version;
-    await runZoned(
-      () => player.asRoom(() => _followRoom(feed, room)),
-      zoneValues: {_origin: true},
-    );
+    await runZoned(() => player.asRoom(() => _followRoom(feed, room)), zoneValues: {_origin: true});
     if (_feed == feed) _wasPlaying = player.isPlaying;
   }
 
@@ -229,7 +224,7 @@ class ListenTogether extends ChangeNotifier {
       if (feed.tracks[true]!.isNotEmpty) unawaited(feed.refreshTracks(true));
     }
     if (player.current?.id != room.songId) return;
-    feed.record(room, player.current!.title, player.current!.artist);
+    feed.record(room, player.current!.title, player.current!.artist, player.current!.coverUrl);
     final stateChanged = changed || room.songId != _roomSong || room.playing != _roomPlaying;
     _roomSong = room.songId;
     _roomPlaying = room.playing;

@@ -997,7 +997,8 @@ class _Controls extends StatelessWidget {
         icon: icon,
         onPressed: onPressed,
         tooltip: tooltip,
-        color: Colors.white,
+        // 一起听房间控制切歌时变暗，点按时提示原因。
+        color: player.controlsLocked ? Colors.white38 : Colors.white,
         size: compact ? 48 : 60,
         iconSize: compact ? 32 : 40,
       );

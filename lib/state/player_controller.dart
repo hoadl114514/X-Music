@@ -645,8 +645,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// 以房间身份操作播放器：锁定时也放行。
-  Future<T> asRoom<T>(Future<T> Function() body) =>
-      runZoned(body, zoneValues: {_roomZone: true});
+  Future<T> asRoom<T>(Future<T> Function() body) => runZoned(body, zoneValues: {_roomZone: true});
 
   bool _blocked() {
     final lock = _lock;

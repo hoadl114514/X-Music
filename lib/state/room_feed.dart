@@ -14,14 +14,19 @@ class RoomFeed extends ChangeNotifier {
   String? lastSong;
   int heard = 0;
 
-  void record(MultiRoom room, String title, String artist) {
+  void record(MultiRoom room, String title, String artist, [String? cover]) {
     sequence = room.sequence;
     if (!follow || room.songId == lastSong || roomNumber(room.songId) <= 0) return;
     lastSong = room.songId;
     heard++;
     final history = tracks[true]!;
     if (_currentTrack case final previous?) history.insert(0, previous);
-    _currentTrack = RoomTrack({'songId': room.songId, 'name': title, 'artist': artist});
+    _currentTrack = RoomTrack({
+      'songId': room.songId,
+      'name': title,
+      'artist': artist,
+      'coverUrl': ?cover,
+    });
     if (history.length > 100) history.removeLast();
   }
 

@@ -51,6 +51,9 @@ class _SeekBarState extends State<SeekBar> {
               trackHeight: 7 + 3 * drag,
               activeTrackColor: scheme.primary,
               inactiveTrackColor: Colors.white24,
+              disabledActiveTrackColor: scheme.primary.withValues(alpha: 0.7),
+              disabledInactiveTrackColor: Colors.white24,
+              disabledThumbColor: scheme.primary,
               trackShape: _HighlightTrack(
                 ranges,
                 total.inMilliseconds,
@@ -68,7 +71,8 @@ class _SeekBarState extends State<SeekBar> {
             height: 24,
             child: Slider(
               value: value,
-              onChanged: (v) => setState(() => _dragging = v),
+              // 一起听房间控制进度时不能拖动。
+              onChanged: player.controlsLocked ? null : (v) => setState(() => _dragging = v),
               onChangeEnd: (v) {
                 player.seek(total * v);
                 setState(() => _dragging = null);

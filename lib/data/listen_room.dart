@@ -16,9 +16,15 @@ class RoomTrack {
     title = '${song['title'] ?? song['songName'] ?? song['name'] ?? '歌曲 $id'}';
     final names = song['artistName'] ?? song['artistNames'] ?? song['artist'] ?? '';
     artist = names is List<Object?> ? names.join(' / ') : '$names';
-    requester = '${row['nickname'] ?? ''}';
+    requester = '${row['nickname'] ?? roomMap(row['userInfo'])['nickname'] ?? ''}';
+    final album = roomMap(song['album'] ?? song['al']);
+    final image = song['coverUrl'] ?? song['picUrl'] ?? song['cover'] ?? album['picUrl'];
+    cover = image is String && image.startsWith('http')
+        ? image.replaceFirst(RegExp('^http:'), 'https:')
+        : null;
   }
   late final String id;
+  late final String? cover;
   late final String title;
   late final String artist;
   late final String requester;
