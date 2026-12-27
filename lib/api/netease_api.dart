@@ -1883,10 +1883,11 @@ class NeteaseApi {
     final outer = roomMap(response['data']);
     final inner = roomMap(outer['data']);
     for (final layer in [outer, inner]) {
-      if (layer['code'] == roomExpiredCode) {
+      final code = layer['code'];
+      if (code == roomExpiredCode || code == roomTakenOverCode) {
         throw ApiException(
           _str(layer['message']) ?? _str(layer['msg']) ?? '房间已失效',
-          code: roomExpiredCode,
+          code: _int(code),
         );
       }
     }
@@ -1956,8 +1957,7 @@ class NeteaseApi {
             '主理人房间未确认加入，请检查邀请是否有效',
       );
     }
-    if (info['roomEnd'] == true ||
-        const {'CLOSING', 'CLOSED', 'EXPIRED', 'ENDED'}.contains(info['roomStatus'])) {
+    if (followRoomClosed(info)) {
       return MultiRoom({'roomId': id, 'roomClosed': true});
     }
     if (info['roomCanJoin'] == false && joining) throw const ApiException('主理人暂未开放本场跟听');
@@ -1990,6 +1990,7 @@ class NeteaseApi {
   Future<RoomData> followPage(String id, int page) =>
       _roomRequest('$_flt/room/playlist/wait/page', {'roomId': id, 'pageNo': page, 'pageSize': 15});
 
+  /// 主理人房心跳。[session] 是入房回执里的 `roomPrivilege.relatedUniqueId`，填错会返回 488。
   Future<RoomBeat> followHeartbeat(
     String id,
     String session,
@@ -2008,7 +2009,7 @@ class NeteaseApi {
         'operateSeq': seq,
       }),
     });
-    return RoomBeat.parse(data);
+    return RoomBeat.follow(data);
   }
 
   Future<void> exitFollow(String id, String session, int count) async {

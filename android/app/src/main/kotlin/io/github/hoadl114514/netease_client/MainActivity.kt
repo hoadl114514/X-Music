@@ -1,6 +1,8 @@
 package io.github.hoadl114514.netease_client
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
@@ -21,6 +23,9 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 // 继承 AudioServiceActivity，让界面和后台播放服务共用同一个 FlutterEngine。
 class MainActivity : AudioServiceActivity() {
@@ -97,6 +102,7 @@ class MainActivity : AudioServiceActivity() {
                     }
                     result.success(null)
                 }
+                "lastExit" -> result.success(lastAbnormalExit())
                 "notificationsEnabled" -> result.success(notificationsEnabled())
                 "openNotificationSettings" -> {
                     startActivity(
@@ -289,6 +295,32 @@ class MainActivity : AudioServiceActivity() {
         super.onDestroy()
     }
 
+    // 最近一次异常退出（崩溃、无响应、内存不足等）的系统记录，给用户反馈问题用。
+    // 用户自己划掉、应用更新等正常退出不算。Android 11 起才有。
+    private fun lastAbnormalExit(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val exits = getSystemService(ActivityManager::class.java)
+            .getHistoricalProcessExitReasons(packageName, 0, 10)
+        val exit = exits.firstOrNull { it.processName == packageName && it.reason in EXIT_NAMES } ?: return null
+        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(exit.timestamp))
+        val trace = try {
+            // 本机崩溃的记录是二进制格式，只有无响应的记录是文本。
+            if (exit.reason == ApplicationExitInfo.REASON_ANR) {
+                exit.traceInputStream?.bufferedReader()?.use { it.readText().take(8000) }
+            } else {
+                null
+            }
+        } catch (_: java.io.IOException) {
+            null
+        }
+        return listOfNotNull(
+            "$time ${EXIT_NAMES[exit.reason]}",
+            "status=${exit.status} importance=${exit.importance} pss=${exit.pss / 1024}MB rss=${exit.rss / 1024}MB",
+            exit.description,
+            trace,
+        ).joinToString("\n")
+    }
+
     private fun notificationsEnabled(): Boolean =
         getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
@@ -304,6 +336,17 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private companion object {
+        val EXIT_NAMES = mapOf(
+            ApplicationExitInfo.REASON_CRASH to "程序崩溃",
+            ApplicationExitInfo.REASON_CRASH_NATIVE to "本机代码崩溃",
+            ApplicationExitInfo.REASON_ANR to "无响应",
+            ApplicationExitInfo.REASON_LOW_MEMORY to "系统内存不足，后台被结束",
+            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE to "占用资源过多，被系统结束",
+            ApplicationExitInfo.REASON_SIGNALED to "被系统信号结束",
+            ApplicationExitInfo.REASON_INITIALIZATION_FAILURE to "启动失败",
+            ApplicationExitInfo.REASON_DEPENDENCY_DIED to "依赖的进程退出",
+            ApplicationExitInfo.REASON_OTHER to "被系统结束",
+        )
         const val CHANNEL = "netease_client/system_media"
         const val SHARE_CHANNEL = "netease_client/share"
         const val LINKS_CHANNEL = "netease_client/links"

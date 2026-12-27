@@ -123,15 +123,19 @@ class ListenTogether extends ChangeNotifier {
     if (active && _owner != account.profile?.userId) _exit();
   }
 
-  /// 系统重建任务时只查询原房间状态，不重复发送入房请求。
+  /// 应用重启后回到原房间：先查状态，还在房间里就不重复发送入房请求。
   Future<void> restoreRoom(String link, int owner, int tab) => _guard(() async {
     final parsed = parseLink(link);
     bool valid() => !_disposed && !active && account.profile?.userId == owner;
     if (parsed == null || !valid()) return;
     if (parsed.multi) {
-      final room = parsed.follow
+      var room = parsed.follow
           ? await api.followStatus(parsed.roomId, parsed.inviterId)
           : await api.multiStatus();
+      // 跟听断开一段时间后服务端会移出听众，用原邀请重新加入。
+      if (parsed.follow && valid() && !room.closed && room.id != parsed.roomId) {
+        room = await api.joinFollow(parsed.roomId, parsed.inviterId);
+      }
       if (!valid() || room.closed || room.id != parsed.roomId) return;
       await _openMulti(
         room,
@@ -170,7 +174,8 @@ class ListenTogether extends ChangeNotifier {
     if (_disposed) return;
     final uid = account.profile!.userId;
     _feed = RoomFeed(api, room.id, uid, _announce, follow: followInviter != null)
-      ..tab = initialTab.clamp(0, 3);
+      ..tab = initialTab.clamp(0, 3)
+      ..session = room.session;
     _enter(room.id, host: host || uid == room.creator, inviterId: followInviter ?? '$uid');
     final feed = _feed!;
     feed.chatId = room.chatId;
@@ -192,6 +197,7 @@ class ListenTogether extends ChangeNotifier {
       return;
     }
     _absent = 0;
+    if (room.session.isNotEmpty) feed.session = room.session;
     if (room.chatId.isNotEmpty) {
       if (feed.chatId != room.chatId) {
         feed.chatId = room.chatId;
@@ -264,9 +270,12 @@ class ListenTogether extends ChangeNotifier {
   /// 双人房心跳间隔。
   static const heartbeatEvery = Duration(seconds: 20);
 
-  /// 多人房和主理人房的默认心跳间隔。服务端在心跳回执的 `heartBeatDuration` 里下发实际间隔，
+  /// 多人房的默认心跳间隔。服务端在心跳回执的 `heartBeatDuration` 里下发实际间隔，
   /// 超过这个间隔没收到心跳就把成员判为离开，之后的心跳返回 488。
   static const roomHeartbeatEvery = Duration(seconds: 5);
+
+  /// 主理人房的默认心跳间隔，服务端用回执里的 `loopDuration` 调整。
+  static const followHeartbeatEvery = Duration(seconds: 30);
 
   /// 云信已连接时，多人房仍按这个间隔兜底读一次状态，避免漏掉推送后停在上一首。
   static const realtimeRefreshEvery = Duration(seconds: 20);
@@ -502,7 +511,7 @@ class ListenTogether extends ChangeNotifier {
       );
       player.addListener(_onRoomPlayer);
       _wasPlaying = player.isPlaying;
-      _beatEvery = roomHeartbeatEvery;
+      _beatEvery = following ? followHeartbeatEvery : roomHeartbeatEvery;
       // 入房后立即上报一次，再按服务端下发的间隔续上。
       unawaited(_sendHeartbeat());
     } else {
@@ -685,6 +694,7 @@ class ListenTogether extends ChangeNotifier {
     final feed = _feed;
     if (id != null && feed != null) {
       if (_beating) return;
+      if (feed.follow && feed.session.isEmpty) return _scheduleBeat();
       _beating = true;
       _beatRetry?.cancel();
       var retrying = false;
@@ -699,7 +709,7 @@ class ListenTogether extends ChangeNotifier {
             current ?? '0',
             matched ? player.position : Duration.zero,
             matched && player.isPlaying,
-            feed.sequence,
+            feed.sequence.isEmpty ? '0' : feed.sequence,
           );
         } else {
           beat = await api.multiHeartbeat(id);
@@ -712,7 +722,10 @@ class ListenTogether extends ChangeNotifier {
         if (beat.every case final every?) _beatEvery = every;
         // 心跳回执带着房间当前的歌：和本地不一致说明漏了推送，立即读一次状态。
         final song = beat.songId;
-        if (song != null && song != player.current?.id && !_polling) unawaited(_pull());
+        final missed =
+            (song != null && song != player.current?.id) ||
+            beat.sequence > roomNumber(feed.sequence);
+        if (missed && !_polling) unawaited(_pull());
         _missedBeats = 0;
         if (_beatWarning != null) {
           _beatWarning = null;
@@ -721,10 +734,17 @@ class ListenTogether extends ChangeNotifier {
       } catch (error) {
         if (_feed != feed) return;
         final apiError = error is ApiException ? error : null;
-        if (apiError?.code == roomExpiredCode) {
-          // 服务端已把本账号移出房间，继续心跳只会一直 488。
-          _exit(reason: feed.follow ? '已离开主理人房间，请重新打开邀请链接加入' : '房间已失效，请重新加入');
+        if (apiError?.code == roomTakenOverCode) {
+          _exit(reason: '已在另一台设备上继续一起听');
           return;
+        }
+        if (apiError?.code == roomExpiredCode) {
+          final gone = await _confirmGone(feed);
+          if (_feed != feed) return;
+          if (gone) {
+            _exit(reason: feed.follow ? '主理人房间已结束，或你已离开房间' : '房间已失效，请重新加入');
+            return;
+          }
         }
         _missedBeats++;
         final auth = apiError?.needsLogin == true || apiError?.riskControl == true;
@@ -769,6 +789,20 @@ class ListenTogether extends ChangeNotifier {
     } catch (_) {
     } finally {
       if (_roomId == id && _feed == null) _scheduleBeat();
+    }
+  }
+
+  /// 心跳说房间失效时再查一次状态：确实不在房间里才退出。还在房间里就更新入房编号，下次再试。
+  Future<bool> _confirmGone(RoomFeed feed) async {
+    try {
+      final room = feed.follow
+          ? await api.followStatus(feed.id, _inviterId ?? '0')
+          : await api.multiStatus();
+      if (room.closed || room.id != feed.id) return true;
+      if (room.session.isNotEmpty) feed.session = room.session;
+      return false;
+    } catch (_) {
+      return false;
     }
   }
 

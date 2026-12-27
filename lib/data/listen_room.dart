@@ -67,13 +67,16 @@ class MultiRoom {
     final creator = decodeRoomMap(data['roomCreator'] ?? info['creator']);
     final top = roomRows(data['topUsers'] ?? info['topUsers']);
     final synced = roomNumber(data['progressSyncTime'] ?? song['timestamp']);
-    final elapsed = DateTime.now().millisecondsSinceEpoch - synced;
+    // 官方客户端用服务端的当前时间减去同步时间，本机时钟不准时也对得上。
+    final server = roomNumber(data['currentTimestamp'] ?? song['currentTimestamp']);
+    final elapsed = (server > 0 ? server : DateTime.now().millisecondsSinceEpoch) - synced;
     // 时间戳可能来自缓存。只对近期的进度做延时补偿。
     final offset = elapsed >= 0 && elapsed < 600000 ? elapsed : 0;
     final current = roomNumber(song['songId'] ?? data['playingSongId']);
     final playing = song['playing'] != false && info['suspended'] != true;
     return MultiRoom({
       'roomInfo': info,
+      'roomPrivilege': data['roomPrivilege'] ?? info['roomPrivilege'],
       'roomUsers': [
         if (creator.isNotEmpty) creator,
         ...top.where((u) => u['userId'] != creator['userId'] || creator.isEmpty),
@@ -114,6 +117,10 @@ class MultiRoom {
       im['roomId'],
       data['chatRoomId'],
     ]);
+    session = first([
+      decodeRoomMap(data['roomPrivilege'])['relatedUniqueId'],
+      decodeRoomMap(info['roomPrivilege'])['relatedUniqueId'],
+    ]);
     creator = roomNumber(info['creatorId'] ?? snapshot['creatorId'] ?? snapshot['creatorUid']);
     closed =
         info['roomClosed'] == true || snapshot['roomClosed'] == true || data['roomClosed'] == true;
@@ -143,6 +150,9 @@ class MultiRoom {
   }
   late final String id;
   late final String chatId;
+
+  /// 主理人房里服务端给本次入房分配的编号，心跳和退房都要带上。
+  late final String session;
   late final int creator;
   late final bool closed;
   late final List<SocialUser> users;
@@ -174,12 +184,16 @@ bool visibleInRoom(RoomData row, String id, int user, {String? chatId}) {
   return only is! List<Object?> || only.isEmpty || only.map(roomNumber).contains(user);
 }
 
-/// 多人房和主理人房心跳返回 488：本账号已不在房间里（心跳超时、被移出或房间解散）。
+/// 多人房和主理人房心跳返回 488：房间已失效。入房编号不对时主理人房也返回它，
+/// 所以要再查一次房间状态才能认定。
 const roomExpiredCode = 488;
+
+/// 主理人房心跳返回 487：账号已在另一台设备上接着听。
+const roomTakenOverCode = 487;
 
 /// 一次房间心跳的回执。
 class RoomBeat {
-  const RoomBeat({this.every, this.songId, this.closed = false});
+  const RoomBeat({this.every, this.songId, this.sequence = 0, this.closed = false});
 
   /// 从心跳回执中读出下次心跳间隔、房间当前歌曲和是否已关闭。
   factory RoomBeat.parse(RoomData data) {
@@ -193,13 +207,35 @@ class RoomBeat {
     );
   }
 
+  /// 主理人房心跳回执：`loopDuration` 是毫秒，正在放的歌在 `playSyncInfo` 里。
+  factory RoomBeat.follow(RoomData data) {
+    final info = decodeRoomMap(data['roomInfo']);
+    final play = decodeRoomMap(data['playSyncInfo']);
+    final song = roomNumber(decodeRoomMap(play['playingSong'])['songId']);
+    final loop = roomNumber(data['loopDuration']);
+    return RoomBeat(
+      every: loop > 0 ? Duration(milliseconds: loop.clamp(1000, 120000)) : null,
+      songId: song > 0 ? '$song' : null,
+      sequence: roomNumber(play['operateSeq']),
+      closed: followRoomClosed(info),
+    );
+  }
+
   /// 服务端下发的心跳间隔；没下发时为 null，沿用当前间隔。
   final Duration? every;
 
   /// 房间当前在放的歌，心跳回执没带时为 null。
   final String? songId;
+
+  /// 主理人的操作序号，比本地的新说明有切歌、暂停或拖进度。
+  final int sequence;
   final bool closed;
 }
+
+/// 主理人房是否已经结束。
+bool followRoomClosed(RoomData info) =>
+    info['roomEnd'] == true ||
+    const {'CLOSING', 'CLOSED', 'EXPIRED', 'ENDED'}.contains(info['roomStatus']);
 
 /// `heartBeatDuration` 的单位是秒（官方客户端乘 1000 后定时），限制在 1–60 秒。
 Duration? heartbeatInterval(Object? seconds) {

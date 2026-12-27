@@ -10,7 +10,9 @@ import '../pages/now_playing/now_playing_page.dart';
 import '../pages/library/library_page.dart';
 import '../pages/music/discover_page.dart';
 import '../pages/search_page.dart';
+import '../state/listen_together.dart';
 import '../state/player_controller.dart';
+import '../state/settings.dart';
 
 import '../widgets/motion.dart';
 import 'destinations.dart';
@@ -29,11 +31,6 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> with RestorationMixin, WidgetsBindingObserver {
   final _tab = RestorableInt(0);
-  final _room = RestorableStringN(null);
-  final _owner = RestorableInt(0);
-  final _panel = RestorableInt(0);
-  final _showRoom = RestorableBool(false);
-  final _showPlayer = RestorableBool(false);
   bool _paused = false;
   bool _navigated = false;
 
@@ -43,66 +40,81 @@ class _AppShellState extends State<AppShell> with RestorationMixin, WidgetsBindi
   @override
   void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
     registerForRestoration(_tab, 'tab');
-    registerForRestoration(_room, 'room');
-    registerForRestoration(_owner, 'owner');
-    registerForRestoration(_panel, 'panel');
-    registerForRestoration(_showRoom, 'showRoom');
-    registerForRestoration(_showPlayer, 'showPlayer');
     _current = Destination.values[_tab.value.clamp(0, Destination.values.length - 1)];
     _visited.add(_current);
-    if (_room.value != null || _showRoom.value || _showPlayer.value) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_restorePages());
-      });
-    }
   }
 
-  Future<void> _restorePages() async {
+  /// 进程被系统结束后重新打开：回到原来的一起听房间和页面。
+  ///
+  /// 记录存在本地设置里，不用系统的状态恢复：后台不再出帧时它不会写出，进程崩溃时也拿不到。
+  Future<void> _restorePages(RoomSession saved) async {
     final services = AppScope.of(context);
     final listen = services.listen;
-    final link = _room.value;
-    final owner = _owner.value;
-    final tab = _panel.value;
-    final roomOpen = _showRoom.value;
-    final playerOpen = _showPlayer.value;
-    if (link != null) {
-      await services.accountReady;
-      if (!mounted ||
-          _navigated ||
-          listen.busy ||
-          listen.active ||
-          services.account.profile?.userId != owner) {
+    await services.accountReady;
+    if (!mounted || _navigated || listen.busy || listen.active) return;
+    if (services.account.profile?.userId != saved.owner) return;
+    try {
+      await listen.restoreRoom(saved.link, saved.owner, saved.tab);
+      if (!mounted) return;
+      if (!listen.active) {
+        services.settings.roomSession = null;
+        AppScope.toast('原来的一起听房间已结束');
         return;
       }
-      try {
-        await listen.restoreRoom(link, owner, tab);
-        if (mounted && !listen.active) AppScope.toast('原房间已不可用');
-      } catch (_) {
-        if (mounted) AppScope.toast('暂时无法恢复一起听，请检查网络');
-      }
+    } catch (_) {
+      if (mounted) AppScope.toast('暂时无法恢复一起听，请检查网络');
+      return;
     }
-    if (!mounted || _navigated || ModalRoute.of(context)?.isCurrent != true) return;
-    if (roomOpen) {
+    if (_navigated || ModalRoute.of(context)?.isCurrent != true) return;
+    if (saved.roomOpen) {
       unawaited(ListenTogetherPage.open(context));
-    } else if (playerOpen && services.player.current != null) {
+    } else if (saved.playerOpen && services.player.current != null) {
       unawaited(openNowPlaying(context));
     }
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
+  ListenTogether? _listen;
+  String? _savedRoom;
+  DateTime _savedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 在房间里时定期记下房间，正常退出房间时清掉。
+  void _onListen() {
+    final room = _listen?.roomId;
+    if (room == null) {
+      if (_savedRoom != null) AppScope.of(context).settings.roomSession = null;
+      _savedRoom = null;
+    } else if (room != _savedRoom ||
+        DateTime.now().difference(_savedAt) > const Duration(minutes: 1)) {
+      _saveRoom();
+    }
+  }
+
+  void _saveRoom() {
     final services = AppScope.of(context);
     final listen = services.listen;
+    final link = listen.inviteLink;
+    if (link == null) return;
+    _savedRoom = listen.roomId;
+    _savedAt = DateTime.now();
+    services.settings.roomSession = RoomSession(
+      link: link,
+      owner: services.account.profile?.userId ?? 0,
+      tab: listen.feed?.tab ?? 0,
+      roomOpen: services.roomPages > 0,
+      playerOpen: services.playerPages > 0,
+      savedAt: _savedAt,
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
-      _room.value = listen.inviteLink;
-      _owner.value = services.account.profile?.userId ?? 0;
-      _panel.value = listen.feed?.tab ?? 0;
-      _showRoom.value = services.roomPages > 0;
-      _showPlayer.value = services.playerPages > 0;
+      _saveRoom();
       if (state == AppLifecycleState.paused) _paused = true;
     } else if (state == AppLifecycleState.resumed && _paused) {
       _paused = false;
-      if (listen.active) unawaited(listen.refresh());
+      final listen = AppScope.of(context).listen;
+      if (listen.active) unawaited(listen.retrySync());
     }
   }
 
@@ -148,6 +160,9 @@ class _AppShellState extends State<AppShell> with RestorationMixin, WidgetsBindi
     // 启动后查一次新版本，有就弹窗；同时接入系统传入的外部链接（冷启动与热启动）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      final services = AppScope.of(context);
+      _listen = services.listen..addListener(_onListen);
+      if (services.settings.roomSession case final saved?) unawaited(_restorePages(saved));
       AppScope.of(context).updates?.checkOnLaunch(context);
       AppLinksBridge.attach((link) {
         _navigated = true;
@@ -167,11 +182,7 @@ class _AppShellState extends State<AppShell> with RestorationMixin, WidgetsBindi
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _tab.dispose();
-    _room.dispose();
-    _owner.dispose();
-    _panel.dispose();
-    _showRoom.dispose();
-    _showPlayer.dispose();
+    _listen?.removeListener(_onListen);
     AppLinksBridge.detach();
     _notices?.cancel();
     _collapse.dispose();

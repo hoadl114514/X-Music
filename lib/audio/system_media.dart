@@ -78,6 +78,18 @@ class SystemMediaBridge extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  /// 系统记录的最近一次异常退出；没有记录、Android 11 以下和其他平台返回 null。
+  static Future<String?> lastExit() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      return await _channel.invokeMethod<String>('lastExit');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// 打开本应用的系统通知设置。
   static Future<void> openNotificationSettings() async {
     try {

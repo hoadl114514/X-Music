@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:netease_client/api/eapi_crypto.dart';
 import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/app/app.dart';
 import 'package:netease_client/data/models.dart';
 import 'package:netease_client/pages/listen_together_page.dart';
 import 'package:netease_client/state/listen_together.dart';
+import 'package:netease_client/state/settings.dart';
 
 import 'support/fakes.dart';
 
@@ -40,6 +42,7 @@ void main() {
               'roomCanJoin': true,
               'roomType': 'FOLLOW_LISTEN',
             },
+            'roomPrivilege': {'relatedUniqueId': 'server-session'},
           },
           '/eapi/middle/im/chatroom/msg/history/query' => {
             'nextTimeStamp': 10,
@@ -80,6 +83,7 @@ void main() {
     expect(listen.roomId, parsed.roomId);
     expect(listen.feed!.follow, isTrue);
     expect(listen.feed!.chatId, '17073755419');
+    expect(listen.feed!.session, 'server-session');
     expect(f.services.player.isPlaying, isFalse);
     expect(f.services.player.position.inSeconds, 30);
     expect(ListenTogether.parseLink(listen.followUrl!)!.follow, isTrue);
@@ -203,10 +207,117 @@ void main() {
     expect(beats, 3);
   });
 
+  testWidgets('主理人房心跳带服务端的入房编号，按 loopDuration 续发，487 时退出', (tester) async {
+    final bodies = <Map<String, Object?>>[];
+    var taken = false;
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        final path = req.url.path;
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
+        if (path.endsWith('/room/heartbeat')) {
+          final cipher = Uri.splitQueryString(req.body)['params']!;
+          final bytes = [
+            for (var i = 0; i < cipher.length; i += 2)
+              int.parse(cipher.substring(i, i + 2), radix: 16),
+          ];
+          final plain = EapiCrypto.decrypt(Uint8List.fromList(bytes));
+          bodies.add(jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>);
+          return http.Response(
+            taken ? '{"code":487}' : '{"code":200,"data":{"loopDuration":4000}}',
+            200,
+          );
+        }
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'code': 200,
+              'profile': {'userId': 9, 'nickname': '我'},
+              'data': {
+                'roomInfo': {'roomId': 'fl_o_ar_32540734_7d8d1c0'},
+                'roomPrivilege': {'relatedUniqueId': 'server-session'},
+                'playingSong': {'songId': 12, 'progress': 3000, 'playing': false},
+                'operateSeq': 5,
+              },
+            }),
+          ),
+          200,
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    await f.services.player.playQueue([song('12')], title: '测试');
+    final listen = f.services.listen;
+    await listen.join(invite);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(bodies.single['bizUniqueId'], 'server-session');
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(bodies, hasLength(2));
+    expect(jsonDecode(bodies.last['checkJson']! as String), {
+      'songId': '12',
+      'progress': '3000',
+      'playing': false,
+      'operateSeq': '5',
+    });
+    expect(listen.active, isTrue);
+    taken = true;
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(listen.active, isFalse);
+    expect(listen.ended, contains('另一台设备'));
+  });
+
+  testWidgets('进程被结束后重新打开，回到原来的房间；正常退出后不再恢复', (tester) async {
+    final f = await fakeServices(
+      client: MockClient(
+        (req) async => http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'code': 200,
+              'profile': {'userId': 9, 'nickname': '我'},
+              'data': {'roomId': 'room', 'records': <Object?>[]},
+            }),
+          ),
+          200,
+        ),
+      ),
+    );
+    final settings = f.services.settings;
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    settings.roomSession = RoomSession(
+      link:
+          'https://st.music.163.com/listen-together/multishare/index.html?roomId=room&inviterUid=9',
+      owner: 9,
+      savedAt: DateTime.now(),
+      tab: 1,
+      roomOpen: true,
+    );
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(f.services.listen.roomId, 'room');
+    expect(f.services.listen.feed!.tab, 1);
+    expect(find.byType(ListenTogetherPage), findsOneWidget);
+    expect(settings.roomSession, isNotNull);
+    await f.services.listen.leave();
+    expect(settings.roomSession, isNull);
+    settings.roomSession = RoomSession(
+      link: 'x',
+      owner: 9,
+      savedAt: DateTime.now().subtract(const Duration(hours: 1)),
+    );
+    expect(settings.roomSession, isNull);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('多人房按服务端下发的间隔心跳，488 时退出并说明房间失效', (tester) async {
     final beatsAt = <Duration>[];
     var elapsed = Duration.zero;
     var expired = false;
+    var gone = false;
     final f = await fakeServices(
       client: MockClient((req) async {
         if (req.url.path.endsWith('/match/heartbeat')) {
@@ -220,7 +331,7 @@ void main() {
           jsonEncode({
             'code': 200,
             'profile': {'userId': 9, 'nickname': '我'},
-            'data': {'roomId': 'room', 'records': []},
+            'data': {'roomId': gone ? '' : 'room', 'records': []},
           }),
           200,
           headers: {'content-type': 'application/json'},
@@ -238,6 +349,11 @@ void main() {
     // 第一次心跳后改用服务端的 2 秒，而不是 20 秒一次。
     expect(beatsAt.length, 4);
     expired = true;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 100));
+    // 状态接口说还在房间里：不因为一次 488 退出。
+    expect(listen.active, isTrue);
+    gone = true;
     await tester.pump(const Duration(seconds: 2));
     await tester.pump(const Duration(milliseconds: 100));
     expect(listen.active, isFalse);

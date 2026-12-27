@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/app.dart';
 import '../app/app_info.dart';
@@ -221,6 +222,7 @@ class SettingsPage extends StatelessWidget {
                   title: const Text('检查更新'),
                   onTap: () => updates.checkManually(context, AppScope.toast),
                 ),
+              const _LastExitTile(),
             ],
           ),
         ],
@@ -860,4 +862,35 @@ class _OptionsDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return SimpleDialog(title: Text(title), children: children);
   }
+}
+
+/// 上次异常退出的系统记录，点按复制，方便反馈后台被结束或崩溃的问题。没有记录时不显示。
+class _LastExitTile extends StatefulWidget {
+  const _LastExitTile();
+
+  @override
+  State<_LastExitTile> createState() => _LastExitTileState();
+}
+
+class _LastExitTileState extends State<_LastExitTile> {
+  late final _exit = SystemMediaBridge.lastExit();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _exit,
+    builder: (context, snapshot) {
+      final exit = snapshot.data;
+      if (exit == null) return const SizedBox.shrink();
+      return ListTile(
+        leading: const Icon(Icons.bug_report_outlined),
+        title: const Text('上次异常退出'),
+        subtitle: Text(exit.split('\n').first),
+        trailing: const Icon(Icons.copy_rounded, size: 18),
+        onTap: () async {
+          await Clipboard.setData(ClipboardData(text: exit));
+          AppScope.toast('已复制退出记录');
+        },
+      );
+    },
+  );
 }
