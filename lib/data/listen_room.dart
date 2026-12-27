@@ -13,8 +13,8 @@ class RoomTrack {
   RoomTrack(RoomData row) {
     final song = roomMap(row['songInfo'] ?? row['playSong'] ?? row['song'] ?? row);
     id = '${song['resourceId'] ?? song['songId'] ?? row['songId'] ?? ''}';
-    title = '${song['title'] ?? song['name'] ?? '歌曲 $id'}';
-    final names = song['artistName'] ?? song['artist'] ?? '';
+    title = '${song['title'] ?? song['songName'] ?? song['name'] ?? '歌曲 $id'}';
+    final names = song['artistName'] ?? song['artistNames'] ?? song['artist'] ?? '';
     artist = names is List<Object?> ? names.join(' / ') : '$names';
     requester = '${row['nickname'] ?? ''}';
   }
@@ -42,6 +42,33 @@ class RoomMessage {
 }
 
 class MultiRoom {
+  factory MultiRoom.follow(RoomData data) {
+    final info = decodeRoomMap(data['roomInfo']);
+    final song = roomMap(data['playingSong']);
+    final creator = decodeRoomMap(data['roomCreator'] ?? info['creator']);
+    final top = roomRows(data['topUsers'] ?? info['topUsers']);
+    final synced = roomNumber(data['progressSyncTime'] ?? song['timestamp']);
+    final elapsed = DateTime.now().millisecondsSinceEpoch - synced;
+    // 时间戳可能来自缓存。只对近期的进度做延时补偿。
+    final offset = elapsed >= 0 && elapsed < 600000 ? elapsed : 0;
+    final current = roomNumber(song['songId'] ?? data['playingSongId']);
+    final playing = song['playing'] != false && info['suspended'] != true;
+    return MultiRoom({
+      'roomInfo': info,
+      'roomUsers': [
+        if (creator.isNotEmpty) creator,
+        ...top.where((u) => u['userId'] != creator['userId'] || creator.isEmpty),
+      ],
+      'roomPlaySongInfo': {
+        'playSong': {'songId': current},
+        'playedTime': roomNumber(song['progress'] ?? data['progress']) + (playing ? offset : 0),
+        'playing': playing,
+        'operateSeq': data['operateSeq'],
+        'version': synced,
+      },
+    });
+  }
+
   MultiRoom(RoomData data) {
     // 分享落地页、加入回执和状态接口的包装层不同。业务房间号有时
     // 位于快照上，内层 DTO 只包含云信聊天室号。
@@ -90,6 +117,8 @@ class MultiRoom {
     final play = roomMap(snapshot['roomPlaySongInfo'] ?? data['roomPlaySongInfo']);
     final song = roomMap(play['playSong']);
     songId = '${song['songId'] ?? ''}';
+    playing = play['playing'] != false;
+    sequence = play['operateSeq']?.toString() ?? '';
     version = roomNumber(play['version']);
     progress = Duration(milliseconds: roomNumber(play['playedTime']).clamp(0, 86400000));
   }
@@ -99,6 +128,8 @@ class MultiRoom {
   late final bool closed;
   late final List<SocialUser> users;
   late final String songId;
+  late final bool playing;
+  late final String sequence;
   late final int version;
   late final Duration progress;
 }

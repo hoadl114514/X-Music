@@ -9,6 +9,23 @@ import '../data/listen_room.dart';
 class RoomFeed extends ChangeNotifier {
   RoomFeed(this.api, this.id, this.me, this.onMessage, {this.follow = false});
   final bool follow;
+  final session = DateTime.now().microsecondsSinceEpoch.toString();
+  String sequence = '';
+  String? lastSong;
+  int heard = 0;
+
+  void record(MultiRoom room, String title, String artist) {
+    sequence = room.sequence;
+    if (!follow || room.songId == lastSong || roomNumber(room.songId) <= 0) return;
+    lastSong = room.songId;
+    heard++;
+    final history = tracks[true]!;
+    if (_currentTrack case final previous?) history.insert(0, previous);
+    _currentTrack = RoomTrack({'songId': room.songId, 'name': title, 'artist': artist});
+    if (history.length > 100) history.removeLast();
+  }
+
+  RoomTrack? _currentTrack;
   final NeteaseApi api;
   final String id;
   final int me;
@@ -63,6 +80,7 @@ class RoomFeed extends ChangeNotifier {
 
   Future<void> refreshTracks(bool played, {bool more = false}) async {
     if (_closed) return;
+    if (follow && played) return;
     if (!_loading.add(played)) {
       if (!more) _dirty.add(played);
       return;
@@ -70,6 +88,18 @@ class RoomFeed extends ChangeNotifier {
     notifyListeners();
     try {
       final cursor = more ? _cursor[played] : null;
+      if (follow) {
+        final index = roomNumber(cursor);
+        final data = await api.followPage(id, index);
+        if (_closed) return;
+        if (!more) tracks[false]!.clear();
+        tracks[false]!.addAll(
+          roomRows(data['songList']).map(RoomTrack.new).where((s) => roomNumber(s.id) > 0),
+        );
+        _cursor[false] = data['hasMore'] == true ? '${index + 1}' : null;
+        errors.remove(false);
+        return;
+      }
       final page = await api.multiTracks(id, played: played, cursor: cursor);
       if (_closed) return;
       if (!more) tracks[played]!.clear();
@@ -90,13 +120,13 @@ class RoomFeed extends ChangeNotifier {
   Future<void> send(String text) async {
     if (_closed || chatId.isEmpty) throw const ApiException('聊天室尚未就绪');
     if (text.trim().isEmpty) return;
-    await api.sendMultiChat(id, chatId, text.trim());
+    await api.sendMultiChat(id, chatId, text.trim(), follow: follow);
     await refreshChat();
   }
 
   Future<void> enqueue(String songId) async {
     if (_closed) throw const ApiException('已退出房间');
-    await api.queueMultiSong(id, songId);
+    await api.queueMultiSong(id, songId, follow: follow);
     await refreshTracks(false);
   }
 

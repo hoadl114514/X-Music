@@ -266,6 +266,12 @@ class _InRoom extends StatelessWidget {
           const SizedBox(height: 16),
           RoomPanel(key: ObjectKey(feed), feed: feed),
         ],
+        if (listen.followUrl case final url?)
+          TextButton.icon(
+            onPressed: () => openUrl(url),
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('在网易云音乐中打开'),
+          ),
         if (listen.isHost && link != null) ...[
           const SizedBox(height: 16),
           FilledButton.icon(

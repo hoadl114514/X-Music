@@ -26,6 +26,21 @@ class ListenTogether extends ChangeNotifier {
   RoomFeed? _feed;
   RoomFeed? get feed => _feed;
   bool get multi => _feed != null;
+  bool get following => _feed?.follow ?? false;
+  String? get followUrl {
+    if (!following) return null;
+    return Uri(
+      scheme: 'orpheus',
+      host: 'nm',
+      path: '/followListenTogether/enter',
+      queryParameters: {
+        'roomId': _roomId!,
+        'inviterId': _inviterId!,
+        'listenTogetherRefer': 'third_party_invite',
+      },
+    ).toString();
+  }
+
   bool get realtime => _im.online;
   bool _disposed = false;
   int _generation = 0;
@@ -87,7 +102,9 @@ class ListenTogether extends ChangeNotifier {
       } else {
         if (types.contains(0) || types.contains(30004)) unawaited(feed.refreshChat());
         if (types.any((t) => t != 0)) unawaited(_pull());
-        if (types.contains(30000) || types.contains(30008)) unawaited(feed.refreshTracks(false));
+        if (types.contains(30000) || types.contains(30008) || types.contains(40301)) {
+          unawaited(feed.refreshTracks(false));
+        }
       }
     });
   }
@@ -117,16 +134,16 @@ class ListenTogether extends ChangeNotifier {
     await _openMulti(await api.multiStatus());
   });
 
-  Future<void> _openMulti(MultiRoom room, {bool host = false, bool follow = false}) async {
+  Future<void> _openMulti(MultiRoom room, {bool host = false, String? followInviter}) async {
     if (room.closed) throw const ApiException('房间已结束');
     if (room.id.isEmpty) throw const ApiException('当前账号没有可恢复的多人房间');
     if (_disposed) return;
     final uid = account.profile!.userId;
-    _feed = RoomFeed(api, room.id, uid, _announce, follow: follow || room.id.startsWith('fl_'));
-    _enter(room.id, host: host || uid == room.creator, inviterId: '$uid');
+    _feed = RoomFeed(api, room.id, uid, _announce, follow: followInviter != null);
+    _enter(room.id, host: host || uid == room.creator, inviterId: followInviter ?? '$uid');
     final feed = _feed!;
     unawaited(feed.refreshChat());
-    unawaited(feed.refreshTracks(false));
+    if (!feed.follow) unawaited(feed.refreshTracks(false));
     try {
       await _applyMulti(room);
     } catch (_) {
@@ -148,7 +165,11 @@ class ListenTogether extends ChangeNotifier {
     }
     _setMembers(room.users);
     notifyListeners();
-    if (roomNumber(room.songId) <= 0 || (room.version > 0 && room.version < _version)) return;
+    if (roomNumber(room.songId) <= 0) {
+      if (feed.follow) _announce('已加入，等待主理人播放');
+      return;
+    }
+    if (room.version > 0 && room.version < _version) return;
     if (room.version > 0) _version = room.version;
     final start = DateTime.now();
     if (player.current?.id != room.songId) {
@@ -160,9 +181,17 @@ class ListenTogether extends ChangeNotifier {
       if (feed.tracks[true]!.isNotEmpty) unawaited(feed.refreshTracks(true));
     }
     if (player.current?.id != room.songId) return;
-    final target = room.progress + DateTime.now().difference(start);
+    feed.record(room, player.current!.title, player.current!.artist);
+    final target =
+        room.progress + (room.playing ? DateTime.now().difference(start) : Duration.zero);
     if ((player.position - target).abs() > seekThreshold) await player.seek(target);
-    if (_feed == feed && !player.isPlaying) await player.play();
+    if (_feed == feed && room.playing != player.isPlaying) {
+      if (room.playing) {
+        await player.play();
+      } else {
+        await player.pause();
+      }
+    }
   }
 
   bool _membersLoaded = false;
@@ -254,6 +283,14 @@ class ListenTogether extends ChangeNotifier {
     final room = _roomId;
     if (room == null) return null;
     final inviter = _inviterId ?? '${account.profile?.userId ?? 0}';
+    if (following) {
+      return Uri.https('st.music.163.com', '/listen-together/multishare/index.html', {
+        'roomId': room,
+        'inviterUid': inviter,
+        'isFLT': 'true',
+        'roomType': 'normal',
+      }).toString();
+    }
     if (multi) {
       return 'https://st.music.163.com/listen-together/multishare/index.html?roomId=${Uri.encodeQueryComponent(room)}&inviterUid=$inviter';
     }
@@ -268,8 +305,12 @@ class ListenTogether extends ChangeNotifier {
     final room = uri?.queryParameters['roomId'];
     final follow =
         uri?.queryParameters['isFLT']?.toLowerCase() == 'true' ||
+        uri?.path == '/followListenTogether/enter' ||
         (room?.startsWith('fl_') ?? false);
-    final multi = follow || (uri?.queryParameters.containsKey('inviterUid') ?? false);
+    final multi =
+        follow ||
+        uri?.path == '/multiListenTogether/joinRoom' ||
+        (uri?.queryParameters.containsKey('inviterUid') ?? false);
     final inviter = uri?.queryParameters['inviterUid'] ?? uri?.queryParameters['inviterId'];
     if (multi && roomNumber(inviter) <= 0) return null;
     if (room == null || room.isEmpty || inviter == null || inviter.isEmpty) return null;
@@ -292,11 +333,13 @@ class ListenTogether extends ChangeNotifier {
     _requireLogin();
     final parsed = parseLink(link);
     if (parsed == null) throw const ApiException('这不是一起听的邀请链接');
+    if (parsed.follow) {
+      final room = await api.joinFollow(parsed.roomId, parsed.inviterId);
+      await _openMulti(room, followInviter: parsed.inviterId);
+      return;
+    }
     if (parsed.multi) {
-      await _openMulti(
-        await api.joinMulti(parsed.roomId, parsed.inviterId, follow: parsed.follow),
-        follow: parsed.follow,
-      );
+      await _openMulti(await api.joinMulti(parsed.roomId, parsed.inviterId));
       return;
     }
     if (!await api.listenTogetherCheck(parsed.roomId)) {
@@ -312,7 +355,12 @@ class ListenTogether extends ChangeNotifier {
   Future<void> leave() => _guard(() async {
     final id = _roomId;
     final wasMulti = multi;
+    final feed = _feed;
     _exit();
+    if (feed != null && feed.follow) {
+      await api.exitFollow(feed.id, feed.session, feed.heard);
+      return;
+    }
     if (id != null) {
       if (wasMulti) {
         await api.exitMulti(id);
@@ -524,7 +572,18 @@ class ListenTogether extends ChangeNotifier {
     if (id != null && multi) {
       final feed = _feed;
       try {
-        if (!await api.multiHeartbeat(id) && _feed == feed) _exit();
+        if (feed != null && feed.follow) {
+          await api.followHeartbeat(
+            id,
+            feed.session,
+            feed.lastSong ?? '0',
+            player.position,
+            player.isPlaying,
+            feed.sequence,
+          );
+        } else if (!await api.multiHeartbeat(id) && _feed == feed) {
+          _exit();
+        }
       } catch (_) {
         if (_feed == feed) _announce('房间心跳失败');
       }
@@ -558,7 +617,7 @@ class ListenTogether extends ChangeNotifier {
     final startedAt = DateTime.now();
     try {
       if (multi) {
-        final room = await api.multiStatus();
+        final room = following ? await api.followStatus(id, _inviterId!) : await api.multiStatus();
         if (_generation != generation) return;
         await _applyMulti(room);
       } else {

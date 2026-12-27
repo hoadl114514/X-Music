@@ -18,7 +18,7 @@ void main() {
       'https://st.music.163.com/listen-together/multishare/index.html?'
       'roomId=fl_o_ar_32540734_7d8d1c0&inviterUid=9134907512&isFLT=true&roomType=normal (@网易云音乐)';
 
-  test('主理人分享文案先解析当前场次，回执从快照读取房间号，从 DTO 读取聊天室号', () async {
+  test('主理人分享走独立跟听入房、状态、待播和退出接口', () async {
     final parsed = ListenTogether.parseLink(invite)!;
     expect(parsed.roomId, 'fl_o_ar_32540734_7d8d1c0');
     expect(parsed.inviterId, '9134907512');
@@ -28,24 +28,21 @@ void main() {
       client: MockClient((req) async {
         final path = req.url.path;
         paths.add(path);
-        if (req.url.host == 'ac.dun.163yun.com')
+        if (req.url.host == 'ac.dun.163yun.com') {
           return http.Response('null([200,123,"test"])', 200);
+        }
         final data = switch (path) {
-          '/eapi/listen/together/multi/landing/info/get' => {
-            'roomId': 'session',
-            'roomStatus': 'AVAILABLE',
-          },
-          '/eapi/listen/together/multi/match/ack' => {
-            'multiLtRoomSnapshot': {
-              'roomId': 'session',
-              'multiRoomInfoDTO': {'chatRoomId': '12345'},
+          '/eapi/follow/listen/join/room' || '/eapi/follow/listen/status/get' => {
+            'roomInfo': {
+              'roomId': parsed.roomId,
+              'chatRoomId': 17073755419,
+              'roomStatus': 'INIT',
+              'roomCanJoin': true,
+              'roomType': 'FOLLOW_LISTEN',
             },
           },
-          '/eapi/listen/together/multi/match/status/get' => {
-            'multiLtRoomInfo': {
-              'roomId': 'session',
-              'imRoomInfo': {'roomId': '12345'},
-            },
+          '/eapi/follow/listen/room/playlist/wait/page' => {
+            'playingSong': {'songId': 12, 'progress': 30000, 'playing': false},
           },
           _ => <String, Object?>{},
         };
@@ -62,31 +59,38 @@ void main() {
     );
     await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
     final listen = f.services.listen;
+    await f.services.player.playQueue([song('12')], title: '测试');
     await listen.join(invite);
-    expect(listen.roomId, 'session');
+    expect(listen.roomId, parsed.roomId);
     expect(listen.feed!.follow, isTrue);
-    expect(listen.feed!.chatId, '12345');
-    expect(
-      paths,
-      containsAllInOrder([
-        '/eapi/listen/together/multi/landing/info/get',
-        '/eapi/listen/together/multi/match/ack',
-      ]),
-    );
-    expect(paths, isNot(contains('/eapi/listen/together/multi/match/status/get')));
-    await listen.refresh();
+    expect(listen.feed!.chatId, '17073755419');
+    expect(f.services.player.isPlaying, isFalse);
+    expect(f.services.player.position.inSeconds, 30);
+    expect(ListenTogether.parseLink(listen.followUrl!)!.follow, isTrue);
     await listen.refresh();
     expect(listen.active, isTrue);
     await listen.leave();
+    expect(
+      paths,
+      containsAllInOrder([
+        '/eapi/follow/listen/join/room',
+        '/eapi/follow/listen/room/playlist/wait/page',
+        '/eapi/follow/listen/status/get',
+        '/eapi/follow/listen/room/exit',
+      ]),
+    );
+    expect(paths, isNot(contains('/eapi/listen/together/multi/match/ack')));
+    expect(paths, isNot(contains('/eapi/listen/together/multi/match/exit')));
   });
 
-  test('加入失败时保留主理人房的拒绝原因，不误入账号上次所在的房间', () async {
+  test('加入失败时保留多人房的拒绝原因，不误入账号上次所在的房间', () async {
     final paths = <String>[];
     final api = NeteaseApi(
       client: MockClient((req) async {
         paths.add(req.url.path);
-        if (req.url.host == 'ac.dun.163yun.com')
+        if (req.url.host == 'ac.dun.163yun.com') {
           return http.Response('null([200,123,"test"])', 200);
+        }
         return http.Response(
           jsonEncode({
             'code': 200,

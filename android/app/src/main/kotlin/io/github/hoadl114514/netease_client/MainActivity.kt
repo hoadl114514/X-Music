@@ -133,7 +133,11 @@ class MainActivity : AudioServiceActivity() {
                     result.success(null)
                 }
                 "openUrl" -> {
-                    val view = Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url")))
+                    val uri = Uri.parse(call.argument<String>("url"))
+                    val view = Intent(Intent.ACTION_VIEW, uri)
+                    if (uri.scheme == "orpheus" && uri.host == "nm" && uri.path == "/followListenTogether/enter") {
+                        view.setPackage("com.netease.cloudmusic")
+                    }
                     result.success(
                         try {
                             startActivity(view)

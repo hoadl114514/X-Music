@@ -141,13 +141,18 @@ class _RoomPanelState extends State<RoomPanel> {
                         title: Text(song.title),
                         subtitle: Text(song.artist),
                         trailing: IconButton(
-                          tooltip: '加入待播',
+                          tooltip: feed.follow ? '推荐给主理人' : '加入待播',
                           icon: const Icon(Icons.playlist_add_rounded),
                           onPressed: _working
                               ? null
                               : () => _run(() async {
                                   await feed.enqueue(song.id);
-                                  if (mounted) setState(() => _tab = 1);
+                                  if (!mounted) return;
+                                  if (feed.follow) {
+                                    AppScope.toast('已推荐给主理人');
+                                  } else {
+                                    setState(() => _tab = 1);
+                                  }
                                 }),
                         ),
                       );
