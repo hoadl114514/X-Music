@@ -10,6 +10,7 @@ import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/app/app.dart';
 import 'package:netease_client/data/models.dart';
 import 'package:netease_client/pages/listen_together_page.dart';
+import 'package:netease_client/data/listen_room.dart';
 import 'package:netease_client/state/listen_together.dart';
 import 'package:netease_client/state/settings.dart';
 
@@ -148,6 +149,63 @@ void main() {
         containsPair('versioncode', '9006048'),
         containsPair('buildver', '261218215731'),
       ),
+    );
+  });
+
+  test('主理人房人数用在线人数，不用部分名单或累计人数', () async {
+    var ext = true;
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
+        final h5 = req.url.path.endsWith('/room/info/h5');
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'profile': {'userId': 9, 'nickname': 'me'},
+            'data': {
+              'roomInfo': {
+                'roomId': 'fl_o_ar_32540734_7d8d1c0',
+                'totalUserNums': 14573,
+                if (h5 || ext) 'roomExt': {'totalUserNums': 14573, 'curUserNums': h5 ? 3320 : 3319},
+              },
+              'playingSongId': 12,
+              'topUsers': [
+                {'userId': 1, 'nickname': 'a'},
+                {'userId': 2, 'nickname': 'b'},
+              ],
+            },
+          }),
+          200,
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    final listen = f.services.listen;
+    await listen.join(invite);
+    expect(listen.users, hasLength(2));
+    expect(listen.memberCount, 3319);
+    await listen.leave();
+    // 入房回执没带人数：从分享页接口取。
+    ext = false;
+    await listen.join(invite);
+    await pumpEventQueue();
+    expect(listen.memberCount, 3320);
+    await listen.leave();
+    expect(
+      MultiRoom({
+        'multiLtRoomSnapshot': {
+          'roomId': 'room',
+          'multiLtRoomUserAgg': {
+            'onlineNums': 12,
+            'onlineUserInfos': [
+              {'uid': 7},
+            ],
+          },
+        },
+      }).online,
+      12,
     );
   });
 

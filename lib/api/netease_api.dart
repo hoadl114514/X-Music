@@ -2004,20 +2004,31 @@ class NeteaseApi {
       }
       if (page['playingSong'] == null) {
         try {
-          final response = await _weapi(
-            '/api/follow/listen/room/info/h5',
-            {'roomId': id, 'inviterUserId': inviter},
-            host: 'https://interface.music.163.com',
-            anonymous: true,
-          );
-          final preview = roomMap(response['data']);
-          if (roomMap(preview['roomInfo'])['roomId'] == id) page = preview;
+          page = await _followPreview(id, inviter) ?? page;
         } on ApiException {
           // 等待后续推送补齐。
         }
       }
     }
     return MultiRoom.follow({...page, ...data, 'roomInfo': info});
+  }
+
+  /// 主理人房当前的在线人数，取自公开的分享页接口；没有时返回 0。
+  Future<int> followOnline(String id, String inviter) async {
+    final data = await _followPreview(id, inviter);
+    return data == null ? 0 : MultiRoom.follow(data).online;
+  }
+
+  /// 分享页的公开房间信息，不带登录态。返回的不是这个房间时为 null。
+  Future<RoomData?> _followPreview(String id, String inviter) async {
+    final response = await _weapi(
+      '/api/follow/listen/room/info/h5',
+      {'roomId': id, 'inviterUserId': inviter},
+      host: 'https://interface.music.163.com',
+      anonymous: true,
+    );
+    final preview = roomMap(response['data']);
+    return roomMap(preview['roomInfo'])['roomId'] == id ? preview : null;
   }
 
   Future<RoomData> followPage(String id, int page) =>

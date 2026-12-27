@@ -132,6 +132,11 @@ class MultiRoom {
     closed =
         info['roomClosed'] == true || snapshot['roomClosed'] == true || data['roomClosed'] == true;
     final agg = roomMap(snapshot['multiLtRoomUserAgg'] ?? snapshot['roomUserList']);
+    online = roomNumber(
+      agg['onlineNums'] ??
+          decodeRoomMap(info['roomExt'])['curUserNums'] ??
+          decodeRoomMap(data['roomExt'])['curUserNums'],
+    );
     final members =
         agg['onlineUserInfos'] ??
         agg['userList'] ??
@@ -163,6 +168,9 @@ class MultiRoom {
   late final int creator;
   late final bool closed;
   late final List<SocialUser> users;
+
+  /// 服务端给的在线人数，没给时为 0。[users] 往往只是其中一部分人。
+  late final int online;
   late final String songId;
   late final bool playing;
   late final String sequence;

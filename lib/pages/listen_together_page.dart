@@ -428,14 +428,14 @@ class _StatusChip extends StatelessWidget {
         listen.heartbeatWarning ??
         (bad
             ? '同步失败，点击重试'
-            : listen.realtime
+            : (listen.multi ? listen.pushed : listen.realtime)
             ? '实时同步'
             : listen.multi
             ? '定时同步'
             : '可手动同步');
     final color = bad
         ? scheme.error
-        : listen.realtime
+        : (listen.multi ? listen.pushed : listen.realtime)
         ? Colors.green.shade600
         : scheme.outline;
     return Material(
@@ -578,10 +578,10 @@ class _NowCard extends StatelessWidget {
                   foreground: scheme.onSecondaryContainer,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  '${listen.users.length} 人在听',
-                  style: text.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
-                ),
+                Text(switch (listen.memberCount) {
+                  final n? => '$n 人在听',
+                  null => '一起在听',
+                }, style: text.labelMedium?.copyWith(color: scheme.onSurfaceVariant)),
                 const Spacer(),
                 Icon(
                   listen.multi ? Icons.lock_outline_rounded : Icons.sync_alt_rounded,
@@ -656,10 +656,11 @@ void _roomMenu(BuildContext context, ListenTogether listen) {
         shrinkWrap: true,
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
         children: [
-          Text(
-            listen.following ? '主理人和部分听友' : '房间里的听友 · ${listen.users.length}',
-            style: Theme.of(sheet).textTheme.titleMedium,
-          ),
+          Text(switch ((listen.following, listen.memberCount)) {
+            (true, final n?) => '主理人和部分听友 · 共 $n 人在线',
+            (true, null) => '主理人和部分听友',
+            (false, final n) => '房间里的听友 · $n',
+          }, style: Theme.of(sheet).textTheme.titleMedium),
           const SizedBox(height: 16),
           Wrap(
             spacing: 12,
@@ -950,7 +951,7 @@ class _BarBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final n = listen.users.length;
+    final n = listen.memberCount ?? 0;
     final link = listen.inviteLink;
     final status =
         listen.heartbeatWarning ??

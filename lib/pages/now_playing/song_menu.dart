@@ -848,7 +848,11 @@ class _ListenTogetherTile extends StatelessWidget {
           color: listen.active ? context.colors.accent : context.colors.textPrimary,
         ),
         title: const Text('一起听'),
-        subtitle: Text(listen.active ? '在房间里 · ${listen.users.length} 人' : '开个房间，和好友同步听歌'),
+        subtitle: Text(switch ((listen.active, listen.memberCount)) {
+          (false, _) => '开个房间，和好友同步听歌',
+          (true, final n?) => '在房间里 · $n 人',
+          (true, null) => '在房间里',
+        }),
         onTap: onTap,
       ),
     );

@@ -44,7 +44,7 @@ class ListenTogether extends ChangeNotifier {
   bool get realtime => _im.online;
 
   /// 云信连着并且收到过推送，可以少拉取。
-  bool get _pushed => _im.online && _im.heard;
+  bool get pushed => _im.online && _im.heard;
   bool _disposed = false;
   int _generation = 0;
   int? _owner;
@@ -179,7 +179,7 @@ class ListenTogether extends ChangeNotifier {
     _feed = RoomFeed(api, room.id, uid, _announce, follow: followInviter != null)
       ..tab = initialTab.clamp(0, 3)
       ..session = room.session
-      ..pushed = () => _pushed;
+      ..pushed = () => pushed;
     _enter(room.id, host: host || uid == room.creator, inviterId: followInviter ?? '$uid');
     final feed = _feed!;
     feed.chatId = room.chatId;
@@ -210,6 +210,11 @@ class ListenTogether extends ChangeNotifier {
       _im.start(room.chatId, _me?.nickname ?? '');
     }
     _setMembers(room.users);
+    if (room.online > 0) {
+      _online = room.online;
+    } else if (feed.follow) {
+      unawaited(_refreshOnline(feed));
+    }
     notifyListeners();
     if (roomNumber(room.songId) <= 0) {
       if (feed.follow) _announce('已加入，等待主理人播放');
@@ -362,6 +367,31 @@ class ListenTogether extends ChangeNotifier {
   /// 房间里的人（包括自己）。
   List<SocialUser> get users => _users;
 
+  /// 房间里的人数。多人房和主理人房的 [users] 可能只是一部分人，优先用服务端给的在线人数。
+  /// 主理人房还没取到人数时为 null，不拿名单长度冒充。
+  int? get memberCount => _online > 0
+      ? _online
+      : following
+      ? null
+      : _users.length;
+  int _online = 0;
+  DateTime _onlineAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 状态接口没带人数时，每 30 秒从公开的分享页接口取一次。
+  Future<void> _refreshOnline(RoomFeed feed) async {
+    final now = DateTime.now();
+    if (now.difference(_onlineAt) < const Duration(seconds: 30)) return;
+    _onlineAt = now;
+    try {
+      final online = await api.followOnline(feed.id, _inviterId ?? '0');
+      if (_feed != feed || online <= 0) return;
+      _online = online;
+      notifyListeners();
+    } on ApiException {
+      // 人数取不到不影响一起听，下次再取。
+    }
+  }
+
   /// 邀请链接：好友用网易云音乐打开就能加入。格式见 NeteaseCloudMusicApi issue #1676。
   String? get inviteLink {
     final room = _roomId;
@@ -494,6 +524,8 @@ class ListenTogether extends ChangeNotifier {
     _pendingQueue = null;
     _localAt = DateTime.fromMillisecondsSinceEpoch(0);
     _users = [?_me];
+    _online = 0;
+    _onlineAt = DateTime.fromMillisecondsSinceEpoch(0);
     _membersLoaded = false;
     ended = null;
     _roomPlaying = null;
@@ -502,7 +534,7 @@ class ListenTogether extends ChangeNotifier {
     if (multi) {
       _refreshedAt = DateTime.now();
       _poll = Timer.periodic(const Duration(seconds: 5), (_) {
-        if (!_pushed || DateTime.now().difference(_refreshedAt) >= realtimeRefreshEvery) {
+        if (!pushed || DateTime.now().difference(_refreshedAt) >= realtimeRefreshEvery) {
           unawaited(refresh());
         }
       });
