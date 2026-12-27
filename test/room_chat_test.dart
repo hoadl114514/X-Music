@@ -304,6 +304,7 @@ void main() {
     final sent = <String>[];
     final notices = <String>[];
     final referred = <Object?>[];
+    var accept = true;
     final rows = <Map<String, Object?>>[
       {'msgId': '1', 'sendTime': 10, 'sendUid': 7, 'nickname': '小七', 'body': '这首「好听」'},
       {'msgId': '2', 'sendTime': 11, 'sendUid': 8, 'nickname': '阿八', 'body': '同意'},
@@ -322,6 +323,12 @@ void main() {
           final message = jsonDecode(body['msgBody']! as String) as Map<String, Object?>;
           sent.add(message['msg']! as String);
           referred.add(message['referMsgId']);
+          if (accept) {
+            return http.Response(
+              '{"code":200,"data":{"result":true,"biz":{"bizCallbackExt":{"referId":1}}}}',
+              200,
+            );
+          }
         }
         return http.Response.bytes(
           utf8.encode(
@@ -378,6 +385,11 @@ void main() {
     expect(feed.replyTo, isNull);
     expect(find.text('小七：这首「好听」'), findsOneWidget);
     expect(feed.messages.last.body, '是啊');
+    expect(notices, isEmpty);
+    accept = false;
+    await feed.send('再回一条', replyTo: feed.messages.first);
+    expect(notices.single, contains('没有带上引用'));
+    await tester.pump(const Duration(milliseconds: 50));
 
     rows.addAll([
       {

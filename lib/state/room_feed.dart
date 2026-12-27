@@ -176,8 +176,6 @@ class RoomFeed extends ChangeNotifier {
         if (!earlier && m.uid == me) {
           final sent = _local.where((l) => l.text == m.text).firstOrNull;
           if (sent != null) {
-            // 服务端没把引用带回来时，自己这边仍显示。
-            m.quote ??= sent.quote;
             _local.remove(sent);
             messages.remove(sent);
           }
@@ -410,14 +408,10 @@ class RoomFeed extends ChangeNotifier {
     _local.add(message);
     messages.add(message);
     notifyListeners();
+    final referId = replyTo == null ? null : int.tryParse(replyTo.id);
     try {
-      await api.sendMultiChat(
-        id,
-        chatId,
-        body,
-        follow: follow,
-        referId: replyTo == null ? null : int.tryParse(replyTo.id),
-      );
+      final quoted = await api.sendMultiChat(id, chatId, body, follow: follow, referId: referId);
+      if (referId != null && !quoted) onMessage('回复已发送，但网易云没有带上引用');
     } catch (_) {
       _local.remove(message);
       messages.remove(message);

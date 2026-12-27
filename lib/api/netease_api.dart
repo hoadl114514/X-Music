@@ -2190,24 +2190,33 @@ class NeteaseApi {
     return (messages: messages, cursor: rows.isEmpty || next == cursor ? null : next);
   }
 
-  /// 发聊天消息。[referId] 是被回复的消息的 `msgId`，官方的回复由它带出引用，正文以 `@昵称 ` 开头。
-  Future<void> sendMultiChat(
+  /// 发聊天消息。[referId] 是被回复的消息的 `msgId`，正文以 `@昵称 ` 开头。
+  ///
+  /// 官方的请求是加密的，引用编号放在哪没有查到，只知道回执和历史记录里叫 `referId` 和
+  /// `referMsgId`，所以三处都带上。返回服务端有没有认出引用：认出时回执的
+  /// `biz.bizCallbackExt` 里有 `referId`。
+  Future<bool> sendMultiChat(
     String id,
     String chatId,
     String text, {
     bool follow = false,
     int? referId,
   }) async {
-    await _roomRequest('middle/im/chatroom/send', {
+    final refer = {'referMsgId': ?referId, 'referId': ?referId};
+    final data = await _roomRequest('middle/im/chatroom/send', {
       'chatroomId': chatId,
       'msgType': 0,
+      ...refer,
       'clientExt': jsonEncode({
         'bizType': 'listenTogether',
         'ltType': follow ? 'FOLLOW_LISTEN' : 'MULTI_MATCH_SONG',
         'roomId': id,
+        ...refer,
       }),
-      'msgBody': jsonEncode({'msg': text, 'msgType': 0, 'referMsgId': ?referId}),
+      'msgBody': jsonEncode({'msg': text, 'msgType': 0, ...refer}),
     });
+    final receipt = decodeRoomMap(decodeRoomMap(data['biz'])['bizCallbackExt']);
+    return roomNumber(receipt['referId']) > 0;
   }
 
   Future<Map<String, Object>> roomConnection(String chatId) async {
