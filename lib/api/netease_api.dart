@@ -42,6 +42,7 @@ class NeteaseApi {
   /// [deviceId] 是本机保存的设备号，不传时每个实例随机一个。
   NeteaseApi({
     http.Client? client,
+    this.roomVerification,
     Map<String, String> cookies = const {},
     Random? random,
     String? deviceId,
@@ -51,6 +52,9 @@ class NeteaseApi {
        _deviceId = deviceId ?? ClientProfile.newDeviceId(random);
 
   static const _timeout = Duration(seconds: 15);
+
+  /// 由获授权的验证 SDK 按次提供，不保存或复用验证凭据。
+  final Future<String> Function()? roomVerification;
 
   final http.Client _client;
   final Random _random;
@@ -1859,7 +1863,25 @@ class NeteaseApi {
   // 接口参考 api-enhanced 的 listentogether_*（以及 NeteaseCloudMusicApi issue #1676 的分析），都需要登录。
   // 云信通知触发快照读取，业务房间 ID 和云信聊天室 ID 分开使用。
   Future<RoomData> _roomRequest(String path, Map<String, Object?> body) async {
-    final response = await _eapi('/api/$path', body, profile: ClientProfile.android);
+    final write =
+        path == '$_multi/room/create' ||
+        path == '$_multi/match/ack' ||
+        path == '$_multi/match/song/operate';
+    final verify = roomVerification;
+    if (write && verify != null) {
+      final token = await verify();
+      if (token.isEmpty) throw const ApiException('未完成网易易盾验证');
+      body = {...body, 'checkToken': token};
+    }
+    final Map<String, Object?> response;
+    try {
+      response = await _eapi('/api/$path', body, profile: ClientProfile.android);
+    } on ApiException catch (e) {
+      if (write && (e.riskControl || e.message.toLowerCase().contains('checktoken'))) {
+        throw ApiException('网易云要求额外验证，本次操作未完成。原因为 ${e.message}', code: e.code);
+      }
+      rethrow;
+    }
     final data = roomMap(response['data']);
     if (data['result'] == false || response['data'] == false) {
       throw ApiException(_str(data['failedMsg']) ?? _str(response['message']) ?? '房间操作未成功');

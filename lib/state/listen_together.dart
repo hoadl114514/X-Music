@@ -80,8 +80,9 @@ class ListenTogether extends ChangeNotifier {
       if (types.contains(-1)) {
         unawaited(refresh());
       } else if (feed == null) {
-        if (types.any((t) => t != 20000 && t != 20001))
+        if (types.any((t) => t != 20000 && t != 20001)) {
           unawaited(_refreshMembers(ending: types.contains(20003)));
+        }
         if (!types.contains(20003)) unawaited(_pull());
       } else {
         if (types.contains(0) || types.contains(30004)) unawaited(feed.refreshChat());

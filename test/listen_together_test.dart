@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/app/app.dart';
 import 'package:netease_client/data/models.dart';
 import 'package:netease_client/pages/listen_together_page.dart';
@@ -12,6 +13,29 @@ import 'package:netease_client/state/listen_together.dart';
 import 'support/fakes.dart';
 
 void main() {
+  test('多人验证按写操作独立请求，验证未完成不会发送写请求', () async {
+    var attempts = 0;
+    final paths = <String>[];
+    final api = NeteaseApi(
+      roomVerification: () async => ++attempts == 3 ? '' : 'test-$attempts',
+      client: MockClient((request) async {
+        paths.add(request.url.path);
+        return http.Response('{"code":200,"data":{"multiLtRoomSnapshot":{}}}', 200);
+      }),
+    );
+    addTearDown(api.close);
+    await api.createMulti('11', Duration.zero);
+    await api.joinMulti('room', '1');
+    await api.multiStatus();
+    await expectLater(api.queueMultiSong('room', '12'), throwsA(isA<ApiException>()));
+    expect(attempts, 3);
+    expect(paths, [
+      '/eapi/listen/together/multi/room/create',
+      '/eapi/listen/together/multi/match/ack',
+      '/eapi/listen/together/multi/match/status/get',
+    ]);
+  });
+
   testWidgets('双人空闲不查询快照或成员，云信推送触发一次同步，退出后不再响应', (tester) async {
     const channel = MethodChannel('xmusic/room');
     final messenger = tester.binding.defaultBinaryMessenger;
