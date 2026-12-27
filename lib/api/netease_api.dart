@@ -2199,7 +2199,8 @@ class NeteaseApi {
             'direction': 0,
             'page': jsonEncode({'size': 50, 'cursor': ?cursor}),
           });
-    final rows = data['historyMsgDTOList'] ?? data['records'];
+    // 新房间一条消息都没有时，请求成功但不带列表。
+    final rows = data['historyMsgDTOList'] ?? data['records'] ?? const <Object?>[];
     if (rows is! List<Object?>) {
       throw const ApiException('未收到聊天记录');
     }

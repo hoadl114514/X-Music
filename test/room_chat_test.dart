@@ -59,6 +59,60 @@ void main() {
     expect(find.text('没发完'), findsOneWidget);
   });
 
+  testWidgets('新房间没有聊天记录时显示空状态，真失败时写出原因', (tester) async {
+    Object? reply;
+    final api = NeteaseApi(
+      client: MockClient(
+        (_) async => http.Response.bytes(
+          utf8.encode(jsonEncode(reply)),
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      ),
+    );
+    final alerts = <String>[];
+    final feed = RoomFeed(api, 'room', 9, alerts.add, follow: true)..chatId = '7';
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: RoomPanel(feed: feed)),
+      ),
+    );
+    for (final data in [
+      null,
+      <String, Object?>{},
+      {'historyMsgDTOList': null, 'nextTimeStamp': 0},
+      {'historyMsgDTOList': <Object?>[]},
+    ]) {
+      reply = {'code': 200, 'data': data};
+      await feed.refreshChat();
+      await tester.pump();
+      expect(feed.chatError, isNull, reason: '$data');
+      expect(find.text('还没有消息，聊聊正在听的歌吧'), findsOneWidget);
+    }
+    reply = {'code': 400, 'message': '参数错误'};
+    await feed.refreshChat();
+    await tester.pump();
+    expect(find.textContaining('聊天记录加载失败：参数错误（400）'), findsOneWidget);
+    reply = {
+      'code': 200,
+      'data': {
+        'historyMsgDTOList': [
+          {
+            'msgId': '1',
+            'sendTime': 10,
+            'fromUserId': 7,
+            'body': {'msg': '第一条'},
+          },
+        ],
+      },
+    };
+    await feed.refreshChat();
+    await tester.pump();
+    expect(find.text('第一条'), findsOneWidget);
+    expect(alerts, hasLength(1), reason: '空房间之后的第一条是新消息，要提醒');
+  });
+
   testWidgets('点歌输入时显示联想词和歌曲，点联想词搜索，清除后回到初始状态', (tester) async {
     final suggested = <String>[];
     final searched = <String>[];

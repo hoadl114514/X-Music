@@ -208,11 +208,12 @@ class RoomFeed extends ChangeNotifier {
         _first = false;
         chatError = null;
       }
-    } catch (_) {
+    } catch (e) {
       if (earlier) {
         olderError = '历史消息加载失败';
       } else {
-        chatError = '聊天记录加载失败';
+        final code = e is ApiException && e.code != null ? '（${e.code}）' : '';
+        chatError = e is ApiException ? '聊天记录加载失败：${e.message}$code' : '聊天记录加载失败';
       }
     } finally {
       _fetching = false;
