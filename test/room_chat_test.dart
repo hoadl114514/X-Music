@@ -201,10 +201,11 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  test('待播一次取完，第一页没变时不重复取，变了整体替换，中途失败可以接着取', () async {
-    var queue = [for (var i = 1; i <= 40; i++) i];
-    final pages = <int>[];
-    int? failAt;
+  test('主理人房的待播一次取完，只往后放时不重取，歌单改了才重取，中途失败可以接着取', () async {
+    var queue = [for (var i = 1; i <= 534; i++) i];
+    var seq = 50;
+    final pages = <(int, int)>[];
+    var fail = false;
     final api = NeteaseApi(
       client: MockClient((req) async {
         final cipher = Uri.splitQueryString(req.body)['params']!;
@@ -217,8 +218,8 @@ void main() {
         final body = jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>;
         final page = body['pageNo']! as int;
         final size = body['pageSize']! as int;
-        pages.add(page);
-        if (page == failAt) return http.Response('{"code":500}', 200);
+        pages.add((page, size));
+        if (fail && page == 1) return http.Response('{"code":500}', 200);
         return http.Response(
           jsonEncode({
             'code': 200,
@@ -227,6 +228,7 @@ void main() {
                 for (final id in queue.skip(page * size).take(size)) {'songId': id},
               ],
               'hasMore': queue.length > (page + 1) * size,
+              'listOperateSeq': seq,
             },
           }),
           200,
@@ -235,40 +237,73 @@ void main() {
     );
     final feed = RoomFeed(api, 'room', 9, (_) {}, follow: true);
     addTearDown(feed.dispose);
-    List<String> ids() => [for (final t in feed.tracks[false]!) t.id];
+    List<String> ids(RoomFeed feed) => [for (final t in feed.tracks[false]!) t.id];
+    List<String> expected() => [for (final id in queue) '$id'];
     await feed.refreshTracks(false);
-    expect(ids(), [for (final id in queue) '$id']);
+    expect(ids(feed), expected());
     expect(feed.hasMore(false), isFalse);
-    expect(pages, [0, 1, 2]);
+    expect(pages, [(0, 15), (0, 500), (1, 500)]);
 
     pages.clear();
+    queue = queue.sublist(2);
     await feed.refreshTracks(false);
-    expect(pages, [0]);
-    expect(ids(), hasLength(40));
+    expect(pages, [(0, 15)]);
+    expect(ids(feed), expected());
 
-    queue = queue.sublist(1);
+    queue = queue.reversed.toList();
+    seq++;
     await feed.refreshTracks(false);
-    expect(ids(), [for (final id in queue) '$id']);
+    expect(ids(feed), expected());
 
     // 刷新中途失败：保留原来的完整列表。
-    failAt = 1;
+    fail = true;
     await feed.refreshTracks(false, force: true);
-    expect(ids(), hasLength(39));
+    expect(ids(feed), expected());
 
     final fresh = RoomFeed(api, 'room', 9, (_) {}, follow: true);
     addTearDown(fresh.dispose);
     await fresh.refreshTracks(false);
     expect(fresh.tracks[false], hasLength(15));
     expect(fresh.hasMore(false), isTrue);
-    failAt = null;
+    fail = false;
     await fresh.refreshTracks(false, more: true);
-    expect([for (final t in fresh.tracks[false]!) t.id], [for (final id in queue) '$id']);
+    expect(ids(fresh), expected());
     expect(fresh.hasMore(false), isFalse);
+  });
+
+  test('多人房的待播一次取完，第一页没变时不重复取', () async {
+    var requests = 0;
+    final api = NeteaseApi(
+      client: MockClient((req) async {
+        final first = (requests++).isEven;
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'data': {
+              'songLists': [
+                {'songId': first ? 1 : 2},
+              ],
+              'page': {'more': first, 'cursor': first ? 'next' : ''},
+            },
+          }),
+          200,
+        );
+      }),
+    );
+    final feed = RoomFeed(api, 'room', 9, (_) {});
+    addTearDown(feed.dispose);
+    await feed.refreshTracks(false);
+    expect([for (final t in feed.tracks[false]!) t.id], ['1', '2']);
+    expect(feed.hasMore(false), isFalse);
+    await feed.refreshTracks(false);
+    expect(requests, 3);
+    expect(feed.tracks[false], hasLength(2));
   });
 
   testWidgets('输入 @ 选人、长按头像 @、回复带引用，被 @ 时提醒', (tester) async {
     final sent = <String>[];
     final notices = <String>[];
+    final referred = <Object?>[];
     final rows = <Map<String, Object?>>[
       {'msgId': '1', 'sendTime': 10, 'sendUid': 7, 'nickname': '小七', 'body': '这首「好听」'},
       {'msgId': '2', 'sendTime': 11, 'sendUid': 8, 'nickname': '阿八', 'body': '同意'},
@@ -285,6 +320,7 @@ void main() {
           );
           final body = jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>;
           sent.add((jsonDecode(body['msgBody']! as String) as Map)['msg'] as String);
+          referred.add(body['referMsgId']);
         }
         return http.Response.bytes(
           utf8.encode(
@@ -336,18 +372,47 @@ void main() {
     expect(find.text('回复 小七：这首「好听」'), findsOneWidget);
     await tester.enterText(field, '是啊');
     await send();
-    expect(sent.last, '回复 @小七「这首『好听』」 是啊');
+    expect(sent.last, '@小七 是啊');
+    expect(referred, [null, 1]);
     expect(feed.replyTo, isNull);
-    expect(find.text('小七：这首『好听』'), findsOneWidget);
+    expect(find.text('小七：这首「好听」'), findsOneWidget);
     expect(feed.messages.last.body, '是啊');
 
     rows.addAll([
-      {'msgId': '3', 'sendTime': 20, 'sendUid': 7, 'nickname': '小七', 'body': '回复 @我 自己「是啊」 对吧'},
+      {
+        'msgId': '3', 'sendTime': 20, 'sendUid': 7, 'nickname': '小七',
+        // 官方客户端的回复：正文以 @昵称 开头，原消息在 referMsgInfo 里。
+        'body': {
+          'msg': '@我 自己 对吧',
+          'referMsgId': 5,
+          'referMsgInfo': {
+            'sendUid': 9,
+            'nickname': '我 自己',
+            'imChatRoomMsgBody': {'text': '是啊'},
+          },
+        },
+      },
       {'msgId': '4', 'sendTime': 21, 'sendUid': 8, 'nickname': '阿八', 'body': '@我 自己人 不是叫你'},
     ]);
     await feed.refreshChat();
     expect(notices.last, '小七 回复了你：对吧');
     expect(feed.messages.where(feed.mentionsMe).map((m) => m.id), ['3']);
+    // 自己在官方客户端发的消息带着自己的 ignoreUserIds，历史里也要显示。
+    rows.addAll([
+      for (final uid in [9, 7])
+        {
+          'msgId': 'own-$uid',
+          'sendTime': 30,
+          'sendUid': uid,
+          'nickname': 'n',
+          'body': 'x',
+          'clientExt': '{"ignoreUserIds":["9"]}',
+        },
+    ]);
+    await feed.refreshChat();
+    final ids = [for (final m in feed.messages) m.id];
+    expect(ids, contains('own-9'));
+    expect(ids, isNot(contains('own-7')));
     await tester.pumpWidget(const SizedBox());
   });
 }

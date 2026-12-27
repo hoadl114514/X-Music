@@ -508,6 +508,7 @@ class ListenTogether extends ChangeNotifier {
     _generation++;
     _owner = account.profile?.userId;
     _roomId = id;
+    unawaited(RoomIm.hold(true));
     _host = host;
     _inviterId = inviterId;
     _seq = 0;
@@ -596,6 +597,7 @@ class ListenTogether extends ChangeNotifier {
     _events = null;
     _polling = _again = false;
     _im.close();
+    if (_roomId != null) unawaited(RoomIm.hold(false));
     _feed?.dispose();
     _feed = null;
     _poll = _heartbeat = null;

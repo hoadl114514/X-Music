@@ -47,6 +47,11 @@ class AppSettings extends ChangeNotifier {
   static const _kMixWithOthers = 'mix_with_others';
   static const _kSharedPlaylists = 'shared_playlists';
   static const _kRoomSession = 'room_session';
+  static const _kBackgroundAsked = 'background_asked';
+
+  /// 进房时已经问过要不要允许后台运行。只问一次，之后在设置里改。
+  bool get backgroundAsked => _prefs.getBool(_kBackgroundAsked) ?? false;
+  set backgroundAsked(bool v) => _prefs.setBool(_kBackgroundAsked, v);
 
   /// 正在参加的一起听房间。进程被结束后靠它回到房间；超过 [RoomSession.lifetime] 没更新就作废。
   /// 写入频繁且界面不显示，不发通知。

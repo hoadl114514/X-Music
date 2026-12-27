@@ -73,6 +73,17 @@ class RoomIm {
     }
   }
 
+  /// 在房间里时让系统保持 CPU 和 Wi-Fi 工作，熄屏后心跳不停。
+  static Future<void> hold(bool on) async {
+    try {
+      await _channel.invokeMethod<void>('hold', on);
+    } on PlatformException {
+      // 拿不到锁时照常运行，只是熄屏后可能掉线。
+    } on MissingPluginException {
+      // 非 Android。
+    }
+  }
+
   void close() {
     if (_room == null) return;
     _room = null;

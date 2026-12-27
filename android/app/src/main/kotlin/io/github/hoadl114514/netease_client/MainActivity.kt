@@ -1,6 +1,7 @@
 package io.github.hoadl114514.netease_client
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.app.NotificationManager
@@ -14,6 +15,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.WindowManager
@@ -103,6 +105,15 @@ class MainActivity : AudioServiceActivity() {
                     result.success(null)
                 }
                 "lastExit" -> result.success(lastAbnormalExit())
+                "backgroundAllowed" -> result.success(backgroundAllowed())
+                "requestBackground" -> {
+                    requestBackground()
+                    result.success(null)
+                }
+                "openAppSettings" -> {
+                    openAppSettings()
+                    result.success(null)
+                }
                 "notificationsEnabled" -> result.success(notificationsEnabled())
                 "openNotificationSettings" -> {
                     startActivity(
@@ -319,6 +330,31 @@ class MainActivity : AudioServiceActivity() {
             exit.description,
             trace,
         ).joinToString("\n")
+    }
+
+    private fun backgroundAllowed(): Boolean =
+        getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    // 弹出系统的「允许始终在后台运行」对话框；系统没有这个页面时打开应用详情。
+    @SuppressLint("BatteryLife")
+    private fun requestBackground() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+        } catch (_: ActivityNotFoundException) {
+            openAppSettings()
+        }
+    }
+
+    // 应用详情页：各家系统的自启动、耗电管理开关都从这里进。
+    private fun openAppSettings() {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+        )
     }
 
     private fun notificationsEnabled(): Boolean =

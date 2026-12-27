@@ -2031,8 +2031,11 @@ class NeteaseApi {
     return roomMap(preview['roomInfo'])['roomId'] == id ? preview : null;
   }
 
-  Future<RoomData> followPage(String id, int page) =>
-      _roomRequest('$_flt/room/playlist/wait/page', {'roomId': id, 'pageNo': page, 'pageSize': 15});
+  /// 主理人房的待播。[size] 实测可以到 500。
+  Future<RoomData> followPage(String id, int page, {int size = 15}) => _roomRequest(
+    '$_flt/room/playlist/wait/page',
+    {'roomId': id, 'pageNo': page, 'pageSize': size},
+  );
 
   /// 主理人房心跳。[session] 是入房回执里的 `roomPrivilege.relatedUniqueId`，填错会返回 488。
   Future<RoomBeat> followHeartbeat(
@@ -2166,12 +2169,12 @@ class NeteaseApi {
     }
     final messages =
         roomRows(rows)
-            .where(
-              (row) =>
-                  visibleInRoom(row, roomId, me, chatId: followChatId) &&
-                  visibleInRoom(decodeRoomMap(row['serverExt']), roomId, me) &&
-                  visibleInRoom(decodeRoomMap(row['clientExt']), roomId, me),
-            )
+            .where((row) {
+              final own = roomNumber(row['sendUid'] ?? row['fromUserId']) == me;
+              return visibleInRoom(row, roomId, me, chatId: followChatId, own: own) &&
+                  visibleInRoom(decodeRoomMap(row['serverExt']), roomId, me, own: own) &&
+                  visibleInRoom(decodeRoomMap(row['clientExt']), roomId, me, own: own);
+            })
             .map(RoomMessage.new)
             .where((m) => m.text.isNotEmpty)
             .toList()
@@ -2187,10 +2190,19 @@ class NeteaseApi {
     return (messages: messages, cursor: rows.isEmpty || next == cursor ? null : next);
   }
 
-  Future<void> sendMultiChat(String id, String chatId, String text, {bool follow = false}) async {
+  /// 发聊天消息。[referId] 是被回复的消息的 `msgId`，官方的回复由它带出引用，正文以 `@昵称 ` 开头。
+  Future<void> sendMultiChat(
+    String id,
+    String chatId,
+    String text, {
+    bool follow = false,
+    int? referId,
+  }) async {
     await _roomRequest('middle/im/chatroom/send', {
       'chatroomId': chatId,
       'msgType': 0,
+      'referMsgId': ?referId,
+      'referId': ?referId,
       'clientExt': jsonEncode({
         'bizType': 'listenTogether',
         'ltType': follow ? 'FOLLOW_LISTEN' : 'MULTI_MATCH_SONG',

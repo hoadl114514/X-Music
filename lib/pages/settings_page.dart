@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -164,6 +165,7 @@ class SettingsPage extends StatelessWidget {
                 value: settings.keepScreenOn,
                 onChanged: (v) => settings.keepScreenOn = v,
               ),
+              const _BackgroundTile(),
               SwitchListTile(
                 secondary: const Icon(Icons.history_rounded),
                 title: const Text('同步最近播放到网易云'),
@@ -893,4 +895,50 @@ class _LastExitTileState extends State<_LastExitTile> {
       );
     },
   );
+}
+
+/// 后台运行：没允许时点按弹系统对话框，已允许时打开应用详情，方便再开自启动。非 Android 不显示。
+class _BackgroundTile extends StatefulWidget {
+  const _BackgroundTile();
+
+  @override
+  State<_BackgroundTile> createState() => _BackgroundTileState();
+}
+
+class _BackgroundTileState extends State<_BackgroundTile> {
+  late final AppLifecycleListener _lifecycle;
+  bool? _allowed;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _check);
+    _check();
+  }
+
+  Future<void> _check() async {
+    final allowed = await SystemMediaBridge.backgroundAllowed();
+    if (mounted) setState(() => _allowed = allowed);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final allowed = _allowed;
+    if (allowed == null || defaultTargetPlatform != TargetPlatform.android) {
+      return const SizedBox.shrink();
+    }
+    return ListTile(
+      leading: const Icon(Icons.battery_saver_rounded),
+      title: const Text('后台运行'),
+      subtitle: Text(allowed ? '已允许。仍被结束时，点这里打开系统设置，开启「自启动」并取消耗电限制' : '未允许，熄屏或切到后台后可能被系统结束。点按允许'),
+      trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+      onTap: allowed ? SystemMediaBridge.openAppSettings : SystemMediaBridge.requestBackground,
+    );
+  }
 }

@@ -66,7 +66,8 @@ class RoomFeed extends ChangeNotifier {
   /// 房间成员，和聊天里出现过的人一起作为 @ 的候选。
   List<SocialUser> members = const [];
 
-  bool mentionsMe(RoomMessage message) => message.uid != me && message.mentions(myName);
+  bool mentionsMe(RoomMessage message) =>
+      message.uid != me && (message.quote?.uid == me || message.mentions(myName));
 
   /// 可以 @ 的人：最近说过话的在前，然后是房间成员。
   List<({int uid, String name, String? avatar})> get mentionable {
@@ -175,6 +176,8 @@ class RoomFeed extends ChangeNotifier {
         if (!earlier && m.uid == me) {
           final sent = _local.where((l) => l.text == m.text).firstOrNull;
           if (sent != null) {
+            // 服务端没把引用带回来时，自己这边仍显示。
+            m.quote ??= sent.quote;
             _local.remove(sent);
             messages.remove(sent);
           }
@@ -192,7 +195,7 @@ class RoomFeed extends ChangeNotifier {
           // 进房时的历史消息不提醒。
         } else if (mention != null) {
           onMessage(
-            '${sender(mention).name} ${mention.quote != null ? '回复了你' : '@ 了你'}：${mention.body}',
+            '${sender(mention).name} ${mention.quote?.uid == me ? '回复了你' : '@ 了你'}：${mention.body}',
           );
         } else if (latest != null) {
           onMessage('${latest.name}：${latest.body}');
@@ -227,24 +230,67 @@ class RoomFeed extends ChangeNotifier {
   /// 待播第一页没变时，隔这么久才重新取完整列表。
   static const _queueRecheck = Duration(seconds: 60);
 
+  /// 主理人房有歌单版本号可比，隔久一点再核对一次。
+  static const _followRecheck = Duration(minutes: 10);
+
   /// 上次完整取到的待播第一页，用来判断列表有没有变。
   List<String>? _queueHead;
   DateTime _queueAt = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// 主理人房歌单的版本号（`listOperateSeq`），歌单被改过才会变。
+  int _queueSeq = 0;
+
   Future<({List<RoomTrack> tracks, String? cursor})> _page(bool played, String? cursor) async {
-    if (!follow) {
-      final page = await api.multiTracks(id, played: played, cursor: cursor);
-      return (tracks: page.tracks, cursor: page.cursor == cursor ? null : page.cursor);
+    final page = await api.multiTracks(id, played: played, cursor: cursor);
+    return (tracks: page.tracks, cursor: page.cursor == cursor ? null : page.cursor);
+  }
+
+  static List<RoomTrack> _followTracks(RoomData data) =>
+      roomRows(data['songList']).map(RoomTrack.new).where((s) => roomNumber(s.id) > 0).toList();
+
+  /// 主理人房的待播常有几百首。先取 15 首看有没有变，变了再按 500 首一页取完。
+  Future<void> _loadFollowQueue() async {
+    final list = tracks[false]!;
+    final probe = await api.followPage(id, 0);
+    if (_closed) return;
+    final head = _followTracks(probe);
+    final seq = roomNumber(probe['listOperateSeq']);
+    final now = DateTime.now();
+    if (_queueHead != null &&
+        seq == _queueSeq &&
+        head.isNotEmpty &&
+        now.difference(_queueAt) < _followRecheck) {
+      // 歌单没改过，只是往后放了几首：去掉放过的就行。
+      final start = list.indexWhere((t) => t.id == head.first.id);
+      final ahead = start < 0 ? const <RoomTrack>[] : list.skip(start).take(head.length).toList();
+      if (listEquals([for (final t in ahead) t.id], [for (final t in head) t.id])) {
+        list.removeRange(0, start);
+        return;
+      }
     }
-    final index = roomNumber(cursor);
-    final data = await api.followPage(id, index);
-    return (
-      tracks: roomRows(data['songList'])
-          .map(RoomTrack.new)
-          .where((s) => roomNumber(s.id) > 0)
-          .toList(),
-      cursor: data['hasMore'] == true ? '${index + 1}' : null,
-    );
+    var all = head;
+    if (probe['hasMore'] == true) {
+      if (list.isEmpty) {
+        list.addAll(head);
+        _cursor[false] = '1';
+        notifyListeners();
+      }
+      all = [];
+      for (var page = 0; all.length < _queueLimit; page++) {
+        final data = await api.followPage(id, page, size: 500);
+        if (_closed) return;
+        final next = _followTracks(data);
+        all.addAll(next);
+        if (next.isEmpty || data['hasMore'] != true) break;
+      }
+    }
+    list
+      ..clear()
+      ..addAll(all);
+    _cursor[false] = null;
+    _queueHead = const [];
+    _queueSeq = seq;
+    _queueAt = now;
   }
 
   /// 刷新歌曲列表。已播一页一页加载；待播一次取完，定时刷新时只看第一页，变了才重新取完。
@@ -265,6 +311,8 @@ class RoomFeed extends ChangeNotifier {
         if (!more) tracks[true]!.clear();
         tracks[true]!.addAll(page.tracks);
         _cursor[true] = page.cursor;
+      } else if (follow) {
+        await _loadFollowQueue();
       } else {
         await _loadQueue(more: more);
       }
@@ -339,14 +387,15 @@ class RoomFeed extends ChangeNotifier {
   final _local = <RoomMessage>[];
   int _localCount = 0;
 
-  String replyPrefix(RoomMessage message) =>
-      RoomMessage.replyPrefix(sender(message).name, message.body);
+  /// 官方的回复在正文开头 @ 对方。
+  String replyPrefix(RoomMessage message) => '@${sender(message).name} ';
 
   /// 先把消息显示出来再发送，发送失败时撤下并抛出错误。
   Future<void> send(String text, {RoomMessage? replyTo}) async {
     if (_closed || chatId.isEmpty) throw const ApiException('聊天室尚未就绪');
     if (text.trim().isEmpty) return;
-    final body = '${replyTo == null ? '' : replyPrefix(replyTo)}${text.trim()}';
+    final prefix = replyTo == null ? '' : replyPrefix(replyTo);
+    final body = text.startsWith(prefix) ? text.trim() : '$prefix${text.trim()}';
     final now = DateTime.now().millisecondsSinceEpoch;
     final last = messages.lastOrNull?.time ?? 0;
     final message = RoomMessage({
@@ -355,11 +404,20 @@ class RoomFeed extends ChangeNotifier {
       'sendUid': me,
       'text': body,
     });
+    if (replyTo != null) {
+      message.quote = (uid: replyTo.uid, name: sender(replyTo).name, text: replyTo.body);
+    }
     _local.add(message);
     messages.add(message);
     notifyListeners();
     try {
-      await api.sendMultiChat(id, chatId, body, follow: follow);
+      await api.sendMultiChat(
+        id,
+        chatId,
+        body,
+        follow: follow,
+        referId: replyTo == null ? null : int.tryParse(replyTo.id),
+      );
     } catch (_) {
       _local.remove(message);
       messages.remove(message);

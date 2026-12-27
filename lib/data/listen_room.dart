@@ -54,34 +54,25 @@ class RoomMessage {
       rich['msg'],
       content['msg'],
       content['text'],
+      // 分享的笔记只有正文，没有 msg。
+      content['content'],
       row['text'],
       if (content.isEmpty && rawBody is String && !rawBody.trimLeft().startsWith('{')) rawBody,
     ].whereType<String>().map((s) => s.trim()).firstWhere((s) => s.isNotEmpty, orElse: () => '');
-    final reply = _replyPattern.firstMatch(text);
-    quote = reply == null ? null : (name: reply[1]!, text: reply[2]!);
-    body = reply == null ? text : reply[3]!;
+    // 历史记录把被回复的消息放在 body 里，推送放在 serverExt 里。
+    final refer = decodeRoomMap(content['referMsgInfo'] ?? ext['referInfo']);
+    final referText = [
+      decodeRoomMap(refer['imChatRoomMsgBody'])['text'],
+      decodeRoomMap(refer['msgBody'])['msg'],
+    ].whereType<String>().map((s) => s.trim()).where((s) => s.isNotEmpty).firstOrNull;
+    if (referText != null) {
+      final name = '${refer['nickname'] ?? '听友'}';
+      quote = (uid: roomNumber(refer['sendUid']), name: name, text: referText);
+    }
     id = '${ext['msgId'] ?? row['msgId'] ?? ext['serverSeq'] ?? '$uid-$time-$text'}';
   }
 
-  /// 回复用普通文字表示，官方客户端里也能看懂：`回复 @昵称「原文」 内容`。
-  static final _replyPattern = RegExp(r'^回复 @([^「」]+)「([^「」]*)」\s*(.+)$', dotAll: true);
-
-  /// 回复消息的开头。原文截短，免得占掉太多字数。
-  static String replyPrefix(String name, String text) {
-    String clean(String s, int max) {
-      final line = s
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .replaceAll('「', '『')
-          .replaceAll('」', '』')
-          .trim();
-      final chars = line.runes;
-      return chars.length > max ? '${String.fromCharCodes(chars.take(max))}…' : line;
-    }
-
-    return '回复 @${clean(name, 30)}「${clean(text, 40)}」 ';
-  }
-
-  /// 有没有 @ 到昵称为 [nickname] 的人，回复也算。
+  /// 正文里有没有 @ 昵称为 [nickname] 的人。
   bool mentions(String nickname) =>
       nickname.isNotEmpty &&
       RegExp('@${RegExp.escape(nickname)}(?=\\s|\$|[「，。！？,.!?:：@])').hasMatch(text);
@@ -94,11 +85,14 @@ class RoomMessage {
   /// 服务端里的完整文字。
   late final String text;
 
-  /// 去掉回复开头后的正文，不是回复时等于 [text]。
-  late final String body;
+  /// 显示用的正文，回复去掉开头的 `@昵称`。
+  String get body {
+    final start = '@${quote?.name} ';
+    return quote != null && text.startsWith(start) ? text.substring(start.length).trim() : text;
+  }
 
-  /// 回复的是谁的哪句话。
-  late final ({String name, String text})? quote;
+  /// 回复的是谁的哪句话，不是回复时为 null。
+  ({int uid, String name, String text})? quote;
   late final String? avatar;
 }
 
@@ -245,13 +239,14 @@ String describeRoomData(Object? value, [int depth = 0]) {
   return text.length > 80 ? '${text.substring(0, 80)}…' : text;
 }
 
-bool visibleInRoom(RoomData row, String id, int user, {String? chatId}) {
+/// [own] 是自己发的消息：官方客户端会把发送者放进 `ignoreUserIds`，免得推送重复，历史里仍要显示。
+bool visibleInRoom(RoomData row, String id, int user, {String? chatId, bool own = false}) {
   final room = row['roomId'];
   if (room != null && '$room' != id && '$room' != chatId) return false;
   if (row['uniqueBizId'] != null && '${row['uniqueBizId']}' != id) return false;
   final ignore = row['ignoreUserIds'];
   final only = row['onlyCanSeeUserIds'];
-  if (ignore is List<Object?> && ignore.map(roomNumber).contains(user)) return false;
+  if (!own && ignore is List<Object?> && ignore.map(roomNumber).contains(user)) return false;
   return only is! List<Object?> || only.isEmpty || only.map(roomNumber).contains(user);
 }
 

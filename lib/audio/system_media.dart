@@ -90,6 +90,36 @@ class SystemMediaBridge extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  /// 系统是否允许应用一直在后台运行（不受电池优化限制）。其他平台视为允许。
+  static Future<bool> backgroundAllowed() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _channel.invokeMethod<bool>('backgroundAllowed') ?? true;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return true;
+    }
+  }
+
+  /// 弹出系统对话框，请用户允许后台运行。
+  static Future<void> requestBackground() async {
+    try {
+      await _channel.invokeMethod<void>('requestBackground');
+    } on MissingPluginException {
+      // 非 Android。
+    }
+  }
+
+  /// 打开系统里本应用的详情页，自启动和耗电管理在那里设置。
+  static Future<void> openAppSettings() async {
+    try {
+      await _channel.invokeMethod<void>('openAppSettings');
+    } on MissingPluginException {
+      // 非 Android。
+    }
+  }
+
   /// 打开本应用的系统通知设置。
   static Future<void> openNotificationSettings() async {
     try {

@@ -3,11 +3,13 @@ import 'package:flutter/services.dart';
 
 import '../api/netease_api.dart';
 import '../app/app.dart';
+import '../audio/system_media.dart';
 import '../data/models.dart';
 import '../state/account_controller.dart';
 import '../state/listen_together.dart';
 import '../state/player_controller.dart';
 import '../state/room_feed.dart';
+import '../state/settings.dart';
 import '../theme/app_theme.dart';
 
 import '../widgets/cover_art.dart';
@@ -82,6 +84,25 @@ Future<void> _showJoinFailure(BuildContext context, RoomJoinException error) => 
   ),
 );
 
+/// 第一次进房时说明并请求后台运行，已经允许或问过就不再弹。
+Future<void> _askBackground(BuildContext context, AppSettings settings) async {
+  if (settings.backgroundAsked || await SystemMediaBridge.backgroundAllowed()) return;
+  if (!context.mounted) return;
+  settings.backgroundAsked = true;
+  final allow = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('允许在后台运行？'),
+      content: const Text('熄屏或切到其他应用后，系统可能会结束播放，把你带离房间。允许后台运行可以减少这种情况，会多用一些电。以后可以在设置里修改。'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('暂不')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('允许')),
+      ],
+    ),
+  );
+  if (allow == true) await SystemMediaBridge.requestBackground();
+}
+
 void _invite(String link) =>
     shareText('来和我一起听歌吧：$link', subject: '一起听', title: '邀请好友一起听', copied: '已复制邀请链接');
 
@@ -129,8 +150,15 @@ class _LobbyState extends State<_Lobby> {
     final song = PlayerScope.of(context).current;
     final kind = _linkKind(_link.text);
     final busy = listen.busy;
-    void start(Future<void> Function() action) =>
-        loggedIn ? _run(context, action) : LoginPage.open(context);
+    Future<void> start(Future<void> Function() action) async {
+      if (!loggedIn) return LoginPage.open(context);
+      // 进房后大厅会被房间页换掉，用导航器的 context 弹窗。
+      final navigator = Navigator.of(context);
+      final settings = AppScope.of(context).settings;
+      await _run(context, action);
+      if (listen.active && navigator.mounted) await _askBackground(navigator.context, settings);
+    }
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
       children: [
