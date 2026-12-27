@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -18,7 +17,9 @@ void main() {
     final messenger = tester.binding.defaultBinaryMessenger;
     int? serial;
     messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'connect') serial = call.argument<int>('serial');
+      if (call.method == 'connect') {
+        serial = (call.arguments as Map<Object?, Object?>)['serial'] as int;
+      }
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -66,12 +67,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
 
-    paths.clear();
-    await tester.pump(const Duration(seconds: 45));
-    expect(paths.where((v) => v.endsWith('/get')), isEmpty);
     await event('online');
     expect(listen.realtime, isTrue);
     paths.clear();
+    await tester.pump(const Duration(seconds: 45));
+    expect(paths.where((v) => v.endsWith('/get')), isEmpty);
     await event('changed');
     expect(paths.where((v) => v.endsWith('/playlist/get')), hasLength(1));
     expect(paths.where((v) => v.endsWith('/status/get')), hasLength(1));
