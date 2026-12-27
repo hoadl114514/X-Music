@@ -11,8 +11,8 @@ import '../state/player_controller.dart';
 import '../theme/app_theme.dart';
 import 'music/nav.dart';
 
-/// 创建主理人房（实验）。`follow/listen/create/room` 的参数名来自服务端的报错，取值没有查到，
-/// 所以类型和歌单格式都可以改，服务端返回什么就显示什么。
+/// 创建主理人房（实验）。参数格式来自官方 Android 9.6.05 的静态分析，普通账号能不能创建没有确认，
+/// 所以类型和歌单都可以改，服务端返回什么就显示什么。
 class FollowCreatePage extends StatefulWidget {
   const FollowCreatePage({super.key});
 
@@ -23,10 +23,10 @@ class FollowCreatePage extends StatefulWidget {
 }
 
 class _FollowCreatePageState extends State<FollowCreatePage> {
-  static const _types = ['FOLLOW_LISTEN', 'NORMAL', 'normal'];
+  static const _types = ['NORMAL', 'ARTIST'];
 
-  /// 开房时最多带这么多首。
-  static const _songLimit = 20;
+  /// 开房时最多带这么多首，官方上限是 1000。
+  static const _songLimit = 200;
 
   final _title = TextEditingController();
   final _type = TextEditingController(text: _types.first);
@@ -60,17 +60,21 @@ class _FollowCreatePageState extends State<FollowCreatePage> {
     super.dispose();
   }
 
-  /// 歌单可能的几种写法。
-  List<(String, String)> get _formats => [
-    ('ID 数组', '[${_songs.join(',')}]'),
-    ('逗号分隔', _songs.join(',')),
-    (
-      '对象数组',
-      jsonEncode([
-        for (final id in _songs) {'songId': int.tryParse(id) ?? id},
-      ]),
-    ),
-  ];
+  /// 官方的 `FLTCreateRoomPlayListInfo`。从播放队列创建时没有歌单，不确定官方是不带
+  /// `playlistId` 还是填 0，所以两种都给。
+  List<(String, String)> get _formats {
+    final ids = [for (final id in _songs) ?int.tryParse(id)];
+    final info = {
+      'mode': 'ORDER_LOOP',
+      'originSongIds': ids,
+      'playSongIds': ids,
+      'playingSongId': ?ids.firstOrNull,
+    };
+    return [
+      ('官方格式', jsonEncode(info)),
+      ('官方格式，歌单填 0', jsonEncode({...info, 'playlistId': 0})),
+    ];
+  }
 
   Future<void> _create() async {
     FocusScope.of(context).unfocus();
@@ -186,7 +190,7 @@ class _FollowCreatePageState extends State<FollowCreatePage> {
           ),
           _choices(_formats, _playlist),
           FilledButton(
-            onPressed: _busy || room != null ? null : _create,
+            onPressed: _busy || room != null || _songs.isEmpty ? null : _create,
             child: Text(_busy ? '请稍候…' : '创建'),
           ),
           if (_result case final result?) ...[

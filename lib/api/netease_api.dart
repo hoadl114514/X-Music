@@ -1938,11 +1938,17 @@ class NeteaseApi {
   // 跟听使用自己的账号状态和设备标识。分享页只读信息不能证明已入房。
   static const _flt = 'follow/listen';
 
-  /// 创建主理人房。三个参数都必填、都是字符串，取值没有公开说明，原样返回回执。
-  Future<RoomData> createFollow(String title, String type, String playlist) => _roomRequest(
-    '$_flt/create/room',
-    {'roomTitle': title, 'roomType': type, 'initPlaylist': playlist, 'clientDeviceId': deviceId},
-  );
+  /// 创建主理人房，原样返回回执。参数按官方 Android 9.6.05：[type] 是 `NORMAL` 或 `ARTIST`，
+  /// [playlist] 是播放队列对象的 JSON 字符串；来源和关联业务由上层页面传入，没有时是空字符串。
+  Future<RoomData> createFollow(String title, String type, String playlist) =>
+      _roomRequest('$_flt/create/room', {
+        'roomTitle': title,
+        'roomType': type,
+        'initPlaylist': playlist,
+        'relatedBizId': '',
+        'roomSource': '',
+        'clientDeviceId': deviceId,
+      });
 
   Future<MultiRoom> joinFollow(String id, String inviter) async {
     final data = await _roomRequest('$_flt/join/room', {

@@ -278,14 +278,20 @@ void main() {
     );
     Future<void> create() async {
       await tester.ensureVisible(find.text('创建'));
+      await tester.pump();
       await tester.tap(find.text('创建'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
     }
 
     await create();
-    expect(sent.single['initPlaylist'], '[12,13]');
-    expect(sent.single['roomType'], 'FOLLOW_LISTEN');
+    expect(jsonDecode(sent.single['initPlaylist']! as String), {
+      'mode': 'ORDER_LOOP',
+      'originSongIds': [12, 13],
+      'playSongIds': [12, 13],
+      'playingSongId': 12,
+    });
+    expect(sent.single['roomType'], 'NORMAL');
     expect(sent.single['roomTitle'], '我的房间');
     expect(sent.single['checkToken'], isNotEmpty);
     expect(find.textContaining('bad type'), findsOneWidget);
@@ -294,6 +300,7 @@ void main() {
     await create();
     expect(find.text('房间已创建'), findsOneWidget);
     await tester.ensureVisible(find.text('退出这个房间'));
+    await tester.pump();
     await tester.tap(find.text('退出这个房间'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(exits.single['roomId'], 'fl_1');
