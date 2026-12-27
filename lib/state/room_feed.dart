@@ -11,6 +11,13 @@ class RoomFeed extends ChangeNotifier {
   RoomFeed(this.api, this.id, this.me, this.onMessage, {this.follow = false});
   final bool follow;
 
+  /// 自己是主理人时，把歌加进播放队列；听众为 null。
+  Future<void> Function(Song song)? hostAdd;
+  bool get hosting => hostAdd != null;
+
+  /// 房间歌单的版本号，主理人每改一次加一。
+  int get listSequence => _queueSeq;
+
   /// 主理人房的入房编号，由服务端分配，见 [MultiRoom.session]。为空时不能发心跳。
   String session = '';
   String sequence = '';

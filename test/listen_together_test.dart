@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -10,13 +9,10 @@ import 'package:netease_client/api/eapi_crypto.dart';
 import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/app/app.dart';
 import 'package:netease_client/data/models.dart';
-import 'package:netease_client/pages/follow_create_page.dart';
 import 'package:netease_client/pages/listen_together_page.dart';
 import 'package:netease_client/data/listen_room.dart';
-import 'package:netease_client/state/account_controller.dart';
 import 'package:netease_client/state/app_visibility.dart';
 import 'package:netease_client/state/listen_together.dart';
-import 'package:netease_client/state/player_controller.dart';
 import 'package:netease_client/state/settings.dart';
 
 import 'support/fakes.dart';
@@ -220,38 +216,48 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
-  testWidgets('创建主理人房带上播放列表，失败显示服务端原因，成功后可以退出', (tester) async {
-    final sent = <Map<String, Object?>>[];
-    final exits = <Map<String, Object?>>[];
+  testWidgets('创建主理人房后由本地控制：切歌、暂停、加歌都上报，没报上的会补报', (tester) async {
+    final sent = <(String, Map<String, Object?>)>[];
     var ok = false;
+    // 服务端记着的房间状态。
+    var room = <String, Object?>{'songId': 0};
     final f = await fakeServices(
       client: MockClient((req) async {
         final path = req.url.path;
         if (req.url.host == 'ac.dun.163yun.com') {
           return http.Response('null([200,123,"test"])', 200);
         }
-        Map<String, Object?> payload() {
+        var body = const <String, Object?>{};
+        if (path.startsWith('/eapi/follow/')) {
           final hex = req.bodyFields['params']!;
           final plain = EapiCrypto.decrypt(
             Uint8List.fromList([
               for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16),
             ]),
           );
-          return jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>;
+          body = jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>;
+          sent.add((path.split('/follow/listen/').last, body));
         }
-
-        if (path.endsWith('/create/room')) {
-          sent.add(payload());
-          if (!ok) return http.Response('{"code":400,"message":null,"debugInfo":"bad type"}', 200);
+        if (path.endsWith('/create/room') && !ok) {
+          return http.Response('{"code":200,"data":{"hintType":"NO_PRIVILEGE"}}', 200);
         }
-        if (path.endsWith('/room/exit')) exits.add(payload());
+        if (path.endsWith('/song/operate')) {
+          final info = jsonDecode(body['playInfo']! as String) as Map<String, Object?>;
+          room = {
+            'songId': info['playingSongId'],
+            'playing': info['playing'],
+            'progress': info['progress'],
+            'operateSeq': info['operateSeq'],
+          };
+        }
         return http.Response(
           jsonEncode({
             'code': 200,
             'profile': {'userId': 9, 'nickname': '我'},
             'data': {
-              'roomInfo': {'roomId': 'fl_1'},
+              'roomInfo': {'roomId': 'fl_1', 'chatRoomId': 7, 'creatorId': 9},
               'roomPrivilege': {'relatedUniqueId': 's1'},
+              if (path.endsWith('/wait/page')) 'playingSong': room,
             },
           }),
           200,
@@ -260,53 +266,81 @@ void main() {
       }),
     );
     await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
-    await f.services.player.playQueue([song('11'), song('12'), song('13')], start: 1, title: '测试');
-    await tester.pumpWidget(
-      AppScope(
-        services: f.services,
-        child: AccountScope(
-          controller: f.services.account,
-          child: PlayerScope(
-            controller: f.services.player,
-            child: MaterialApp(
-              scaffoldMessengerKey: AppScope.messengerKey,
-              home: const FollowCreatePage(),
-            ),
-          ),
-        ),
-      ),
+    final listen = f.services.listen;
+    final player = f.services.player;
+    await player.playQueue([song('11'), song('12'), song('13')], start: 1, title: '测试');
+
+    await expectLater(
+      listen.createFollow('我的房间'),
+      throwsA(isA<RoomJoinException>().having((e) => e.detail, 'detail', contains('NO_PRIVILEGE'))),
     );
-    Future<void> create() async {
-      await tester.ensureVisible(find.text('创建'));
-      await tester.pump();
-      await tester.tap(find.text('创建'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+    expect(listen.active, isFalse);
+
+    ok = true;
+    sent.clear();
+    await listen.createFollow('我的房间');
+    Future<void> settle() async {
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
     }
 
-    await create();
-    expect(jsonDecode(sent.single['initPlaylist']! as String), {
+    List<(String, Map<String, Object?>)> writes() => [
+      for (final r in sent)
+        if (r.$1.endsWith('/operate') || r.$1.endsWith('/change')) r,
+    ];
+    await settle();
+    final created = sent.firstWhere((r) => r.$1 == 'create/room').$2;
+    expect(created['roomType'], 'NORMAL');
+    expect(created['checkToken'], isNotEmpty);
+    expect(jsonDecode(created['initPlaylist']! as String), {
       'mode': 'ORDER_LOOP',
-      'originSongIds': [12, 13],
-      'playSongIds': [12, 13],
+      'originSongIds': [11, 12, 13],
+      'playSongIds': [11, 12, 13],
       'playingSongId': 12,
     });
-    expect(sent.single['roomType'], 'NORMAL');
-    expect(sent.single['roomTitle'], '我的房间');
-    expect(sent.single['checkToken'], isNotEmpty);
-    expect(find.textContaining('bad type'), findsOneWidget);
-    expect(find.text('退出这个房间'), findsNothing);
-    ok = true;
-    await create();
-    expect(find.text('房间已创建'), findsOneWidget);
-    await tester.ensureVisible(find.text('退出这个房间'));
-    await tester.pump();
-    await tester.tap(find.text('退出这个房间'));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(exits.single['roomId'], 'fl_1');
-    expect(exits.single['uniqueId'], 's1');
-    await f.services.player.pause();
-    await tester.pump(const Duration(seconds: 5));
+    expect(listen.hosting, isTrue);
+    expect(player.controlsLocked, isFalse, reason: '主理人自己可以切歌');
+    expect(writes().single.$2['operate'], 'PLAY');
+
+    sent.clear();
+    await player.next();
+    await settle();
+    expect(player.current!.id, '13');
+    expect(writes().single.$1, 'room/song/operate');
+    expect(writes().single.$2, containsPair('operate', 'GOTO'));
+    expect(writes().single.$2, containsPair('triggerType', 'MANUAL'));
+    final info = jsonDecode(writes().single.$2['playInfo']! as String) as Map<String, Object?>;
+    expect(info['playingSongId'], 13);
+    expect(info['operateSeq'], 2);
+
+    sent.clear();
+    await player.pause();
+    await settle();
+    expect(writes().single.$2['operate'], 'PAUSE');
+
+    sent.clear();
+    await listen.feed!.hostAdd!(song('14'));
+    await settle();
+    expect(writes().single.$1, 'room/playlist/change');
+    expect(writes().single.$2['playSongIds'], '[11,12,13,14]');
+
+    // 房间的状态和本地不一样（操作没报上）：不改本地，读到两次后补报。
+    room = {'songId': 11, 'playing': true, 'progress': 0, 'operateSeq': 9};
+    sent.clear();
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(player.current!.id, '13');
+    expect(player.isPlaying, isFalse);
+    expect(writes().single.$2['operate'], 'GOTO');
+    expect(room['songId'], 13);
+    expect(room['operateSeq'], 10, reason: '序号接着房间的往上加');
+
+    await listen.leave();
+    expect(sent.last.$1, 'room/exit');
+    expect(sent.last.$2['uniqueId'], 's1');
+    await tester.pump(const Duration(seconds: 10));
   });
 
   test('主理人房接口上报较新的客户端版本，版本过低时说明原因', () async {

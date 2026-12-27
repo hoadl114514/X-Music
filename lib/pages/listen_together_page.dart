@@ -15,7 +15,6 @@ import '../theme/app_theme.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/retry_image.dart';
 import '../widgets/share.dart';
-import 'follow_create_page.dart';
 import 'login_page.dart';
 import 'music/nav.dart';
 import 'now_playing/now_playing_page.dart';
@@ -84,6 +83,41 @@ Future<void> _showJoinFailure(BuildContext context, RoomJoinException error) => 
     ],
   ),
 );
+
+/// 主理人房的标题，取消时返回 null。
+Future<String?> _askRoomTitle(BuildContext context) {
+  final name = AccountScope.of(context).profile?.nickname ?? '我';
+  var title = '$name的房间';
+  return showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('创建主理人房'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('这是真实的房间，其他人可能会看到并加入。'),
+          const SizedBox(height: 16),
+          TextFormField(
+            initialValue: title,
+            maxLength: 30,
+            onChanged: (value) => title = value,
+            decoration: const InputDecoration(labelText: '房间标题', border: OutlineInputBorder()),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        FilledButton(
+          onPressed: () {
+            if (title.trim().isNotEmpty) Navigator.pop(context, title.trim());
+          },
+          child: const Text('创建'),
+        ),
+      ],
+    ),
+  );
+}
 
 /// 第一次进房时说明并请求后台运行，已经允许或问过就不再弹。
 Future<void> _askBackground(BuildContext context, AppSettings settings) async {
@@ -218,10 +252,16 @@ class _LobbyState extends State<_Lobby> {
           color: scheme.secondaryContainer,
           onColor: scheme.onSecondaryContainer,
           title: '主理人房（实验）',
-          subtitle: '试着用自己的账号创建，会显示网易云返回的结果。',
-          onTap: busy
+          subtitle: song == null ? '先播放一首歌。你来放歌，大家跟着听、一起聊天。' : '用当前播放列表开房。你来放歌，大家跟着听、一起聊天。',
+          onTap: busy || (loggedIn && song == null)
               ? null
-              : () => loggedIn ? FollowCreatePage.open(context) : LoginPage.open(context),
+              : () async {
+                  if (!loggedIn) return LoginPage.open(context);
+                  final title = await _askRoomTitle(context);
+                  if (title != null && context.mounted) {
+                    await start(() => listen.createFollow(title));
+                  }
+                },
         ),
         if (loggedIn)
           Align(
@@ -522,7 +562,9 @@ class _NowCard extends StatelessWidget {
     final player = PlayerScope.of(context);
     final song = player.current;
     final size = compact ? 48.0 : 72.0;
-    final lock = listen.following
+    final lock = listen.hosting
+        ? '你是主理人'
+        : listen.following
         ? '主理人控制播放'
         : listen.multi
         ? '房间统一播放'

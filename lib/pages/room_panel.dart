@@ -43,7 +43,11 @@ class _RoomPanelState extends State<RoomPanel> {
             waiting > 0 ? '待播 $waiting' : '待播',
           ),
           (Icons.history_rounded, Icons.history_rounded, '已播'),
-          (Icons.add_circle_outline_rounded, Icons.add_circle_rounded, feed.follow ? '荐歌' : '点歌'),
+          (
+            Icons.add_circle_outline_rounded,
+            Icons.add_circle_rounded,
+            feed.follow && !feed.hosting ? '荐歌' : '点歌',
+          ),
         ];
         return Column(
           children: [
@@ -229,13 +233,17 @@ class _Tracks extends StatelessWidget {
         icon: played ? Icons.history_rounded : Icons.queue_music_rounded,
         text: played
             ? (feed.follow ? '本次进房后放过的歌会出现在这里' : '还没有播放记录')
-            : (feed.follow ? '主理人还没有排歌' : '还没有人点歌，来点第一首吧'),
+            : (feed.hosting
+                  ? '待播是空的，去加几首歌吧'
+                  : feed.follow
+                  ? '主理人还没有排歌'
+                  : '还没有人点歌，来点第一首吧'),
         action: played
             ? null
             : FilledButton.tonalIcon(
                 onPressed: onRequest,
                 icon: const Icon(Icons.add_rounded),
-                label: Text(feed.follow ? '给主理人荐歌' : '去点歌'),
+                label: Text(feed.follow && !feed.hosting ? '给主理人荐歌' : '去点歌'),
               ),
       );
     }
@@ -456,11 +464,14 @@ class _RequestState extends State<_Request> {
     if (!_sending.add(song.id)) return;
     setState(() {});
     try {
-      await feed.enqueue(song.id);
+      final add = feed.hostAdd;
+      await (add == null ? feed.enqueue(song.id) : add(song));
       if (!mounted) return;
       _sent.add(song.id);
-      AppScope.toast(feed.follow ? '已推荐给主理人：${song.title}' : '已加入待播：${song.title}');
-      if (!feed.follow) widget.onQueued();
+      AppScope.toast(
+        feed.follow && !feed.hosting ? '已推荐给主理人：${song.title}' : '已加入待播：${song.title}',
+      );
+      if (!feed.follow || feed.hosting) widget.onQueued();
     } catch (e) {
       if (mounted) AppScope.toast('$e');
     } finally {
@@ -525,7 +536,7 @@ class _RequestState extends State<_Request> {
                           dimension: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : Text(feed.follow ? '推荐' : '点歌'),
+                      : Text(feed.follow && !feed.hosting ? '推荐' : '点歌'),
                 ),
         ],
       ),
@@ -572,7 +583,11 @@ class _RequestState extends State<_Request> {
     } else if (!_searched) {
       body = RoomEmpty(
         icon: Icons.search_rounded,
-        text: feed.follow ? '搜一首歌推荐给主理人，主理人决定是否播放' : '搜一首歌加入待播，大家按顺序一起听',
+        text: feed.hosting
+            ? '搜一首歌，放在当前这首后面'
+            : feed.follow
+            ? '搜一首歌推荐给主理人，主理人决定是否播放'
+            : '搜一首歌加入待播，大家按顺序一起听',
       );
     } else if (_results.isEmpty) {
       body = const RoomEmpty(icon: Icons.music_off_rounded, text: '没找到相关歌曲，换个关键词试试');

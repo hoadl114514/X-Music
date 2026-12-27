@@ -1950,6 +1950,29 @@ class NeteaseApi {
         'clientDeviceId': deviceId,
       });
 
+  /// 主理人切歌、播放、暂停、拖进度。[operate] 是 `GOTO` / `PLAY` / `PAUSE` / `PROGRESS`，
+  /// [playInfo] 是操作后的播放状态，见官方的 `FLTPlayStatusSyncInfo`。
+  Future<void> followOperate(String id, String operate, String songId, RoomData playInfo) =>
+      _roomRequest('$_flt/room/song/operate', {
+        'roomId': id,
+        'operate': operate,
+        'triggerType': 'MANUAL',
+        'songId': songId,
+        'currentSongId': songId,
+        'playInfo': jsonEncode(playInfo),
+      });
+
+  /// 主理人整体替换播放队列。
+  Future<void> followQueue(String id, List<int> songs, RoomData playInfo) =>
+      _roomRequest('$_flt/room/playlist/change', {
+        'roomId': id,
+        'playSongIds': jsonEncode(songs),
+        'originSongIds': jsonEncode(songs),
+        'triggerType': 'MANUAL',
+        'initSource': false,
+        'playInfo': jsonEncode(playInfo),
+      });
+
   Future<MultiRoom> joinFollow(String id, String inviter) async {
     final data = await _roomRequest('$_flt/join/room', {
       'roomId': id,
