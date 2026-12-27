@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -9,10 +10,13 @@ import 'package:netease_client/api/eapi_crypto.dart';
 import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/app/app.dart';
 import 'package:netease_client/data/models.dart';
+import 'package:netease_client/pages/follow_create_page.dart';
 import 'package:netease_client/pages/listen_together_page.dart';
 import 'package:netease_client/data/listen_room.dart';
+import 'package:netease_client/state/account_controller.dart';
 import 'package:netease_client/state/app_visibility.dart';
 import 'package:netease_client/state/listen_together.dart';
+import 'package:netease_client/state/player_controller.dart';
 import 'package:netease_client/state/settings.dart';
 
 import 'support/fakes.dart';
@@ -214,6 +218,88 @@ void main() {
     expect(holds.last, isFalse);
     expect(wifi, [true, false]);
     await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('创建主理人房带上播放列表，失败显示服务端原因，成功后可以退出', (tester) async {
+    final sent = <Map<String, Object?>>[];
+    final exits = <Map<String, Object?>>[];
+    var ok = false;
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        final path = req.url.path;
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
+        Map<String, Object?> payload() {
+          final hex = req.bodyFields['params']!;
+          final plain = EapiCrypto.decrypt(
+            Uint8List.fromList([
+              for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16),
+            ]),
+          );
+          return jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>;
+        }
+
+        if (path.endsWith('/create/room')) {
+          sent.add(payload());
+          if (!ok) return http.Response('{"code":400,"message":null,"debugInfo":"bad type"}', 200);
+        }
+        if (path.endsWith('/room/exit')) exits.add(payload());
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'profile': {'userId': 9, 'nickname': '我'},
+            'data': {
+              'roomInfo': {'roomId': 'fl_1'},
+              'roomPrivilege': {'relatedUniqueId': 's1'},
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    await f.services.player.playQueue([song('11'), song('12'), song('13')], start: 1, title: '测试');
+    await tester.pumpWidget(
+      AppScope(
+        services: f.services,
+        child: AccountScope(
+          controller: f.services.account,
+          child: PlayerScope(
+            controller: f.services.player,
+            child: MaterialApp(
+              scaffoldMessengerKey: AppScope.messengerKey,
+              home: const FollowCreatePage(),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> create() async {
+      await tester.ensureVisible(find.text('创建'));
+      await tester.tap(find.text('创建'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await create();
+    expect(sent.single['initPlaylist'], '[12,13]');
+    expect(sent.single['roomType'], 'FOLLOW_LISTEN');
+    expect(sent.single['roomTitle'], '我的房间');
+    expect(sent.single['checkToken'], isNotEmpty);
+    expect(find.textContaining('bad type'), findsOneWidget);
+    expect(find.text('退出这个房间'), findsNothing);
+    ok = true;
+    await create();
+    expect(find.text('房间已创建'), findsOneWidget);
+    await tester.ensureVisible(find.text('退出这个房间'));
+    await tester.tap(find.text('退出这个房间'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(exits.single['roomId'], 'fl_1');
+    expect(exits.single['uniqueId'], 's1');
+    await f.services.player.pause();
+    await tester.pump(const Duration(seconds: 5));
   });
 
   test('主理人房接口上报较新的客户端版本，版本过低时说明原因', () async {

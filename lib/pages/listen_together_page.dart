@@ -15,6 +15,7 @@ import '../theme/app_theme.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/retry_image.dart';
 import '../widgets/share.dart';
+import 'follow_create_page.dart';
 import 'login_page.dart';
 import 'music/nav.dart';
 import 'now_playing/now_playing_page.dart';
@@ -210,6 +211,17 @@ class _LobbyState extends State<_Lobby> {
               ? '先播放一首歌，再用它开一个多人房间。大家可以聊天、点歌排队。'
               : '从《${song.title}》开始，大家可以聊天、点歌排队。',
           onTap: busy || (loggedIn && song == null) ? null : () => start(listen.createMulti),
+        ),
+        const SizedBox(height: 10),
+        _ModeCard(
+          icon: Icons.podcasts_rounded,
+          color: scheme.secondaryContainer,
+          onColor: scheme.onSecondaryContainer,
+          title: '主理人房（实验）',
+          subtitle: '试着用自己的账号创建，会显示网易云返回的结果。',
+          onTap: busy
+              ? null
+              : () => loggedIn ? FollowCreatePage.open(context) : LoginPage.open(context),
         ),
         if (loggedIn)
           Align(

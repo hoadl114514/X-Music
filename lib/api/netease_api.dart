@@ -1868,6 +1868,7 @@ class NeteaseApi {
   Future<RoomData> _roomRequest(String path, Map<String, Object?> body) async {
     final write =
         path == '$_flt/join/room' ||
+        path == '$_flt/create/room' ||
         path == '$_flt/user/rcmd/song' ||
         path == '$_multi/room/create' ||
         path == '$_multi/match/ack' ||
@@ -1936,6 +1937,12 @@ class NeteaseApi {
 
   // 跟听使用自己的账号状态和设备标识。分享页只读信息不能证明已入房。
   static const _flt = 'follow/listen';
+
+  /// 创建主理人房。三个参数都必填、都是字符串，取值没有公开说明，原样返回回执。
+  Future<RoomData> createFollow(String title, String type, String playlist) => _roomRequest(
+    '$_flt/create/room',
+    {'roomTitle': title, 'roomType': type, 'initPlaylist': playlist, 'clientDeviceId': deviceId},
+  );
 
   Future<MultiRoom> joinFollow(String id, String inviter) async {
     final data = await _roomRequest('$_flt/join/room', {
@@ -2616,7 +2623,7 @@ class NeteaseApi {
   static Map<String, Object?> _check(Map<String, Object?> data) {
     final code = data['code'];
     if (code is int && code != 200) {
-      final msg = _str(data['message']) ?? _str(data['msg']) ?? '接口返回错误';
+      final msg = _str(data['message']) ?? _str(data['msg']) ?? _str(data['debugInfo']) ?? '接口返回错误';
       // 风控时 message 只有「关注异常」，具体原因（「您操作太快啦」）在弹窗字段里。
       final dialog = data['dialog'];
       final detail = dialog is Map ? _str(dialog['subtitle']) : null;
