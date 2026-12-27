@@ -59,6 +59,74 @@ void main() {
     expect(find.text('没发完'), findsOneWidget);
   });
 
+  testWidgets('点歌输入时显示联想词和歌曲，点联想词搜索，清除后回到初始状态', (tester) async {
+    final suggested = <String>[];
+    final searched = <String>[];
+    Map<String, Object> song(int id, String name) => {
+      'id': id,
+      'name': name,
+      'ar': [
+        {'id': 1, 'name': '周杰伦'},
+      ],
+      'al': {'id': 1, 'name': '叶惠美'},
+      'dt': 1000,
+    };
+    final api = NeteaseApi(
+      client: MockClient((req) async {
+        final path = req.url.path;
+        final word = req.bodyFields['s'] ?? req.url.queryParameters['s'] ?? '';
+        final Object result;
+        if (path.endsWith('/suggest/keyword')) {
+          suggested.add(word);
+          result = {
+            'allMatch': [
+              {'keyword': '晴天周杰伦'},
+            ],
+          };
+        } else if (path.endsWith('/suggest/web')) {
+          result = {
+            'songs': [song(1, '联想到的歌')],
+          };
+        } else if (path.endsWith('/cloudsearch/pc')) {
+          searched.add(word);
+          result = {
+            'songs': [song(2, '搜到的歌')],
+            'songCount': 1,
+          };
+        } else {
+          result = const <String, Object>{};
+        }
+        return http.Response.bytes(utf8.encode(jsonEncode({'code': 200, 'result': result})), 200);
+      }),
+    );
+    final feed = RoomFeed(api, 'room', 9, (_) {}, follow: true);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: RoomPanel(feed: feed)),
+      ),
+    );
+    await tester.tap(find.text('荐歌'));
+    await tester.pumpAndSettle();
+    final input = find.byType(TextField).last;
+    await tester.enterText(input, '晴');
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.enterText(input, '晴天');
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(suggested, ['晴天'], reason: '连续输入只查最后一次');
+    expect(find.text('联想到的歌'), findsOneWidget);
+    expect(find.text('推荐'), findsOneWidget);
+    await tester.tap(find.text('晴天周杰伦'));
+    await tester.pumpAndSettle();
+    expect(searched, ['晴天周杰伦']);
+    expect(find.text('搜到的歌'), findsOneWidget);
+    expect(find.text('联想到的歌'), findsNothing);
+    await tester.tap(find.byTooltip('清除'));
+    await tester.pumpAndSettle();
+    expect(find.text('搜到的歌'), findsNothing);
+    expect(find.textContaining('搜一首歌推荐给主理人'), findsOneWidget);
+  });
+
   testWidgets('聊天显示双方头像，点头像进个人主页，消息可以选择文字', (tester) async {
     final details = <String>[];
     final f = await fakeServices(

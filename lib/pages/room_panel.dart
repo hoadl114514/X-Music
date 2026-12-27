@@ -364,6 +364,15 @@ class _Request extends StatefulWidget {
 class _RequestState extends State<_Request> {
   final _query = TextEditingController();
   List<Song> _results = const [];
+  Timer? _debounce;
+
+  /// 正在输入，显示联想；提交搜索后显示结果。
+  bool _typing = false;
+  List<String> _words = const [];
+  List<Song> _quick = const [];
+
+  /// 只认最新一次输入或搜索的结果。
+  int _generation = 0;
   bool _searching = false;
   bool _searched = false;
   String? _error;
@@ -374,27 +383,72 @@ class _RequestState extends State<_Request> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _query.dispose();
     super.dispose();
   }
 
-  Future<void> _search() async {
-    final query = _query.text.trim();
-    if (query.isEmpty || _searching) return;
-    FocusScope.of(context).unfocus();
+  void _clear() {
+    _debounce?.cancel();
+    _generation++;
     setState(() {
+      _query.clear();
+      _typing = _searching = _searched = false;
+      _words = const [];
+      _quick = _results = const [];
+      _error = null;
+    });
+  }
+
+  void _onChanged(String value) {
+    final text = value.trim();
+    if (text.isEmpty) return _clear();
+    _debounce?.cancel();
+    final generation = ++_generation;
+    setState(() {
+      _typing = true;
+      _searching = false;
+    });
+    _debounce = Timer(const Duration(milliseconds: 250), () => _suggest(text, generation));
+  }
+
+  Future<void> _suggest(String text, int generation) async {
+    // 两个接口互不影响，先到的先显示，失败的当作没有联想。
+    Future<void> load<T>(Future<List<T>> request, void Function(List<T>) apply) async {
+      final items = await request.catchError((Object _) => <T>[]);
+      if (mounted && generation == _generation) setState(() => apply(items));
+    }
+
+    await Future.wait([
+      load(feed.api.searchKeywords(text), (words) => _words = words),
+      load(feed.api.searchSuggest(text).then((quick) => quick.songs), (songs) => _quick = songs),
+    ]);
+  }
+
+  Future<void> _search([String? word]) async {
+    if (word != null) _query.text = word;
+    final query = _query.text.trim();
+    if (query.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    _debounce?.cancel();
+    final generation = ++_generation;
+    setState(() {
+      _typing = false;
       _searching = true;
+      _results = const [];
       _error = null;
     });
     try {
       final result = await feed.api.searchSongs(query);
-      if (!mounted || query != _query.text.trim()) return;
-      _results = result.songs;
-      _searched = true;
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _results = result.songs;
+        _searched = true;
+      });
     } catch (e) {
-      if (mounted) _error = '搜索失败：$e';
+      if (mounted && generation == _generation) setState(() => _error = '搜索失败：$e');
     } finally {
-      if (mounted) setState(() => _searching = false);
+      if (mounted && generation == _generation) setState(() => _searching = false);
     }
   }
 
@@ -415,12 +469,99 @@ class _RequestState extends State<_Request> {
     }
   }
 
+  Widget _songRow(Song song) {
+    final scheme = context.scheme;
+    final text = Theme.of(context).textTheme;
+    final sending = _sending.contains(song.id);
+    final sent = _sent.contains(song.id);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 44,
+            child: CoverArt(
+              palette: song.palette,
+              seed: song.id,
+              imageUrl: song.coverUrl,
+              radius: AppRadius.small,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  song.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodyLarge,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  [song.artist, if (song.album.isNotEmpty) song.album].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          sent
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Icon(Icons.check_circle_rounded, color: scheme.primary),
+                )
+              : FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  onPressed: sending ? null : () => _queue(song),
+                  child: sending
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(feed.follow ? '推荐' : '点歌'),
+                ),
+        ],
+      ),
+    );
+  }
+
+  /// 联想：输入本身、补全词，下面是几首可以直接推荐的歌。
+  Widget _suggestions() {
+    final scheme = context.scheme;
+    final input = _query.text.trim();
+    return ListView(
+      primary: false,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+      children: [
+        for (final word in {input, ..._words}.take(6))
+          ListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            leading: Icon(Icons.search_rounded, size: 20, color: scheme.onSurfaceVariant),
+            title: Text(word, maxLines: 1, overflow: TextOverflow.ellipsis),
+            onTap: () => _search(word),
+          ),
+        if (_quick.isNotEmpty) const Divider(),
+        for (final song in _quick.take(5)) _songRow(song),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = context.scheme;
-    final text = Theme.of(context).textTheme;
     final Widget body;
-    if (_searching && _results.isEmpty) {
+    if (_typing) {
+      body = _suggestions();
+    } else if (_searching) {
       body = const Center(child: CircularProgressIndicator());
     } else if (_error case final error?) {
       body = RoomEmpty(
@@ -441,67 +582,7 @@ class _RequestState extends State<_Request> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
         itemCount: _results.length,
-        itemBuilder: (context, i) {
-          final song = _results[i];
-          final sending = _sending.contains(song.id);
-          final sent = _sent.contains(song.id);
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            child: Row(
-              children: [
-                SizedBox.square(
-                  dimension: 44,
-                  child: CoverArt(
-                    palette: song.palette,
-                    seed: song.id,
-                    imageUrl: song.coverUrl,
-                    radius: AppRadius.small,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        song.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.bodyLarge,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        [song.artist, if (song.album.isNotEmpty) song.album].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                sent
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Icon(Icons.check_circle_rounded, color: scheme.primary),
-                      )
-                    : FilledButton.tonal(
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                        ),
-                        onPressed: sending ? null : () => _queue(song),
-                        child: sending
-                            ? const SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : Text(feed.follow ? '推荐' : '点歌'),
-                      ),
-              ],
-            ),
-          );
-        },
+        itemBuilder: (context, i) => _songRow(_results[i]),
       );
     }
     return Column(
@@ -512,7 +593,7 @@ class _RequestState extends State<_Request> {
             controller: _query,
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _search(),
-            onChanged: (_) => setState(() {}),
+            onChanged: _onChanged,
             decoration: InputDecoration(
               hintText: '搜索歌曲、歌手',
               prefixIcon: const Icon(Icons.search_rounded),
@@ -520,12 +601,7 @@ class _RequestState extends State<_Request> {
                   ? null
                   : IconButton(
                       tooltip: '清除',
-                      onPressed: () => setState(() {
-                        _query.clear();
-                        _results = const [];
-                        _searched = false;
-                        _error = null;
-                      }),
+                      onPressed: _clear,
                       icon: const Icon(Icons.close_rounded),
                     ),
               filled: true,
@@ -538,7 +614,6 @@ class _RequestState extends State<_Request> {
             ),
           ),
         ),
-        if (_searching && _results.isNotEmpty) const LinearProgressIndicator(minHeight: 2),
         Expanded(child: body),
       ],
     );
