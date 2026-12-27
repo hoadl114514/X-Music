@@ -33,6 +33,13 @@ class ApiException implements Exception {
   String toString() => code == null ? message : '$message（code=$code）';
 }
 
+/// 主理人房没有加入成功，且服务端没说原因。[detail] 是脱敏后的回执，供用户复制反馈。
+class RoomJoinException extends ApiException {
+  const RoomJoinException(super.message, this.detail);
+
+  final String detail;
+}
+
 /// 网易云接口。
 ///
 /// 大部分接口走明文 `/api/`（表单 POST + Cookie），播放地址和分享到动态走 XEAPI，
@@ -1873,7 +1880,11 @@ class NeteaseApi {
     }
     final Map<String, Object?> response;
     try {
-      response = await _eapi('/api/$path', body, profile: ClientProfile.android);
+      response = await _eapi(
+        '/api/$path',
+        body,
+        profile: path.startsWith(_flt) ? ClientProfile.androidFollow : ClientProfile.android,
+      );
     } on ApiException catch (e) {
       if (write && (e.riskControl || e.message.toLowerCase().contains('checktoken'))) {
         throw ApiException('网易云要求额外验证，本次操作未完成。原因为 ${e.message}', code: e.code);
@@ -1882,6 +1893,15 @@ class NeteaseApi {
     }
     final outer = roomMap(response['data']);
     final inner = roomMap(outer['data']);
+    for (final layer in [outer, inner]) {
+      final code = layer['code'];
+      if (code == roomExpiredCode || code == roomTakenOverCode) {
+        throw ApiException(
+          _str(layer['message']) ?? _str(layer['msg']) ?? '房间已失效',
+          code: _int(code),
+        );
+      }
+    }
     for (final layer in [response, outer, inner]) {
       if (layer['success'] == false || layer['result'] == false || layer['data'] == false) {
         final reason =
@@ -1923,7 +1943,29 @@ class NeteaseApi {
       'refer': 'third_party_invite',
       'clientDeviceId': deviceId,
     });
-    return _followState(id, inviter, data, joining: true);
+    final failed = decodeRoomMap(data['errorMsg'])['isFailure'] == true;
+    if (failed || decodeRoomMap(data['roomInfo'])['roomId'] == id) {
+      return _followState(id, inviter, data, joining: true);
+    }
+    // 回执里没有这个房间，也没说失败，例如账号上次没有正常退房、服务端仍算在房间里。
+    // 和多人房一样，以账号当前的状态为准。
+    String status;
+    try {
+      final current = await _roomRequest('$_flt/status/get', {'clientDeviceId': deviceId});
+      final info = decodeRoomMap(current['roomInfo']);
+      if (info['roomId'] == id && !followRoomClosed(info)) {
+        return await _followState(id, inviter, current, joining: false);
+      }
+      status = describeRoomData(current);
+    } on ApiException catch (e) {
+      status = '$e';
+    }
+    throw RoomJoinException(
+      data['hintType'] == 'VERSION_LIMIT'
+          ? '网易云认为当前客户端版本过低，不能进入主理人房间'
+          : _str(data['message']) ?? _str(data['bizFilterMessage']) ?? '网易云没有确认加入主理人房间',
+      '加入回执：${describeRoomData(data)}\n当前状态：$status',
+    );
   }
 
   Future<MultiRoom> followStatus(String id, String inviter) async {
@@ -1938,7 +1980,7 @@ class NeteaseApi {
     required bool joining,
   }) async {
     final info = decodeRoomMap(data['roomInfo']);
-    final error = roomMap(data['errorMsg']);
+    final error = decodeRoomMap(data['errorMsg']);
     if (error['isFailure'] == true || info['roomId'] != id) {
       if (!joining && error['isFailure'] != true) return MultiRoom(data);
       throw ApiException(
@@ -1948,8 +1990,7 @@ class NeteaseApi {
             '主理人房间未确认加入，请检查邀请是否有效',
       );
     }
-    if (info['roomEnd'] == true ||
-        const {'CLOSING', 'CLOSED', 'EXPIRED', 'ENDED'}.contains(info['roomStatus'])) {
+    if (followRoomClosed(info)) {
       return MultiRoom({'roomId': id, 'roomClosed': true});
     }
     if (info['roomCanJoin'] == false && joining) throw const ApiException('主理人暂未开放本场跟听');
@@ -1963,14 +2004,7 @@ class NeteaseApi {
       }
       if (page['playingSong'] == null) {
         try {
-          final response = await _weapi(
-            '/api/follow/listen/room/info/h5',
-            {'roomId': id, 'inviterUserId': inviter},
-            host: 'https://interface.music.163.com',
-            anonymous: true,
-          );
-          final preview = roomMap(response['data']);
-          if (roomMap(preview['roomInfo'])['roomId'] == id) page = preview;
+          page = await _followPreview(id, inviter) ?? page;
         } on ApiException {
           // 等待后续推送补齐。
         }
@@ -1979,10 +2013,32 @@ class NeteaseApi {
     return MultiRoom.follow({...page, ...data, 'roomInfo': info});
   }
 
-  Future<RoomData> followPage(String id, int page) =>
-      _roomRequest('$_flt/room/playlist/wait/page', {'roomId': id, 'pageNo': page, 'pageSize': 15});
+  /// 主理人房当前的在线人数，取自公开的分享页接口；没有时返回 0。
+  Future<int> followOnline(String id, String inviter) async {
+    final data = await _followPreview(id, inviter);
+    return data == null ? 0 : MultiRoom.follow(data).online;
+  }
 
-  Future<void> followHeartbeat(
+  /// 分享页的公开房间信息，不带登录态。返回的不是这个房间时为 null。
+  Future<RoomData?> _followPreview(String id, String inviter) async {
+    final response = await _weapi(
+      '/api/follow/listen/room/info/h5',
+      {'roomId': id, 'inviterUserId': inviter},
+      host: 'https://interface.music.163.com',
+      anonymous: true,
+    );
+    final preview = roomMap(response['data']);
+    return roomMap(preview['roomInfo'])['roomId'] == id ? preview : null;
+  }
+
+  /// 主理人房的待播。[size] 实测可以到 500。
+  Future<RoomData> followPage(String id, int page, {int size = 15}) => _roomRequest(
+    '$_flt/room/playlist/wait/page',
+    {'roomId': id, 'pageNo': page, 'pageSize': size},
+  );
+
+  /// 主理人房心跳。[session] 是入房回执里的 `roomPrivilege.relatedUniqueId`，填错会返回 488。
+  Future<RoomBeat> followHeartbeat(
     String id,
     String session,
     String songId,
@@ -1990,7 +2046,7 @@ class NeteaseApi {
     bool playing,
     String seq,
   ) async {
-    await _roomRequest('$_flt/room/heartbeat', {
+    final data = await _roomRequest('$_flt/room/heartbeat', {
       'roomId': id,
       'bizUniqueId': session,
       'checkJson': jsonEncode({
@@ -2000,6 +2056,7 @@ class NeteaseApi {
         'operateSeq': seq,
       }),
     });
+    return RoomBeat.follow(data);
   }
 
   Future<void> exitFollow(String id, String session, int count) async {
@@ -2045,10 +2102,9 @@ class NeteaseApi {
     await _roomRequest('$_multi/match/exit', {'roomId': roomId, 'exitType': 'NORMAL_END'});
   }
 
-  Future<bool> multiHeartbeat(String roomId) async {
-    final data = await _roomRequest('$_multi/match/heartbeat', {'roomId': roomId});
-    return roomMap(data['roomInfoDTO'])['roomClosed'] != true;
-  }
+  /// 多人房心跳。按回执里的 `heartBeatDuration`（默认 5 秒）发送，间隔过长时服务端返回 488。
+  Future<RoomBeat> multiHeartbeat(String roomId) async =>
+      RoomBeat.parse(await _roomRequest('$_multi/match/heartbeat', {'roomId': roomId}));
 
   Future<void> queueMultiSong(String roomId, String songId, {bool follow = false}) async {
     if (follow) {
@@ -2113,12 +2169,12 @@ class NeteaseApi {
     }
     final messages =
         roomRows(rows)
-            .where(
-              (row) =>
-                  visibleInRoom(row, roomId, me, chatId: followChatId) &&
-                  visibleInRoom(decodeRoomMap(row['serverExt']), roomId, me) &&
-                  visibleInRoom(decodeRoomMap(row['clientExt']), roomId, me),
-            )
+            .where((row) {
+              final own = roomNumber(row['sendUid'] ?? row['fromUserId']) == me;
+              return visibleInRoom(row, roomId, me, chatId: followChatId, own: own) &&
+                  visibleInRoom(decodeRoomMap(row['serverExt']), roomId, me, own: own) &&
+                  visibleInRoom(decodeRoomMap(row['clientExt']), roomId, me, own: own);
+            })
             .map(RoomMessage.new)
             .where((m) => m.text.isNotEmpty)
             .toList()
@@ -2134,17 +2190,33 @@ class NeteaseApi {
     return (messages: messages, cursor: rows.isEmpty || next == cursor ? null : next);
   }
 
-  Future<void> sendMultiChat(String id, String chatId, String text, {bool follow = false}) async {
-    await _roomRequest('middle/im/chatroom/send', {
+  /// 发聊天消息。[referId] 是被回复的消息的 `msgId`，正文以 `@昵称 ` 开头。
+  ///
+  /// 官方的请求是加密的，引用编号放在哪没有查到，只知道回执和历史记录里叫 `referId` 和
+  /// `referMsgId`，所以三处都带上。返回服务端有没有认出引用：认出时回执的
+  /// `biz.bizCallbackExt` 里有 `referId`。
+  Future<bool> sendMultiChat(
+    String id,
+    String chatId,
+    String text, {
+    bool follow = false,
+    int? referId,
+  }) async {
+    final refer = {'referMsgId': ?referId, 'referId': ?referId};
+    final data = await _roomRequest('middle/im/chatroom/send', {
       'chatroomId': chatId,
       'msgType': 0,
+      ...refer,
       'clientExt': jsonEncode({
         'bizType': 'listenTogether',
         'ltType': follow ? 'FOLLOW_LISTEN' : 'MULTI_MATCH_SONG',
         'roomId': id,
+        ...refer,
       }),
-      'msgBody': jsonEncode({'msg': text, 'msgType': 0}),
+      'msgBody': jsonEncode({'msg': text, 'msgType': 0, ...refer}),
     });
+    final receipt = decodeRoomMap(decodeRoomMap(data['biz'])['bizCallbackExt']);
+    return roomNumber(receipt['referId']) > 0;
   }
 
   Future<Map<String, Object>> roomConnection(String chatId) async {
@@ -2344,9 +2416,9 @@ class NeteaseApi {
     bool anonymous = false,
   }) async {
     final header = {
-      ...profile.fields(deviceId),
       'versioncode': '140',
       'buildver': _buildver(),
+      ...profile.fields(deviceId),
       'resolution': '1920x1080',
       'requestId': '${20000000 + _random.nextInt(10000000)}',
       if (!anonymous) 'MUSIC_U': ?_str(_cookies['MUSIC_U']),

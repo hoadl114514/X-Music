@@ -9,6 +9,7 @@ analyzer:
     - macos/**
     - linux/**
     - third_party/**
+    - ios/**
   language:
     strict-casts: true
     strict-raw-types: true

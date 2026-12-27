@@ -4,11 +4,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:netease_client/api/client_identity.dart';
+import 'package:netease_client/api/eapi_crypto.dart';
 import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/app/app.dart';
 import 'package:netease_client/data/models.dart';
 import 'package:netease_client/pages/listen_together_page.dart';
+import 'package:netease_client/data/listen_room.dart';
 import 'package:netease_client/state/listen_together.dart';
+import 'package:netease_client/state/settings.dart';
 
 import 'support/fakes.dart';
 
@@ -40,6 +44,7 @@ void main() {
               'roomCanJoin': true,
               'roomType': 'FOLLOW_LISTEN',
             },
+            'roomPrivilege': {'relatedUniqueId': 'server-session'},
           },
           '/eapi/middle/im/chatroom/msg/history/query' => {
             'nextTimeStamp': 10,
@@ -80,6 +85,7 @@ void main() {
     expect(listen.roomId, parsed.roomId);
     expect(listen.feed!.follow, isTrue);
     expect(listen.feed!.chatId, '17073755419');
+    expect(listen.feed!.session, 'server-session');
     expect(f.services.player.isPlaying, isFalse);
     expect(f.services.player.position.inSeconds, 30);
     expect(ListenTogether.parseLink(listen.followUrl!)!.follow, isTrue);
@@ -108,6 +114,135 @@ void main() {
     );
     expect(paths, isNot(contains('/eapi/listen/together/multi/match/ack')));
     expect(paths, isNot(contains('/eapi/listen/together/multi/match/exit')));
+  });
+
+  test('主理人房接口上报较新的客户端版本，版本过低时说明原因', () async {
+    http.Request? join;
+    final api = NeteaseApi(
+      client: MockClient((req) async {
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
+        if (req.url.path.endsWith('/join/room')) join = req;
+        return http.Response('{"code":200,"data":{"hintType":"VERSION_LIMIT"}}', 200);
+      }),
+    );
+    addTearDown(api.close);
+    await expectLater(
+      api.joinFollow('fl_1', '1'),
+      throwsA(isA<RoomJoinException>().having((e) => e.message, 'message', contains('版本过低'))),
+    );
+    const profile = ClientProfile.androidFollow;
+    expect(join!.headers['User-Agent'], profile.userAgent);
+    expect(join!.headers['Cookie'], contains('appver=${profile.appver}'));
+    final cipher = Uri.splitQueryString(join!.body)['params']!;
+    final plain = EapiCrypto.decrypt(
+      Uint8List.fromList([
+        for (var i = 0; i < cipher.length; i += 2) int.parse(cipher.substring(i, i + 2), radix: 16),
+      ]),
+    );
+    final body = jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>;
+    expect(
+      jsonDecode(body['header']! as String),
+      allOf(
+        containsPair('appver', '9.6.48'),
+        containsPair('versioncode', '9006048'),
+        containsPair('buildver', '261218215731'),
+      ),
+    );
+  });
+
+  test('主理人房人数用在线人数，不用部分名单或累计人数', () async {
+    var ext = true;
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
+        final h5 = req.url.path.endsWith('/room/info/h5');
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'profile': {'userId': 9, 'nickname': 'me'},
+            'data': {
+              'roomInfo': {
+                'roomId': 'fl_o_ar_32540734_7d8d1c0',
+                'totalUserNums': 14573,
+                if (h5 || ext) 'roomExt': {'totalUserNums': 14573, 'curUserNums': h5 ? 3320 : 3319},
+              },
+              'playingSongId': 12,
+              'topUsers': [
+                {'userId': 1, 'nickname': 'a'},
+                {'userId': 2, 'nickname': 'b'},
+              ],
+            },
+          }),
+          200,
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    final listen = f.services.listen;
+    await listen.join(invite);
+    expect(listen.users, hasLength(2));
+    expect(listen.memberCount, 3319);
+    await listen.leave();
+    // 入房回执没带人数：从分享页接口取。
+    ext = false;
+    await listen.join(invite);
+    await pumpEventQueue();
+    expect(listen.memberCount, 3320);
+    await listen.leave();
+    expect(
+      MultiRoom({
+        'multiLtRoomSnapshot': {
+          'roomId': 'room',
+          'multiLtRoomUserAgg': {
+            'onlineNums': 12,
+            'onlineUserInfos': [
+              {'uid': 7},
+            ],
+          },
+        },
+      }).online,
+      12,
+    );
+  });
+
+  test('主理人入房回执没有房间时以账号状态为准，仍未入房则给出脱敏回执', () async {
+    var listed = true;
+    final api = NeteaseApi(
+      client: MockClient((req) async {
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
+        final data = switch (req.url.path) {
+          '/eapi/follow/listen/status/get' when listed => {
+            'roomInfo': {'roomId': 'fl_1', 'roomStatus': 'INIT'},
+            'roomPrivilege': {'relatedUniqueId': 'server-session'},
+            'playingSong': {'songId': 12},
+          },
+          '/eapi/follow/listen/join/room' => {'joinResult': 'REPEAT', 'token': 'secret'},
+          _ => <String, Object?>{},
+        };
+        return http.Response(jsonEncode({'code': 200, 'data': data}), 200);
+      }),
+    );
+    addTearDown(api.close);
+    final room = await api.joinFollow('fl_1', '1');
+    expect(room.id, 'fl_1');
+    expect(room.session, 'server-session');
+    listed = false;
+    await expectLater(
+      api.joinFollow('fl_1', '1'),
+      throwsA(
+        isA<RoomJoinException>().having(
+          (e) => e.detail,
+          'detail',
+          allOf(contains('joinResult: REPEAT'), isNot(contains('secret'))),
+        ),
+      ),
+    );
   });
 
   test('加入失败时保留多人房的拒绝原因，不误入账号上次所在的房间', () async {
@@ -186,13 +321,13 @@ void main() {
     await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
     final listen = f.services.listen;
     await listen.resumeMulti();
-    await tester.pump(ListenTogether.heartbeatEvery);
+    await tester.pump();
+    // 入房立即心跳一次，断网时 3 秒后补发一次。
     expect(beats, 1);
     expect(listen.heartbeatWarning, isNull);
     await tester.pump(const Duration(seconds: 3));
     expect(beats, 2);
     expect(listen.heartbeatWarning, isNotNull);
-    await tester.pump(const Duration(seconds: 6));
     await listen.refresh();
     expect(listen.heartbeatWarning, isNotNull);
     await listen.retrySync();
@@ -201,6 +336,163 @@ void main() {
     await listen.leave();
     await tester.pump(ListenTogether.heartbeatEvery);
     expect(beats, 3);
+  });
+
+  testWidgets('主理人房心跳带服务端的入房编号，按 loopDuration 续发，487 时退出', (tester) async {
+    final bodies = <Map<String, Object?>>[];
+    var taken = false;
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        final path = req.url.path;
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
+        if (path.endsWith('/room/heartbeat')) {
+          final cipher = Uri.splitQueryString(req.body)['params']!;
+          final bytes = [
+            for (var i = 0; i < cipher.length; i += 2)
+              int.parse(cipher.substring(i, i + 2), radix: 16),
+          ];
+          final plain = EapiCrypto.decrypt(Uint8List.fromList(bytes));
+          bodies.add(jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>);
+          return http.Response(
+            taken ? '{"code":487}' : '{"code":200,"data":{"loopDuration":4000}}',
+            200,
+          );
+        }
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'code': 200,
+              'profile': {'userId': 9, 'nickname': '我'},
+              'data': {
+                'roomInfo': {'roomId': 'fl_o_ar_32540734_7d8d1c0'},
+                'roomPrivilege': {'relatedUniqueId': 'server-session'},
+                'playingSong': {'songId': 12, 'progress': 3000, 'playing': false},
+                'operateSeq': 5,
+              },
+            }),
+          ),
+          200,
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    await f.services.player.playQueue([song('12')], title: '测试');
+    final listen = f.services.listen;
+    await listen.join(invite);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(bodies.single['bizUniqueId'], 'server-session');
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(bodies, hasLength(2));
+    expect(jsonDecode(bodies.last['checkJson']! as String), {
+      'songId': '12',
+      'progress': '3000',
+      'playing': false,
+      'operateSeq': '5',
+    });
+    expect(listen.active, isTrue);
+    taken = true;
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(listen.active, isFalse);
+    expect(listen.ended, contains('另一台设备'));
+  });
+
+  testWidgets('进程被结束后重新打开，回到原来的房间；正常退出后不再恢复', (tester) async {
+    final f = await fakeServices(
+      client: MockClient(
+        (req) async => http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'code': 200,
+              'profile': {'userId': 9, 'nickname': '我'},
+              'data': {'roomId': 'room', 'records': <Object?>[]},
+            }),
+          ),
+          200,
+        ),
+      ),
+    );
+    final settings = f.services.settings;
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    settings.roomSession = RoomSession(
+      link:
+          'https://st.music.163.com/listen-together/multishare/index.html?roomId=room&inviterUid=9',
+      owner: 9,
+      savedAt: DateTime.now(),
+      tab: 1,
+      roomOpen: true,
+    );
+    await tester.pumpWidget(NeteaseClientApp(services: f.services));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(f.services.listen.roomId, 'room');
+    expect(f.services.listen.feed!.tab, 1);
+    expect(find.byType(ListenTogetherPage), findsOneWidget);
+    expect(settings.roomSession, isNotNull);
+    await f.services.listen.leave();
+    expect(settings.roomSession, isNull);
+    settings.roomSession = RoomSession(
+      link: 'x',
+      owner: 9,
+      savedAt: DateTime.now().subtract(const Duration(hours: 1)),
+    );
+    expect(settings.roomSession, isNull);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('多人房按服务端下发的间隔心跳，488 时退出并说明房间失效', (tester) async {
+    final beatsAt = <Duration>[];
+    var elapsed = Duration.zero;
+    var expired = false;
+    var gone = false;
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('/match/heartbeat')) {
+          beatsAt.add(elapsed);
+          if (expired) {
+            return http.Response.bytes(utf8.encode('{"code":488,"message":"房间已失效"}'), 200);
+          }
+          return http.Response('{"code":200,"data":{"heartBeatDuration":2}}', 200);
+        }
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'profile': {'userId': 9, 'nickname': '我'},
+            'data': {'roomId': gone ? '' : 'room', 'records': []},
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    final listen = f.services.listen;
+    await listen.resumeMulti();
+    expect(f.services.player.controlsLocked, isTrue);
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(seconds: 2));
+      elapsed += const Duration(seconds: 2);
+    }
+    // 第一次心跳后改用服务端的 2 秒，而不是 20 秒一次。
+    expect(beatsAt.length, 4);
+    expired = true;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 100));
+    // 状态接口说还在房间里：不因为一次 488 退出。
+    expect(listen.active, isTrue);
+    gone = true;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(listen.active, isFalse);
+    expect(listen.ended, contains('失效'));
+    expect(f.services.player.controlsLocked, isFalse);
+    final count = beatsAt.length;
+    await tester.pump(const Duration(seconds: 10));
+    expect(beatsAt.length, count);
   });
 
   testWidgets('双人空闲不查询快照或成员，云信推送触发一次同步，退出后不再响应', (tester) async {
@@ -357,7 +649,8 @@ void main() {
     final feed = listen.feed!;
     expect(feed.chatId, '123');
     await feed.send('测试');
-    expect(feed.messages.single.text, '你好');
+    // 服务端还没返回刚发的消息时先显示本地这条，重复拉取的旧消息不重复。
+    expect(feed.messages.map((m) => m.text), ['你好', '测试']);
     await feed.enqueue('12');
     expect(feed.tracks[false]!.single.id, '12');
     await feed.refreshTracks(true);

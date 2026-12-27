@@ -18,17 +18,25 @@ class RoomIm {
   String? _room;
   bool online = false;
 
+  /// 本次连接真的收到过推送。有些主理人房（`imType: SELFHOST`）的消息不走云信，
+  /// 连上了也收不到，这时要靠定时拉取。
+  bool heard = false;
+
   void start(String? id, String nick) {
     if (id == null || id == _room || !RegExp(r'^[1-9]\d{0,23}$').hasMatch(id)) return;
     close();
     _room = id;
     _channel.setMethodCallHandler((call) async {
       if (call.arguments case [final int serial, final String payload]) {
-        if (call.method == 'event' && serial == _serial) event(payload);
+        if (call.method == 'event' && serial == _serial) {
+          heard = true;
+          event(payload);
+        }
         return;
       }
       if (call.arguments != _serial) return;
       if (call.method == 'changed') {
+        heard = true;
         changed();
       } else if (call.method == 'online') {
         _retry?.cancel();
@@ -65,11 +73,22 @@ class RoomIm {
     }
   }
 
+  /// 在房间里时让系统保持 CPU 和 Wi-Fi 工作，熄屏后心跳不停。
+  static Future<void> hold(bool on) async {
+    try {
+      await _channel.invokeMethod<void>('hold', on);
+    } on PlatformException {
+      // 拿不到锁时照常运行，只是熄屏后可能掉线。
+    } on MissingPluginException {
+      // 非 Android。
+    }
+  }
+
   void close() {
     if (_room == null) return;
     _room = null;
     _retry?.cancel();
-    online = false;
+    online = heard = false;
     _delay = 3;
     _serial = ++_next;
     _channel.setMethodCallHandler(null);
