@@ -42,6 +42,9 @@ class ListenTogether extends ChangeNotifier {
   }
 
   bool get realtime => _im.online;
+
+  /// 云信连着并且收到过推送，可以少拉取。
+  bool get _pushed => _im.online && _im.heard;
   bool _disposed = false;
   int _generation = 0;
   int? _owner;
@@ -175,7 +178,8 @@ class ListenTogether extends ChangeNotifier {
     final uid = account.profile!.userId;
     _feed = RoomFeed(api, room.id, uid, _announce, follow: followInviter != null)
       ..tab = initialTab.clamp(0, 3)
-      ..session = room.session;
+      ..session = room.session
+      ..pushed = () => _pushed;
     _enter(room.id, host: host || uid == room.creator, inviterId: followInviter ?? '$uid');
     final feed = _feed!;
     feed.chatId = room.chatId;
@@ -498,7 +502,7 @@ class ListenTogether extends ChangeNotifier {
     if (multi) {
       _refreshedAt = DateTime.now();
       _poll = Timer.periodic(const Duration(seconds: 5), (_) {
-        if (!realtime || DateTime.now().difference(_refreshedAt) >= realtimeRefreshEvery) {
+        if (!_pushed || DateTime.now().difference(_refreshedAt) >= realtimeRefreshEvery) {
           unawaited(refresh());
         }
       });

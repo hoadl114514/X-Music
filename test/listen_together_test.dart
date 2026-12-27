@@ -591,7 +591,8 @@ void main() {
     final feed = listen.feed!;
     expect(feed.chatId, '123');
     await feed.send('测试');
-    expect(feed.messages.single.text, '你好');
+    // 服务端还没返回刚发的消息时先显示本地这条，重复拉取的旧消息不重复。
+    expect(feed.messages.map((m) => m.text), ['你好', '测试']);
     await feed.enqueue('12');
     expect(feed.tracks[false]!.single.id, '12');
     await feed.refreshTracks(true);

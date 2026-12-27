@@ -21,6 +21,7 @@ class _RoomChatState extends State<RoomChat> {
   late final _input = TextEditingController(text: widget.feed.draft);
   final _scroll = ScrollController();
   bool _sending = false;
+  late final Timer _poll;
   // 往上翻时冻结列表的最新端。较旧的分页可以继续追加，不会被新消息推走。
   String? _anchor;
   bool _canPage = true;
@@ -30,6 +31,10 @@ class _RoomChatState extends State<RoomChat> {
   void initState() {
     super.initState();
     _scroll.addListener(_moved);
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) {
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state == null || state == AppLifecycleState.resumed) unawaited(feed.pollChat());
+    });
   }
 
   void _moved() {
@@ -72,6 +77,7 @@ class _RoomChatState extends State<RoomChat> {
 
   @override
   void dispose() {
+    _poll.cancel();
     _input.dispose();
     _scroll.dispose();
     super.dispose();

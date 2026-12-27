@@ -129,4 +129,73 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 30));
   });
+
+  testWidgets('没有推送时聊天页每 2 秒拉取，自己发的消息立即显示且不重复', (tester) async {
+    final rows = <Map<String, Object?>>[];
+    var history = 0;
+    var fail = false;
+    final api = NeteaseApi(
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('/msg/history')) history++;
+        if (req.url.path.endsWith('/chatroom/send')) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          if (fail) return http.Response('{"code":500}', 200);
+        }
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'code': 200,
+              'data': {'records': rows},
+            }),
+          ),
+          200,
+        );
+      }),
+    );
+    var pushed = false;
+    final feed = RoomFeed(api, 'room', 9, (_) {})
+      ..chatId = '7'
+      ..pushed = () => pushed;
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        scaffoldMessengerKey: AppScope.messengerKey,
+        home: Scaffold(body: RoomPanel(feed: feed)),
+      ),
+    );
+    rows.add({'msgId': '1', 'sendTime': 10, 'sendUid': 7, 'nickname': '七', 'body': '你好'});
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('你好'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '在听');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(find.widgetWithText(SelectableText, '在听'), findsOneWidget);
+    rows.add({
+      'msgId': '2',
+      'sendTime': DateTime.now().millisecondsSinceEpoch,
+      'sendUid': 9,
+      'body': '在听',
+    });
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(feed.messages.map((m) => m.id), ['1', '2']);
+
+    fail = true;
+    await tester.enterText(find.byType(TextField), '发不出');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(feed.messages, hasLength(2));
+    expect(find.widgetWithText(TextField, '发不出'), findsOneWidget);
+
+    pushed = true;
+    final before = history;
+    await tester.pump(const Duration(seconds: 6));
+    expect(history, before);
+    await tester.pumpWidget(const SizedBox());
+  });
 }
