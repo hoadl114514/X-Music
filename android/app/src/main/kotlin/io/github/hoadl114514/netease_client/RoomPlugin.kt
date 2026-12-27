@@ -2,7 +2,6 @@ package io.github.hoadl114514.netease_client
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.net.wifi.WifiManager
 import android.os.PowerManager
 import org.json.JSONObject
 import android.os.Handler
@@ -26,18 +25,15 @@ class RoomPlugin : FlutterPlugin {
     private val events by lazy { NIMClient.getService(ChatRoomServiceObserver::class.java) }
     private var current: Connection? = null
     private var cpu: PowerManager.WakeLock? = null
-    private var wifi: WifiManager.WifiLock? = null
 
-    // 在房间里时保持 CPU 和 Wi-Fi 工作。播放时 audio_service 自己有唤醒锁，但等主理人放歌或
-    // 房间暂停时没有，熄屏后心跳会停，服务端就把人移出房间。退出房间时释放。
+    // 播放时 audio_service 自己有唤醒锁，但等主理人放歌或房间暂停时没有，熄屏后心跳会停，
+    // 服务端就把人移出房间。只在这段时间持有，开始播放或退出房间时释放。
     @SuppressLint("WakelockTimeout")
     private fun hold(on: Boolean) {
         if (on) {
             if (cpu?.isHeld != true) cpu?.acquire()
-            if (wifi?.isHeld != true) wifi?.acquire()
         } else {
             if (cpu?.isHeld == true) cpu?.release()
-            if (wifi?.isHeld == true) wifi?.release()
         }
     }
 
@@ -83,10 +79,6 @@ class RoomPlugin : FlutterPlugin {
         val context = binding.applicationContext
         cpu = (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xmusic:room")
-            .apply { setReferenceCounted(false) }
-        @Suppress("DEPRECATION")
-        wifi = (context.getSystemService(Context.WIFI_SERVICE) as WifiManager)
-            .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "xmusic:room")
             .apply { setReferenceCounted(false) }
         channel = MethodChannel(binding.binaryMessenger, "xmusic/room")
         channel.setMethodCallHandler { call, result ->

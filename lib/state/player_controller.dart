@@ -19,6 +19,7 @@ import '../data/track_cache.dart';
 import '../lyrics/lyric_service.dart';
 import '../lyrics/qq_lyrics.dart' show QqRateLimitedException;
 import '../widgets/cover_palette.dart';
+import 'app_visibility.dart';
 import 'settings.dart';
 
 /// 播放器需要的数据来源。测试里换成假的实现。
@@ -109,6 +110,7 @@ class PlayerController extends ChangeNotifier {
   }) {
     _highlightOptions = _options;
     _settings.addListener(_onHighlightOptions);
+    appHidden.addListener(_onVisibility);
     _applyMode(_savedMode);
     _subs = [
       if (cache != null)
@@ -209,6 +211,9 @@ class PlayerController extends ChangeNotifier {
   final List<Duration> retryDelays;
 
   static const _tick = Duration(milliseconds: 50);
+
+  /// 在后台时没有界面要刷新，只需要累计收听时长和发现进度跳变。
+  static const _hiddenTick = Duration(seconds: 1);
 
   final AudioEngine _engine;
   final PlaybackBackend _backend;
@@ -1380,17 +1385,25 @@ class PlayerController extends ChangeNotifier {
 
   void _startTicker() {
     unawaited(refreshBluetooth());
-    _timer ??= Timer.periodic(_tick, (timer) {
-      // 系统切换音频路由时重新匹配，暂停后随进度计时器停止。
-      if (timer.tick % 60 == 0) unawaited(refreshBluetooth());
+    final hidden = appHidden.value;
+    // 系统切换音频路由时重新匹配：前台 3 秒查一次，后台 30 秒，暂停后随进度计时器停止。
+    final routeEvery = hidden ? 30 : 60;
+    _timer ??= Timer.periodic(hidden ? _hiddenTick : _tick, (timer) {
+      if (timer.tick % routeEvery == 0) unawaited(refreshBluetooth());
       final p = _engine.position;
       // 只累计正常播放推进的时间，拖动进度造成的跳变不算。
       final step = p - _position;
-      if (step > Duration.zero && step < const Duration(seconds: 2)) _listened += step;
+      if (step > Duration.zero && step < const Duration(seconds: 3)) _listened += step;
       _position = p;
       // 只通知关心进度的（进度条、歌词）；普通监听者不跟着每 50ms 重建，列表滚动才不卡。
       _ticks.fire();
     });
+  }
+
+  void _onVisibility() {
+    if (_timer == null) return;
+    _stopTicker();
+    _startTicker();
   }
 
   void _stopTicker() {
@@ -1408,6 +1421,7 @@ class PlayerController extends ChangeNotifier {
     _artwork.dispose();
     _resetAudio();
     _settings.removeListener(_onHighlightOptions);
+    appHidden.removeListener(_onVisibility);
     _ticks.dispose();
     _retryTimer?.cancel();
     _sleepTimer?.cancel();

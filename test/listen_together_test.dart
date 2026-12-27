@@ -11,6 +11,7 @@ import 'package:netease_client/app/app.dart';
 import 'package:netease_client/data/models.dart';
 import 'package:netease_client/pages/listen_together_page.dart';
 import 'package:netease_client/data/listen_room.dart';
+import 'package:netease_client/state/app_visibility.dart';
 import 'package:netease_client/state/listen_together.dart';
 import 'package:netease_client/state/settings.dart';
 
@@ -114,6 +115,88 @@ void main() {
     );
     expect(paths, isNot(contains('/eapi/listen/together/multi/match/ack')));
     expect(paths, isNot(contains('/eapi/listen/together/multi/match/exit')));
+  });
+
+  testWidgets('主理人房在后台只隔 15 秒读一次播放状态，没在播放时才持有唤醒锁', (tester) async {
+    addTearDown(() => appHidden.value = false);
+    const channel = MethodChannel('xmusic/room');
+    final holds = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'hold') holds.add(call.arguments);
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null),
+    );
+    final paths = <String>[];
+    var playing = true;
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        final path = req.url.path;
+        paths.add(path);
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
+        final data = switch (path) {
+          '/eapi/follow/listen/join/room' || '/eapi/follow/listen/status/get' => {
+            'roomInfo': {
+              'roomId': 'fl_o_ar_32540734_7d8d1c0',
+              'chatRoomId': 17073755419,
+              'roomType': 'FOLLOW_LISTEN',
+            },
+            'roomPrivilege': {'relatedUniqueId': 'server-session'},
+          },
+          '/eapi/follow/listen/room/playlist/wait/page' => {
+            'playingSong': {'songId': 12, 'progress': 0, 'playing': playing},
+          },
+          _ => <String, Object?>{},
+        };
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'profile': {'userId': 9, 'nickname': '我'},
+            'data': data,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    final listen = f.services.listen;
+    final player = f.services.player;
+    await player.playQueue([song('12')], title: '测试');
+    await listen.join(invite);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(player.isPlaying, isTrue);
+    expect(holds.lastOrNull ?? false, isFalse, reason: '播放时不额外持有唤醒锁');
+
+    int count(String end) => paths.where((p) => p.endsWith(end)).length;
+    Future<void> run(int seconds) async {
+      paths.clear();
+      for (var i = 0; i < seconds; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+
+    await run(60);
+    expect(count('/status/get'), 12);
+    expect(count('/msg/history/query'), 12);
+    final visible = paths.length;
+
+    appHidden.value = true;
+    await run(60);
+    expect(count('/status/get'), 4);
+    expect(count('/msg/history/query'), 0, reason: '后台不取聊天');
+    expect(paths.length, lessThan(visible / 3));
+
+    playing = false;
+    await run(20);
+    expect(player.isPlaying, isFalse);
+    expect(holds.last, isTrue, reason: '暂停后媒体服务放开了锁，由房间持有');
+    await listen.leave();
+    expect(holds.last, isFalse);
+    await tester.pump(const Duration(seconds: 10));
   });
 
   test('主理人房接口上报较新的客户端版本，版本过低时说明原因', () async {

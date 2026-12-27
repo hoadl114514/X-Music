@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../api/netease_api.dart';
+import '../state/app_visibility.dart';
 import 'backdrop_color.dart';
 import 'retry_image.dart';
 
@@ -13,7 +14,9 @@ import 'retry_image.dart';
 ///
 /// 性能：模糊和提饱和度只在换封面时做一次，离屏画到一张 256px 的贴图里（四周羽化成透明）。
 /// 之后每帧只是把这张贴图旋转缩放后画三次，GPU 上就是三次贴图采样，不再有实时的
-/// 全屏高斯模糊或 saveLayer。动画约 30fps；系统开启「减少动画」时静止。
+/// 全屏高斯模糊或 saveLayer。动画约 30fps，用定时器而不是
+/// Ticker 推进：Ticker 会让屏幕按最高刷新率一直出帧。系统开启「减少动画」、页面被盖住或
+/// 应用在后台时静止。
 class FlowBackground extends StatefulWidget {
   const FlowBackground({super.key, required this.palette, this.imageUrl, required this.child});
 
@@ -25,15 +28,16 @@ class FlowBackground extends StatefulWidget {
   State<FlowBackground> createState() => _FlowBackgroundState();
 }
 
-class _FlowBackgroundState extends State<FlowBackground> with SingleTickerProviderStateMixin {
+class _FlowBackgroundState extends State<FlowBackground> {
   static const _frame = Duration(milliseconds: 33);
   static const _textureSize = 256;
 
   /// 动画时间（秒）。
   final _t = ValueNotifier<double>(0);
-  late final _ticker = createTicker(_onTick);
-  Duration _lastFrame = Duration.zero;
+  Timer? _timer;
+  final _watch = Stopwatch();
   bool _still = false;
+  bool _covered = false;
 
   /// 预处理好的贴图；换封面期间保留上一张，新的好了再淡入。
   ui.Image? _texture;
@@ -48,6 +52,7 @@ class _FlowBackgroundState extends State<FlowBackground> with SingleTickerProvid
   @override
   void initState() {
     super.initState();
+    appHidden.addListener(_run);
     _load();
   }
 
@@ -61,20 +66,26 @@ class _FlowBackgroundState extends State<FlowBackground> with SingleTickerProvid
   void didChangeDependencies() {
     super.didChangeDependencies();
     _still = MediaQuery.disableAnimationsOf(context);
-    if (_still) {
-      _ticker.stop();
-      _fade.value = 1;
-    } else if (!_ticker.isActive) {
-      _lastFrame = Duration.zero;
-      unawaited(_ticker.start());
+    _covered = !TickerMode.valuesOf(context).enabled;
+    if (_still) _fade.value = 1;
+    _run();
+  }
+
+  void _run() {
+    if (_still || _covered || appHidden.value) {
+      _timer?.cancel();
+      _timer = null;
+      _watch.stop();
+    } else if (_timer == null) {
+      _watch.start();
+      _timer = Timer.periodic(_frame, (_) => _onFrame());
     }
   }
 
-  void _onTick(Duration elapsed) {
-    if (elapsed - _lastFrame < _frame) return;
-    final dt = (elapsed - _lastFrame).inMicroseconds / 1e6;
-    _lastFrame = elapsed;
-    _t.value = elapsed.inMicroseconds / 1e6;
+  void _onFrame() {
+    final now = _watch.elapsedMicroseconds / 1e6;
+    final dt = now - _t.value;
+    _t.value = now;
     // 新贴图约 0.8 秒淡入。
     if (_fade.value < 1) _fade.value = math.min(1, _fade.value + dt / 0.8);
   }
@@ -167,7 +178,8 @@ class _FlowBackgroundState extends State<FlowBackground> with SingleTickerProvid
   @override
   void dispose() {
     _unlisten();
-    _ticker.dispose();
+    appHidden.removeListener(_run);
+    _timer?.cancel();
     _t.dispose();
     _fade.dispose();
     _texture?.dispose();

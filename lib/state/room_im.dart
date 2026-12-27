@@ -73,7 +73,7 @@ class RoomIm {
     }
   }
 
-  /// 在房间里时让系统保持 CPU 和 Wi-Fi 工作，熄屏后心跳不停。
+  /// 房间里没在播放时让 CPU 保持工作，熄屏后心跳不停。播放时系统媒体服务自己有唤醒锁。
   static Future<void> hold(bool on) async {
     try {
       await _channel.invokeMethod<void>('hold', on);

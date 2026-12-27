@@ -10,6 +10,7 @@ import '../pages/now_playing/now_playing_page.dart';
 import '../pages/library/library_page.dart';
 import '../pages/music/discover_page.dart';
 import '../pages/search_page.dart';
+import '../state/app_visibility.dart';
 import '../state/listen_together.dart';
 import '../state/player_controller.dart';
 import '../state/settings.dart';
@@ -108,6 +109,10 @@ class _AppShellState extends State<AppShell> with RestorationMixin, WidgetsBindi
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    appHidden.value = switch (state) {
+      AppLifecycleState.resumed || AppLifecycleState.inactive => false,
+      _ => true,
+    };
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
       _saveRoom();
       if (state == AppLifecycleState.paused) _paused = true;

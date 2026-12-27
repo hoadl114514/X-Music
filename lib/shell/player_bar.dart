@@ -206,14 +206,48 @@ double topBarsInset(BuildContext context) => MediaQuery.paddingOf(context).top;
 
 /// 卡片底边的细进度线，只显示不响应手势（拖动进度到播放页里操作）。
 /// 迷你播放条底部的进度线。自己订阅进度，播放时只重建这一小块。
-class _ProgressLine extends StatelessWidget {
+class _ProgressLine extends StatefulWidget {
   const _ProgressLine({required this.color});
 
   final Color color;
 
   @override
+  State<_ProgressLine> createState() => _ProgressLineState();
+}
+
+class _ProgressLineState extends State<_ProgressLine> {
+  /// 进度分成这么多格，走满一格才重画：约一个物理像素，看不出差别，但不用每秒刷新屏幕 20 次。
+  static const _steps = 1000;
+
+  PlayerController? _player;
+  int _step = 0;
+
+  int get _current => (_player!.progress * _steps).floor();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final player = PlayerScope.of(context);
+    if (player == _player) return;
+    _player?.ticks.removeListener(_onTick);
+    _player = player..ticks.addListener(_onTick);
+  }
+
+  void _onTick() {
+    if (_current != _step) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _player?.ticks.removeListener(_onTick);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final player = PlayerScope.ticking(context);
+    final player = PlayerScope.of(context);
+    final color = widget.color;
+    _step = _current;
     return CustomPaint(
       size: const Size.fromHeight(3),
       painter: PlaybackTrack(

@@ -7,6 +7,7 @@ import '../api/netease_api.dart';
 import '../data/listen_room.dart';
 import '../data/models.dart';
 import 'account_controller.dart';
+import 'app_visibility.dart';
 import 'player_controller.dart';
 
 import 'room_feed.dart';
@@ -103,7 +104,10 @@ class ListenTogether extends ChangeNotifier {
         }
         if (!types.contains(20003)) unawaited(_pull());
       } else {
-        if (types.contains(0) || types.contains(30004)) unawaited(feed.refreshChat());
+        if (types.contains(0) || types.contains(30004)) {
+          // 在后台时不取聊天，回到前台会刷新一次。
+          if (!appHidden.value) unawaited(feed.refreshChat());
+        }
         if (types.any((t) => t != 0)) unawaited(_pull());
         if (types.contains(30000) || types.contains(30008) || types.contains(40301)) {
           unawaited(feed.refreshTracks(false, force: true));
@@ -112,13 +116,33 @@ class ListenTogether extends ChangeNotifier {
     });
   }
 
-  Future<void> refresh() async {
+  /// 每隔 5 秒检查一次要不要读房间状态。界面看得见时歌单隔几次才读一次；
+  /// 在后台时只读播放状态，间隔也拉长，让手机的网络能休息。
+  void _onPoll() {
+    final since = DateTime.now().difference(_refreshedAt);
+    if (pushed && since < realtimeRefreshEvery) return;
+    if (appHidden.value) {
+      // 这首放完了在等下一首时照常每次都读，免得停太久。
+      if (_awaiting > 0) {
+        _awaiting--;
+      } else if (_polls++ % 3 != 0) {
+        return;
+      }
+      _refreshedAt = DateTime.now();
+      unawaited(_pull());
+    } else {
+      unawaited(refresh(queue: _polls++ % 3 == 0));
+    }
+  }
+
+  /// 刷新房间。[queue] 为 false 时不读待播列表。
+  Future<void> refresh({bool queue = true}) async {
     _refreshedAt = DateTime.now();
     final feed = _feed;
     if (feed == null) {
       await Future.wait([_refreshMembers(), _pull()]);
     } else {
-      await Future.wait([_pull(), feed.refreshChat(), feed.refreshTracks(false)]);
+      await Future.wait([_pull(), feed.refreshChat(), if (queue) feed.refreshTracks(false)]);
     }
   }
 
@@ -235,10 +259,12 @@ class ListenTogether extends ChangeNotifier {
     if (changed) {
       final songs = await api.songDetails([room.songId]);
       if (_feed != feed || songs.isEmpty) return;
+      _awaiting = 0;
       await player.playQueue([songs.first], title: following ? '主理人一起听' : '多人一起听');
       if (_feed != feed) return;
       _announce('正在播放 · ${songs.first.title}');
       if (feed.tracks[true]!.isNotEmpty) unawaited(feed.refreshTracks(true));
+      if (!appHidden.value) unawaited(feed.refreshTracks(false));
     }
     if (player.current?.id != room.songId) return;
     feed.record(room, player.current!.title, player.current!.artist, player.current!.coverUrl);
@@ -290,6 +316,14 @@ class ListenTogether extends ChangeNotifier {
 
   /// 云信已连接时，多人房仍按这个间隔兜底读一次状态，避免漏掉推送后停在上一首。
   static const realtimeRefreshEvery = Duration(seconds: 20);
+
+  /// 定时检查的次数：每三次（15 秒）读一次待播，在后台时每三次读一次播放状态。
+  int _polls = 0;
+
+  /// 当前这首已经放完、在等房间切到下一首时，后台还要连续读几次。
+  /// 有上限：主理人停了很久时不会一直频繁读。
+  int _awaiting = 0;
+  static const _awaitPolls = 12;
 
   /// 进度差超过这么多才跳，免得每次轮询都抖一下。
   static const seekThreshold = Duration(milliseconds: 1500);
@@ -508,7 +542,8 @@ class ListenTogether extends ChangeNotifier {
     _generation++;
     _owner = account.profile?.userId;
     _roomId = id;
-    unawaited(RoomIm.hold(true));
+    _holdCpu();
+    player.addListener(_holdCpu);
     _host = host;
     _inviterId = inviterId;
     _seq = 0;
@@ -536,16 +571,16 @@ class ListenTogether extends ChangeNotifier {
     _remember();
     if (multi) {
       _refreshedAt = DateTime.now();
-      _poll = Timer.periodic(const Duration(seconds: 5), (_) {
-        if (!pushed || DateTime.now().difference(_refreshedAt) >= realtimeRefreshEvery) {
-          unawaited(refresh());
-        }
-      });
+      _polls = 1;
+      _awaiting = 0;
+      _poll = Timer.periodic(const Duration(seconds: 5), (_) => _onPoll());
       // 多人房和主理人房由房间决定放哪首，本地不能切歌、拖进度或换队列。
       player.lockControls(
         following ? '主理人房间由主理人控制播放，退出房间后才能切歌' : '多人房间请在「点歌」里推歌，退出房间后才能自由切歌',
         onEnd: () {
-          if (_roomId == id) unawaited(refresh());
+          if (_roomId != id) return;
+          _awaiting = _awaitPolls;
+          unawaited(appHidden.value ? _pull() : refresh());
         },
       );
       player.addListener(_onRoomPlayer);
@@ -560,6 +595,16 @@ class ListenTogether extends ChangeNotifier {
       _scheduleBeat();
     }
     notifyListeners();
+  }
+
+  bool _held = false;
+
+  /// 播放时系统媒体服务已经让 CPU 保持工作，只有没在播放时才需要自己持有。
+  void _holdCpu() {
+    final hold = _roomId != null && !player.isPlaying;
+    if (hold == _held) return;
+    _held = hold;
+    unawaited(RoomIm.hold(hold));
   }
 
   bool _wasPlaying = false;
@@ -597,11 +642,12 @@ class ListenTogether extends ChangeNotifier {
     _events = null;
     _polling = _again = false;
     _im.close();
-    if (_roomId != null) unawaited(RoomIm.hold(false));
     _feed?.dispose();
     _feed = null;
     _poll = _heartbeat = null;
     _roomId = null;
+    player.removeListener(_holdCpu);
+    _holdCpu();
     _inviterId = null;
     _host = false;
     _users = const [];

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netease_client/data/models.dart';
+import 'package:netease_client/state/app_visibility.dart';
 import 'package:netease_client/state/player_controller.dart';
 import 'package:netease_client/state/settings.dart';
 
@@ -62,6 +63,19 @@ void main() {
     expect(ticks, greaterThan(0));
     expect(changes, 0);
     expect(player.position, const Duration(seconds: 1));
+  });
+
+  test('progress ticks slow down in the background and resume in the foreground', () async {
+    addTearDown(() => appHidden.value = false);
+    await player.playQueue(queue, title: '测试歌单');
+    var ticks = 0;
+    player.ticks.addListener(() => ticks++);
+    appHidden.value = true;
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(ticks, 0);
+    appHidden.value = false;
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    expect(ticks, greaterThan(0));
   });
 
   test('AudioQuality.pick falls back to the lowest when everything is above', () {
