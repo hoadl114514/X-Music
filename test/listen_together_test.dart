@@ -117,13 +117,11 @@ void main() {
     expect(paths, isNot(contains('/eapi/listen/together/multi/match/exit')));
   });
 
-  testWidgets('主理人房在后台只隔 15 秒读一次播放状态，没在播放时才持有唤醒锁', (tester) async {
+  testWidgets('主理人房在后台只隔 15 秒读一次播放状态，断网后更快重试', (tester) async {
     addTearDown(() => appHidden.value = false);
     const channel = MethodChannel('xmusic/room');
-    final holds = <Object?>[];
     final wifi = <Object?>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'hold') holds.add(call.arguments);
       if (call.method == 'holdWifi') wifi.add(call.arguments);
       return null;
     });
@@ -173,7 +171,6 @@ void main() {
     await listen.join(invite);
     await tester.pump(const Duration(milliseconds: 100));
     expect(player.isPlaying, isTrue);
-    expect(holds.lastOrNull ?? false, isFalse, reason: '播放时不额外持有唤醒锁');
 
     int count(String end) => paths.where((p) => p.endsWith(end)).length;
     Future<void> run(int seconds) async {
@@ -209,9 +206,7 @@ void main() {
     playing = false;
     await run(20);
     expect(player.isPlaying, isFalse);
-    expect(holds.last, isTrue, reason: '暂停后媒体服务放开了锁，由房间持有');
     await listen.leave();
-    expect(holds.last, isFalse);
     expect(wifi, [true, false]);
     await tester.pump(const Duration(seconds: 10));
   });

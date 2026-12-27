@@ -1,9 +1,7 @@
 package io.github.hoadl114514.netease_client
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.net.wifi.WifiManager
-import android.os.PowerManager
 import org.json.JSONObject
 import android.os.Handler
 import android.os.Looper
@@ -25,21 +23,9 @@ class RoomPlugin : FlutterPlugin {
     private val rooms by lazy { NIMClient.getService(ChatRoomService::class.java) }
     private val events by lazy { NIMClient.getService(ChatRoomServiceObserver::class.java) }
     private var current: Connection? = null
-    private var cpu: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
 
-    // CPU 锁：播放时 audio_service 自己有唤醒锁，但等主理人放歌或房间暂停时没有，熄屏后心跳会停，
-    // 服务端就把人移出房间。只在这段时间持有，开始播放或退出房间时释放。
-    @SuppressLint("WakelockTimeout")
-    private fun hold(on: Boolean) {
-        if (on) {
-            if (cpu?.isHeld != true) cpu?.acquire()
-        } else {
-            if (cpu?.isHeld == true) cpu?.release()
-        }
-    }
-
-    // Wi-Fi 锁：在房间里一直持有，不然熄屏后 Wi-Fi 进入省电模式，轮询和心跳会断断续续失败。
+    // 在房间里一直持有 Wi-Fi 锁，不然熄屏后 Wi-Fi 进入省电模式，轮询和心跳会断断续续失败。
     private fun holdWifi(on: Boolean) {
         if (on) {
             if (wifi?.isHeld != true) wifi?.acquire()
@@ -88,9 +74,6 @@ class RoomPlugin : FlutterPlugin {
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val context = binding.applicationContext
-        cpu = (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xmusic:room")
-            .apply { setReferenceCounted(false) }
         @Suppress("DEPRECATION")
         wifi = (context.getSystemService(Context.WIFI_SERVICE) as WifiManager)
             .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "xmusic:room")
@@ -100,7 +83,6 @@ class RoomPlugin : FlutterPlugin {
             try {
                 when (call.method) {
                     "close" -> disconnect()
-                    "hold" -> hold(call.arguments == true)
                     "holdWifi" -> holdWifi(call.arguments == true)
                     "connect" -> {
                         disconnect()
@@ -132,7 +114,6 @@ class RoomPlugin : FlutterPlugin {
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
         disconnect()
-        hold(false)
         holdWifi(false)
     }
 }

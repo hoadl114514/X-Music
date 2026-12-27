@@ -360,6 +360,8 @@ class PlayerController extends ChangeNotifier {
     }
     final resource = _completeAudio;
     if (resource == null || _audioStarted || _lyricsLoading || _analyzingLyrics) return;
+    // 分析要把整首歌再解码一遍，很费电。在后台看不到高潮标记，回到前台再算当前这首。
+    if (appHidden.value) return;
     _audioStarted = true;
     unawaited(_analyzeAudio(resource.file, resource.size));
   }
@@ -1401,6 +1403,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _onVisibility() {
+    if (!appHidden.value) _syncAnalysis();
     if (_timer == null) return;
     _stopTicker();
     _startTicker();

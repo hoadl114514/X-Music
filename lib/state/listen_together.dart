@@ -663,8 +663,6 @@ class ListenTogether extends ChangeNotifier {
     _generation++;
     _owner = account.profile?.userId;
     _roomId = id;
-    _holdCpu();
-    player.addListener(_holdCpu);
     unawaited(RoomIm.holdWifi(true));
     _host = host;
     _inviterId = inviterId;
@@ -723,16 +721,6 @@ class ListenTogether extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool _held = false;
-
-  /// 播放时系统媒体服务已经让 CPU 保持工作，只有没在播放时才需要自己持有。
-  void _holdCpu() {
-    final hold = _roomId != null && !player.isPlaying;
-    if (hold == _held) return;
-    _held = hold;
-    unawaited(RoomIm.hold(hold));
-  }
-
   bool _wasPlaying = false;
 
   /// 多人房里本地从暂停恢复播放时，先按房间进度对齐一次。
@@ -773,8 +761,6 @@ class ListenTogether extends ChangeNotifier {
     _poll = _heartbeat = null;
     if (_roomId != null) unawaited(RoomIm.holdWifi(false));
     _roomId = null;
-    player.removeListener(_holdCpu);
-    _holdCpu();
     _inviterId = null;
     _host = false;
     _users = const [];
