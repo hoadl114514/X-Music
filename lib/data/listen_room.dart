@@ -76,7 +76,7 @@ class MultiRoom {
         'playSong': {'songId': current},
         'playedTime': roomNumber(song['progress'] ?? data['progress']) + (playing ? offset : 0),
         'playing': playing,
-        'operateSeq': data['operateSeq'],
+        'operateSeq': data['operateSeq'] ?? song['operateSeq'] ?? info['operateSeq'],
         'version': synced,
       },
     });

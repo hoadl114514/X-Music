@@ -263,6 +263,15 @@ class ListenTogether extends ChangeNotifier {
   List<SocialUser> _users = const [];
   Timer? _poll;
   Timer? _heartbeat;
+  Timer? _beatRetry;
+  bool _beating = false;
+  int _missedBeats = 0;
+  String? _beatWarning;
+  String? get heartbeatWarning => _beatWarning;
+
+  Future<void> retrySync() async {
+    await Future.wait([refresh(), if (_missedBeats > 0) _sendHeartbeat()]);
+  }
 
   bool _polling = false;
   int _failures = 0;
@@ -310,7 +319,7 @@ class ListenTogether extends ChangeNotifier {
   bool get busy => _busy;
 
   /// 连续几次拉不到房间状态：页面上提示连接不稳。
-  bool get struggling => _failures > 0;
+  bool get struggling => _failures > 0 || _beatWarning != null;
 
   /// 房间里的人（包括自己）。
   List<SocialUser> get users => _users;
@@ -465,6 +474,10 @@ class ListenTogether extends ChangeNotifier {
     player.removeListener(_onPlayer);
     _poll?.cancel();
     _heartbeat?.cancel();
+    _beatRetry?.cancel();
+    _beating = false;
+    _beatWarning = null;
+    _missedBeats = 0;
     _generation++;
     _clearNotice?.cancel();
     notice = null;
@@ -606,23 +619,58 @@ class ListenTogether extends ChangeNotifier {
 
   Future<void> _sendHeartbeat() async {
     final id = _roomId;
-    if (id != null && multi) {
-      final feed = _feed;
+    final feed = _feed;
+    if (id != null && feed != null) {
+      if (_beating) return;
+      _beating = true;
+      _beatRetry?.cancel();
       try {
-        if (feed != null && feed.follow) {
+        if (feed.follow) {
+          final current = feed.lastSong;
+          final matched = current != null && player.current?.id == current;
           await api.followHeartbeat(
             id,
             feed.session,
-            feed.lastSong ?? '0',
-            player.position,
-            player.isPlaying,
+            current ?? '0',
+            matched ? player.position : Duration.zero,
+            matched && player.isPlaying,
             feed.sequence,
           );
-        } else if (!await api.multiHeartbeat(id) && _feed == feed) {
-          _exit();
+        } else if (!await api.multiHeartbeat(id)) {
+          if (_feed == feed) _exit();
+          return;
         }
-      } catch (_) {
-        if (_feed == feed) _announce('房间心跳失败');
+        if (_feed != feed) return;
+        _missedBeats = 0;
+        if (_beatWarning != null) {
+          _beatWarning = null;
+          notifyListeners();
+        }
+      } catch (error) {
+        if (_feed != feed) return;
+        _missedBeats++;
+        final apiError = error is ApiException ? error : null;
+        final auth = apiError?.needsLogin == true || apiError?.riskControl == true;
+        if (_missedBeats == 1 && apiError?.network == true && !auth) {
+          _beatRetry = Timer(const Duration(seconds: 3), () {
+            if (_feed == feed) unawaited(_sendHeartbeat());
+          });
+        }
+        if (auth || _missedBeats >= 2) {
+          final warning = apiError?.needsLogin == true
+              ? '心跳失败，请重新登录'
+              : apiError?.riskControl == true
+              ? '心跳失败，需网易云验证'
+              : apiError?.code != null
+              ? '心跳失败（${apiError?.code}）'
+              : '房间心跳失败';
+          if (_beatWarning != warning) {
+            _beatWarning = warning;
+            notifyListeners();
+          }
+        }
+      } finally {
+        if (_feed == feed) _beating = false;
       }
       return;
     }

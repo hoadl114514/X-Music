@@ -165,6 +165,44 @@ void main() {
     ]);
   });
 
+  testWidgets('短暂断网只补发一次，状态刷新不会误清持续心跳故障', (tester) async {
+    var beats = 0;
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('/match/heartbeat') && ++beats <= 2) {
+          throw http.ClientException('offline');
+        }
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'profile': {'userId': 9, 'nickname': '我'},
+            'data': {'roomId': 'room', 'records': []},
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    final listen = f.services.listen;
+    await listen.resumeMulti();
+    await tester.pump(ListenTogether.heartbeatEvery);
+    expect(beats, 1);
+    expect(listen.heartbeatWarning, isNull);
+    await tester.pump(const Duration(seconds: 3));
+    expect(beats, 2);
+    expect(listen.heartbeatWarning, isNotNull);
+    await tester.pump(const Duration(seconds: 6));
+    await listen.refresh();
+    expect(listen.heartbeatWarning, isNotNull);
+    await listen.retrySync();
+    expect(beats, 3);
+    expect(listen.heartbeatWarning, isNull);
+    await listen.leave();
+    await tester.pump(ListenTogether.heartbeatEvery);
+    expect(beats, 3);
+  });
+
   testWidgets('双人空闲不查询快照或成员，云信推送触发一次同步，退出后不再响应', (tester) async {
     const channel = MethodChannel('xmusic/room');
     final messenger = tester.binding.defaultBinaryMessenger;

@@ -243,11 +243,13 @@ class _RoomView extends StatelessWidget {
     final song = PlayerScope.of(context).current;
     final colors = context.scheme;
     final text = Theme.of(context).textTheme;
-    final status = listen.struggling
-        ? '同步失败，点击重试'
-        : listen.realtime
-        ? '实时同步'
-        : '定时同步';
+    final status =
+        listen.heartbeatWarning ??
+        (listen.struggling
+            ? '同步失败，点击重试'
+            : listen.realtime
+            ? '实时同步'
+            : '定时同步');
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
@@ -267,14 +269,21 @@ class _RoomView extends StatelessWidget {
                       : colors.outline,
                 ),
                 const SizedBox(width: 6),
-                Text(status, style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant)),
+                Flexible(
+                  child: Text(
+                    status,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+                  ),
+                ),
               ],
             ),
           ],
         ),
         actions: [
           IconButton(
-            onPressed: listen.refresh,
+            onPressed: listen.retrySync,
             tooltip: '手动同步',
             icon: const Icon(Icons.refresh_rounded),
           ),
@@ -388,7 +397,11 @@ class _InRoom extends StatelessWidget {
                     : '实时同步未连接，可手动同步',
               ),
             ),
-            IconButton(onPressed: listen.refresh, tooltip: '手动同步', icon: const Icon(Icons.refresh)),
+            IconButton(
+              onPressed: listen.retrySync,
+              tooltip: '手动同步',
+              icon: const Icon(Icons.refresh),
+            ),
           ],
         ),
         if (listen.notice case final message?)
@@ -524,6 +537,7 @@ class _BarBody extends StatelessWidget {
     final n = listen.users.length;
     final link = listen.inviteLink;
     final status =
+        listen.heartbeatWarning ??
         listen.notice ??
         (listen.struggling
             ? '同步失败，请手动刷新'

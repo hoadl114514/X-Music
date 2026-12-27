@@ -71,8 +71,9 @@ class _AppShellState extends State<AppShell> with RestorationMixin, WidgetsBindi
           _navigated ||
           listen.busy ||
           listen.active ||
-          services.account.profile?.userId != owner)
+          services.account.profile?.userId != owner) {
         return;
+      }
       try {
         await listen.restoreRoom(link, owner, tab);
         if (mounted && !listen.active) AppScope.toast('原房间已不可用');
