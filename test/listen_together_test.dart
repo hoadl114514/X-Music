@@ -476,6 +476,66 @@ void main() {
     );
   });
 
+  test('账号挂在已结束的旧房间时先退掉再进新房间，旧房间还开着时不替用户退', () async {
+    var stuck = true;
+    var stubborn = false;
+    var ended = true;
+    final paths = <String>[];
+    final api = NeteaseApi(
+      client: MockClient((req) async {
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
+        final path = req.url.path.split('/follow/listen/').last;
+        paths.add(path);
+        if (path == 'room/exit' && !stubborn) stuck = false;
+        final data = switch (path) {
+          'join/room' || 'create/room' when stuck => {
+            'hintType': 'ALREADY_IN_ROOM',
+            'roomInfo': {
+              'roomId': 'fl_old',
+              'roomTitle': '旧房间',
+              'roomStatus': ended ? 'CLOSING' : 'INIT',
+              'roomEnd': ended,
+            },
+            'roomPrivilege': {'relatedUniqueId': 'old-session'},
+          },
+          'join/room' || 'create/room' => {
+            'hintType': 'SUCCESS',
+            'roomInfo': {'roomId': 'fl_1', 'roomStatus': 'INIT'},
+            'roomPrivilege': {'relatedUniqueId': 'new-session'},
+            'playingSong': {'songId': 12},
+          },
+          _ => <String, Object?>{},
+        };
+        return http.Response.bytes(utf8.encode(jsonEncode({'code': 200, 'data': data})), 200);
+      }),
+    );
+    addTearDown(api.close);
+    final room = await api.joinFollow('fl_1', '1');
+    expect((room.id, room.session), ('fl_1', 'new-session'));
+    expect(paths, ['join/room', 'room/exit', 'join/room']);
+
+    stuck = true;
+    paths.clear();
+    expect(MultiRoom.follow(await api.createFollow('新房间', 'NORMAL', '{}')).id, 'fl_1');
+    expect(paths, ['create/room', 'room/exit', 'create/room']);
+
+    stuck = stubborn = true;
+    await expectLater(
+      api.joinFollow('fl_1', '1'),
+      throwsA(isA<RoomJoinException>().having((e) => e.message, 'message', contains('过一两分钟'))),
+    );
+
+    ended = false;
+    paths.clear();
+    await expectLater(
+      api.joinFollow('fl_1', '1'),
+      throwsA(isA<RoomJoinException>().having((e) => e.message, 'message', contains('旧房间'))),
+    );
+    expect(paths, ['join/room']);
+  });
+
   test('主理人入房回执没有房间时以账号状态为准，仍未入房则给出脱敏回执', () async {
     var listed = true;
     final api = NeteaseApi(

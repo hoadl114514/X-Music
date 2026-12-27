@@ -1938,10 +1938,36 @@ class NeteaseApi {
   // 跟听使用自己的账号状态和设备标识。分享页只读信息不能证明已入房。
   static const _flt = 'follow/listen';
 
+  /// 创建或加入主理人房。账号还挂在另一个房间时，服务端不处理请求，只返回那个旧房间：
+  /// 旧房间已经结束就退掉它再试；还开着就不替用户退，免得把正在主理的房间关掉。
+  Future<RoomData> _enterFollow(String path, Map<String, Object?> body, {String? target}) async {
+    for (var attempt = 0; ; attempt++) {
+      final data = await _roomRequest(path, body);
+      final info = decodeRoomMap(data['roomInfo']);
+      final old = _str(info['roomId']);
+      if (data['hintType'] != 'ALREADY_IN_ROOM' || old == null || old == target) return data;
+      if (!followRoomClosed(info)) {
+        throw RoomJoinException(
+          '账号还在房间「${_str(info['roomTitle']) ?? old}」里，请先回到那个房间退出',
+          '回执：${describeRoomData(data)}',
+        );
+      }
+      if (attempt == 2) {
+        throw RoomJoinException('账号还没有从已结束的上一个房间退出，请过一两分钟再试', '回执：${describeRoomData(data)}');
+      }
+      try {
+        await exitFollow(old, MultiRoom.follow(data).session, 0);
+      } on ApiException {
+        // 房间正在关闭时可能退不掉，等一下再试一次。
+      }
+      if (attempt == 1) await Future<void>.delayed(const Duration(seconds: 2));
+    }
+  }
+
   /// 创建主理人房，原样返回回执。参数按官方 Android 9.6.05：[type] 是 `NORMAL` 或 `ARTIST`，
   /// [playlist] 是播放队列对象的 JSON 字符串；来源和关联业务由上层页面传入，没有时是空字符串。
   Future<RoomData> createFollow(String title, String type, String playlist) =>
-      _roomRequest('$_flt/create/room', {
+      _enterFollow('$_flt/create/room', {
         'roomTitle': title,
         'roomType': type,
         'initPlaylist': playlist,
@@ -1974,11 +2000,11 @@ class NeteaseApi {
       });
 
   Future<MultiRoom> joinFollow(String id, String inviter) async {
-    final data = await _roomRequest('$_flt/join/room', {
+    final data = await _enterFollow('$_flt/join/room', {
       'roomId': id,
       'refer': 'third_party_invite',
       'clientDeviceId': deviceId,
-    });
+    }, target: id);
     final failed = decodeRoomMap(data['errorMsg'])['isFailure'] == true;
     if (failed || decodeRoomMap(data['roomInfo'])['roomId'] == id) {
       return _followState(id, inviter, data, joining: true);
