@@ -8,36 +8,145 @@ import '../data/models.dart';
 import 'account_controller.dart';
 import 'player_controller.dart';
 
-/// 一起听。房主和加入方用同一套逻辑，谁操作都会同步给对方：
-///
-/// - 本地切歌、播放 / 暂停、拖进度、换列表时上报指令（带递增的 clientSeq），并定时发心跳；
-/// - 每 [pollEvery] 拉一次房间快照（`sync/playlist/get`），里面有房间的歌单和最后一条播放指令。
-///   指令不是自己发的，就照着换列表、切歌、跳进度、播放 / 暂停。
-///   进度按「指令里的进度 + 服务器收到指令后过去的时间」推算，见 [ListenTogetherCommand.positionAt]。
-///
-/// 做法参考开源项目 Enji（together.rs）、MeloX-Android 和 YTPlayer 的快照轮询实现。
-/// 好友用官方客户端也能加入：官方客户端走长连接，我们走轮询，两边读写的是同一个房间状态。
+import '../data/listen_room.dart';
+import 'room_feed.dart';
+import 'room_im.dart';
+
+/// 双人房仅在进房、收到云信事件、重连或手动刷新时读取快照。
 class ListenTogether extends ChangeNotifier {
-  ListenTogether({required this.api, required this.player, required this.account});
+  ListenTogether({required this.api, required this.player, required this.account}) {
+    account.addListener(_checkAccount);
+  }
 
   final NeteaseApi api;
   final PlayerController player;
   final AccountController account;
 
-  /// 拉房间快照的间隔。
-  static const pollEvery = Duration(seconds: 2);
+  late final _im = RoomIm(api, _onEvent);
+  RoomFeed? _feed;
+  RoomFeed? get feed => _feed;
+  bool get multi => _feed != null;
+  bool get realtime => _im.online;
+  bool _disposed = false;
+  int _generation = 0;
+  int? _owner;
+  Timer? _events;
+  bool _again = false;
+  final _origin = Object();
+  String? notice;
+  Timer? _clearNotice;
+
+  void _announce(String text) {
+    notice = text;
+    notifyListeners();
+    _clearNotice?.cancel();
+    _clearNotice = Timer(const Duration(seconds: 5), () {
+      notice = null;
+      notifyListeners();
+    });
+  }
+
+  void _onEvent() {
+    if (!active || _disposed) return;
+    notifyListeners();
+    _events ??= Timer(const Duration(milliseconds: 120), () {
+      _events = null;
+      unawaited(refresh());
+    });
+  }
+
+  Future<void> refresh() async {
+    final feed = _feed;
+    if (feed == null) {
+      await Future.wait([_refreshMembers(), _pull()]);
+    } else {
+      await Future.wait([_pull(), feed.refreshChat(), feed.refreshTracks(false)]);
+    }
+  }
+
+  void _checkAccount() {
+    if (active && _owner != account.profile?.userId) _exit();
+  }
+
+  Future<void> createMulti() => _guard(() async {
+    _requireLogin();
+    final song = player.current;
+    if (song == null) throw const ApiException('先播放一首歌，再创建多人房间');
+    await _openMulti(await api.createMulti(song.id, player.position), host: true);
+  });
+
+  Future<void> resumeMulti() => _guard(() async {
+    _requireLogin();
+    await _openMulti(await api.multiStatus());
+  });
+
+  Future<void> _openMulti(MultiRoom room, {bool host = false, String? expected}) async {
+    if (room.id.isEmpty || room.closed || (expected != null && room.id != expected)) {
+      throw const ApiException('未找到可加入的多人房间');
+    }
+    if (_disposed) return;
+    final uid = account.profile!.userId;
+    _feed = RoomFeed(api, room.id, uid, _announce);
+    _enter(room.id, host: host || uid == room.creator, inviterId: '$uid');
+    final feed = _feed!;
+    unawaited(feed.refreshChat());
+    unawaited(feed.refreshTracks(false));
+    try {
+      await _applyMulti(room);
+    } catch (_) {
+      if (_feed == feed) _announce('已进房，当前歌曲加载失败');
+    }
+  }
+
+  Future<void> _applyMulti(MultiRoom room) async {
+    final feed = _feed;
+    if (feed == null) return;
+    if (room.closed || room.id != feed.id) {
+      if (++_absent >= 2 || room.closed) _exit();
+      return;
+    }
+    _absent = 0;
+    if (room.chatId.isNotEmpty) {
+      feed.chatId = room.chatId;
+      _im.start(room.chatId, _me?.nickname ?? '');
+    }
+    _setMembers(room.users);
+    notifyListeners();
+    if (roomNumber(room.songId) <= 0 || (room.version > 0 && room.version < _version)) return;
+    if (room.version > 0) _version = room.version;
+    final start = DateTime.now();
+    if (player.current?.id != room.songId) {
+      final songs = await api.songDetails([room.songId]);
+      if (_feed != feed || songs.isEmpty) return;
+      await player.playQueue([songs.first], title: '多人一起听');
+      if (_feed != feed) return;
+      _announce('正在播放 · ${songs.first.title}');
+      if (feed.tracks[true]!.isNotEmpty) unawaited(feed.refreshTracks(true));
+    }
+    if (player.current?.id != room.songId) return;
+    final target = room.progress + DateTime.now().difference(start);
+    if ((player.position - target).abs() > seekThreshold) await player.seek(target);
+    if (_feed == feed && !player.isPlaying) await player.play();
+  }
+
+  void _setMembers(List<SocialUser> users) {
+    if (users.isEmpty) return;
+    final old = _users;
+    _users = users;
+    final joined = users.where((u) => u.userId != _owner && !old.any((v) => v.userId == u.userId));
+    final left = old.where((u) => u.userId != _owner && !users.any((v) => v.userId == u.userId));
+    if (joined.isNotEmpty) {
+      _announce('${joined.first.nickname} 加入了房间');
+    } else if (left.isNotEmpty) {
+      _announce('${left.first.nickname} 离开了房间');
+    }
+  }
 
   /// 心跳间隔。
   static const heartbeatEvery = Duration(seconds: 20);
 
-  /// 刷新房间成员的间隔。
-  static const membersEvery = Duration(seconds: 10);
-
   /// 进度差超过这么多才跳，免得每次轮询都抖一下。
   static const seekThreshold = Duration(milliseconds: 1500);
-
-  /// 照着房间指令操作播放器后，这段时间内播放器的变化不再上报，避免来回反弹。
-  static const _echoWindow = Duration(seconds: 2);
 
   String? _roomId;
   String? _inviterId;
@@ -46,7 +155,7 @@ class ListenTogether extends ChangeNotifier {
   List<SocialUser> _users = const [];
   Timer? _poll;
   Timer? _heartbeat;
-  Timer? _members;
+
   bool _polling = false;
   int _failures = 0;
 
@@ -65,7 +174,6 @@ class ListenTogether extends ChangeNotifier {
   (int, int, int)? _seen;
   ListenTogetherCommand? _remote;
   DateTime _remoteAt = DateTime.now();
-  DateTime _suppressUntil = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// 上次上报 / 应用时的状态，用来判断这次播放器变化要不要上报。
   String? _lastSongId;
@@ -94,7 +202,7 @@ class ListenTogether extends ChangeNotifier {
   bool get busy => _busy;
 
   /// 连续几次拉不到房间状态：页面上提示连接不稳。
-  bool get struggling => _failures > 1;
+  bool get struggling => _failures > 0;
 
   /// 房间里的人（包括自己）。
   List<SocialUser> get users => _users;
@@ -104,26 +212,31 @@ class ListenTogether extends ChangeNotifier {
     final room = _roomId;
     if (room == null) return null;
     final inviter = _inviterId ?? '${account.profile?.userId ?? 0}';
+    if (multi)
+      return 'https://st.music.163.com/listen-together/multishare/index.html?roomId=${Uri.encodeQueryComponent(room)}&inviterUid=$inviter';
     final song = player.current?.id ?? '';
     return 'https://st.music.163.com/listen-together/share/?songId=$song&roomId=$room&inviterId=$inviter';
   }
 
   /// 从邀请链接里取房间号和邀请人；不是一起听链接时返回 null。
-  static ({String roomId, String inviterId})? parseLink(String text) {
+  static ({String roomId, String inviterId, bool multi})? parseLink(String text) {
     final match = RegExp(r'https?://\S+').firstMatch(text.trim());
     final uri = Uri.tryParse(match?.group(0) ?? text.trim());
     final room = uri?.queryParameters['roomId'];
-    final inviter = uri?.queryParameters['inviterId'];
+    final multi = uri?.queryParameters.containsKey('inviterUid') ?? false;
+    final inviter = uri?.queryParameters[multi ? 'inviterUid' : 'inviterId'];
+    if (multi && roomNumber(inviter) <= 0) return null;
     if (room == null || room.isEmpty || inviter == null || inviter.isEmpty) return null;
-    return (roomId: room, inviterId: inviter);
+    return (roomId: room, inviterId: inviter, multi: multi);
   }
 
   /// 开一个房间，自己当房主。当前有在放的歌就把播放列表同步进去。
   Future<void> createRoom() => _guard(() async {
     _requireLogin();
-    final id = await api.listenTogetherCreate();
+    final (id, chat) = await api.listenTogetherCreate();
     await api.listenTogetherCheck(id);
     _enter(id, host: true, inviterId: '${account.profile!.userId}');
+    _im.start(chat, _me?.nickname ?? '');
     await _reportQueue(force: true);
     await _report('GOTO');
   });
@@ -133,22 +246,38 @@ class ListenTogether extends ChangeNotifier {
     _requireLogin();
     final parsed = parseLink(link);
     if (parsed == null) throw const ApiException('这不是一起听的邀请链接');
+    if (parsed.multi) {
+      await _openMulti(
+        await api.joinMulti(parsed.roomId, parsed.inviterId),
+        expected: parsed.roomId,
+      );
+      return;
+    }
     if (!await api.listenTogetherCheck(parsed.roomId)) {
       throw const ApiException('房间已关闭或人数已满');
     }
-    await api.listenTogetherAccept(parsed.roomId, parsed.inviterId);
+    final chat = await api.listenTogetherAccept(parsed.roomId, parsed.inviterId);
     _enter(parsed.roomId, host: false, inviterId: parsed.inviterId);
+    _im.start(chat, _me?.nickname ?? '');
     await _pull();
   });
 
   /// 退出房间。任一方结束，整个房间就结束了。
   Future<void> leave() => _guard(() async {
     final id = _roomId;
+    final wasMulti = multi;
     _exit();
-    if (id != null) await api.listenTogetherEnd(id);
+    if (id != null) {
+      if (wasMulti) {
+        await api.exitMulti(id);
+      } else {
+        await api.listenTogetherEnd(id);
+      }
+    }
   });
 
   void _requireLogin() {
+    if (active) throw const ApiException('请先退出当前房间');
     if (!account.isLoggedIn) throw const ApiException('登录后才能一起听', code: 301);
   }
 
@@ -160,11 +289,14 @@ class ListenTogether extends ChangeNotifier {
       await body();
     } finally {
       _busy = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   void _enter(String id, {required bool host, required String inviterId}) {
+    if (_disposed) throw const ApiException('页面已关闭');
+    _generation++;
+    _owner = account.profile?.userId;
     _roomId = id;
     _host = host;
     _inviterId = inviterId;
@@ -184,11 +316,16 @@ class ListenTogether extends ChangeNotifier {
     _pendingQueue = null;
     _localAt = DateTime.fromMillisecondsSinceEpoch(0);
     _users = [?_me];
-    player.addListener(_onPlayer);
-    _poll = Timer.periodic(pollEvery, (_) => _pull());
+    _remember();
+    if (multi) {
+      _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (!realtime) unawaited(refresh());
+      });
+    } else {
+      player.addListener(_onPlayer);
+      unawaited(_refreshMembers());
+    }
     _heartbeat = Timer.periodic(heartbeatEvery, (_) => _sendHeartbeat());
-    _members = Timer.periodic(membersEvery, (_) => _refreshMembers());
-    unawaited(_refreshMembers());
     notifyListeners();
   }
 
@@ -196,13 +333,21 @@ class ListenTogether extends ChangeNotifier {
     player.removeListener(_onPlayer);
     _poll?.cancel();
     _heartbeat?.cancel();
-    _members?.cancel();
-    _poll = _heartbeat = _members = null;
+    _generation++;
+    _clearNotice?.cancel();
+    notice = null;
+    _events?.cancel();
+    _events = null;
+    _polling = _again = false;
+    _im.close();
+    _feed?.dispose();
+    _feed = null;
+    _poll = _heartbeat = null;
     _roomId = null;
     _inviterId = null;
     _host = false;
     _users = const [];
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   SocialUser? get _me => switch (account.profile) {
@@ -219,7 +364,7 @@ class ListenTogether extends ChangeNotifier {
   /// 加载完就认不出换过歌，房间收不到 GOTO。
   void _onPlayer() {
     if (_roomId == null) return;
-    if (DateTime.now().isBefore(_suppressUntil)) {
+    if (Zone.current[_origin] == true) {
       _remember();
       return;
     }
@@ -235,21 +380,26 @@ class ListenTogether extends ChangeNotifier {
         ? 'SEEK'
         : null;
     _remember();
-    unawaited(_reportChange(command, former: former));
+    if (command != null) _remote = null;
+    if (command != null || !listEquals(player.queue.map((s) => s.id).toList(), _lastQueue)) {
+      unawaited(_reportChange(command, former: former));
+    }
   }
 
   /// 先报列表再报指令：从歌单点歌时换了列表，房间得先有这个列表，GOTO 才指得到新歌。
   /// 并行发的话 GOTO 可能先到，指向房间列表里没有的歌。
   Future<void> _reportChange(String? command, {String? former}) {
+    final generation = _generation;
     final previous = _reporting;
     _inFlight++;
     final next = () async {
       try {
         await previous;
+        if (generation != _generation) return;
         await _reportQueue();
-        if (command != null) await _report(command, former: former);
+        if (generation == _generation && command != null) await _report(command, former: former);
       } finally {
-        _inFlight--;
+        if (generation == _generation && --_inFlight == 0 && _again) _onEvent();
       }
     }();
     return _reporting = next;
@@ -283,9 +433,13 @@ class ListenTogether extends ChangeNotifier {
     try {
       await api.listenTogetherSyncList(id, userId: me, version: ++_version, songIds: ids);
     } catch (_) {
-      // 上报失败不打断播放，下次变化再报。
+      if (_roomId == id) {
+        _lastQueue = const [];
+        _pendingQueue = null;
+        _announce('列表同步失败，请重新同步');
+      }
     } finally {
-      _localAt = DateTime.now();
+      if (_roomId == id) _localAt = DateTime.now();
     }
   }
 
@@ -309,16 +463,25 @@ class ListenTogether extends ChangeNotifier {
         clientSeq: seq,
         formerSongId: command == 'GOTO' && former != null && former != song.id ? former : '-1',
       );
-      if (command == 'GOTO') await _sendHeartbeat();
+      if (_roomId == id && command == 'GOTO') await _sendHeartbeat();
     } catch (_) {
-      // 同上。
+      if (_roomId == id) _announce('播放同步失败，请重新同步');
     } finally {
-      _localAt = DateTime.now();
+      if (_roomId == id) _localAt = DateTime.now();
     }
   }
 
   Future<void> _sendHeartbeat() async {
     final id = _roomId;
+    if (id != null && multi) {
+      final feed = _feed;
+      try {
+        if (!await api.multiHeartbeat(id) && _feed == feed) _exit();
+      } catch (_) {
+        if (_feed == feed) _announce('房间心跳失败');
+      }
+      return;
+    }
     final song = player.current;
     if (id == null || song == null) return;
     try {
@@ -336,28 +499,44 @@ class ListenTogether extends ChangeNotifier {
   /// 拉一次房间快照，有别人的新指令就照着做。
   Future<void> _pull() async {
     final id = _roomId;
-    if (id == null || _polling) return;
+    if (id == null) return;
+    if (_polling || _inFlight > 0) {
+      _again = true;
+      return;
+    }
     _polling = true;
+    _again = false;
+    final generation = _generation;
     final startedAt = DateTime.now();
     try {
-      final snap = await api.listenTogetherSnapshot(id);
-      if (_roomId != id) return;
-      final wasStruggling = struggling;
+      if (multi) {
+        final room = await api.multiStatus();
+        if (_generation != generation) return;
+        await _applyMulti(room);
+      } else {
+        final snap = await api.listenTogetherSnapshot(id);
+        if (_generation != generation) return;
+        if (snap.version > _version) _version = snap.version;
+        if (_inFlight > 0 || startedAt.isBefore(_localAt)) return;
+        await runZoned(() => _apply(snap), zoneValues: {_origin: true});
+      }
+      if (generation != _generation) return;
+      final failed = _failures > 0;
       _failures = 0;
-      if (wasStruggling) notifyListeners();
-      if (snap.version > _version) _version = snap.version;
-      // 这次快照是在本地上报完之前请求的，里面还是旧状态，照着做会把刚点的歌又切回去。
-      if (_inFlight > 0 || startedAt.isBefore(_localAt)) return;
-      await _apply(snap);
+      if (failed) notifyListeners();
     } catch (_) {
-      _failures++;
-      if (_failures == 2) notifyListeners();
+      if (_generation == generation) {
+        _failures++;
+        notifyListeners();
+      }
     } finally {
-      _polling = false;
+      if (generation == _generation) {
+        _polling = false;
+        if (_again && _inFlight == 0) _onEvent();
+      }
     }
   }
 
-  /// 测试用：立即拉一次房间快照。
   @visibleForTesting
   Future<void> pullNow() => _pull();
 
@@ -365,7 +544,9 @@ class ListenTogether extends ChangeNotifier {
       c.userId == account.profile?.userId && _sent.contains(c.clientSeq);
 
   Future<void> _apply(ListenTogetherSnapshot snap) async {
+    final generation = _generation;
     final c = snap.command;
+    if (c != null && c.serverTime > 0 && c.serverTime < (_seen?.$1 ?? 0)) return;
     if (c != null && c.clientSeq > _seq) _seq = c.clientSeq;
     final ids = snap.songIds;
     // 刚换了列表、房间还没跟上：先不照房间的旧列表改回去，等一会儿再看。
@@ -380,6 +561,15 @@ class ListenTogether extends ChangeNotifier {
     final fresh = c != null && !_isOurs(c) && _seen != (c.serverTime, c.userId, c.clientSeq);
     if (c != null) _seen = (c.serverTime, c.userId, c.clientSeq);
     if (fresh) {
+      if (_seen != null && _remote != null) {
+        _announce(
+          c.songId != player.current?.id
+              ? '对方切换了歌曲'
+              : c.playing != player.isPlaying
+              ? (c.playing ? '对方继续播放' : '对方暂停了播放')
+              : '对方调整了进度',
+        );
+      }
       _remote = c;
       _remoteAt = DateTime.now();
     }
@@ -391,6 +581,7 @@ class ListenTogether extends ChangeNotifier {
         await _replaceQueue(ids, songId: (fresh ? c : _remote)?.songId);
       }
     }
+    if (generation != _generation) return;
     final remote = _remote;
     if (remote == null) return;
     // 别人的新指令照着做；旧指令只在进度偏得太多时校正一下。
@@ -402,6 +593,7 @@ class ListenTogether extends ChangeNotifier {
   }
 
   Future<void> _replaceQueue(List<String> ids, {String? songId}) async {
+    final generation = _generation;
     final known = {for (final s in player.queue) s.id: s};
     final missing = [
       for (final id in ids)
@@ -413,49 +605,46 @@ class ListenTogether extends ChangeNotifier {
       }
     }
     final songs = [for (final id in ids) ?known[id]];
-    if (songs.isEmpty) return;
+    if (generation != _generation || songs.isEmpty || _inFlight > 0) return;
     final start = songId == null
         ? 0
         : songs.indexWhere((s) => s.id == songId).clamp(0, songs.length - 1);
-    _suppress();
     // 当前这首还在新歌单里就不打断（房主私人 FM 续歌时，歌单会一直变长）。
     await player.syncQueue(songs, start: start, title: '一起听');
   }
 
   /// 照着房间指令：切到那首歌，跳到推算的进度，播放或暂停。
   Future<void> _follow(ListenTogetherCommand c) async {
-    _suppress();
+    final generation = _generation;
     if (player.current?.id != c.songId) {
       final i = player.queue.indexWhere((s) => s.id == c.songId);
       if (i >= 0) {
         await player.jumpTo(i);
       } else {
         final songs = await api.songDetails([c.songId]);
-        if (songs.isEmpty) return;
+        if (generation != _generation || songs.isEmpty || _remote != c) return;
         await player.playNext(songs.first);
         final j = player.queue.indexWhere((s) => s.id == c.songId);
         if (j >= 0) await player.jumpTo(j);
       }
     }
+    if (_remote != c || generation != _generation) return;
     await _seekIfOff(c);
+    if (_remote != c || generation != _generation) return;
     if (c.playing && !player.isPlaying) {
       await player.play();
     } else if (!c.playing && player.isPlaying) {
       await player.pause();
     }
-    _suppress();
     _remember();
   }
 
   Future<void> _seekIfOff(ListenTogetherCommand c) async {
     final target = c.positionAt(DateTime.now(), receivedAt: _remoteAt);
     if ((player.position - target).abs() > seekThreshold) {
-      _suppress();
       await player.seek(target);
     }
   }
-
-  void _suppress() => _suppressUntil = DateTime.now().add(_echoWindow);
 
   /// 刷新成员；房间确实没了就退出。
   Future<void> _refreshMembers() async {
@@ -470,7 +659,8 @@ class ListenTogether extends ChangeNotifier {
         return;
       }
       _absent = 0;
-      if (status.users.isNotEmpty) _users = status.users;
+      _im.start(status.chatId, _me?.nickname ?? '');
+      _setMembers(status.users);
       notifyListeners();
     } catch (_) {
       // 网络抖动时保留原状态，下次再刷。
@@ -479,10 +669,9 @@ class ListenTogether extends ChangeNotifier {
 
   @override
   void dispose() {
-    player.removeListener(_onPlayer);
-    _poll?.cancel();
-    _heartbeat?.cancel();
-    _members?.cancel();
+    _disposed = true;
+    account.removeListener(_checkAccount);
+    _exit();
     super.dispose();
   }
 }

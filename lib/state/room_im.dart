@@ -1,0 +1,83 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+import '../api/netease_api.dart';
+
+/// 每次连接使用独立序号，忽略上个房间和已超时连接的回调。
+class RoomIm {
+  RoomIm(this.api, this.changed);
+  final NeteaseApi api;
+  final void Function() changed;
+  static const _channel = MethodChannel('xmusic/room');
+  static int _next = 0;
+  int _serial = 0;
+  Timer? _retry;
+  int _delay = 3;
+  String? _room;
+  bool online = false;
+
+  void start(String? id, String nick) {
+    if (id == null || id == _room || !RegExp(r'^[1-9]\d{0,23}$').hasMatch(id)) return;
+    close();
+    _room = id;
+    _channel.setMethodCallHandler((call) async {
+      if (call.arguments != _serial) return;
+      if (call.method == 'changed') {
+        changed();
+      } else if (call.method == 'online') {
+        _retry?.cancel();
+        _delay = 3;
+        online = true;
+        changed();
+      } else if (call.method == 'offline') {
+        _failed(id, nick);
+      }
+    });
+    unawaited(_connect(id, nick));
+  }
+
+  Future<void> _connect(String id, String nick) async {
+    final serial = _serial = ++_next;
+    _retry = Timer(const Duration(seconds: 15), () => _failed(id, nick));
+    try {
+      final config = await api.roomConnection(id);
+      if (serial != _serial) return;
+      await _channel.invokeMethod<void>('connect', {...config, 'serial': serial, 'nick': nick});
+    } catch (_) {
+      if (serial == _serial) _failed(id, nick);
+    }
+  }
+
+  void _failed(String id, String nick) {
+    _retry?.cancel();
+    _serial = ++_next;
+    _retry = Timer(Duration(seconds: _delay), () => unawaited(_connect(id, nick)));
+    _delay = (_delay * 2).clamp(3, 60);
+    if (online) {
+      online = false;
+      changed();
+    }
+  }
+
+  void close() {
+    if (_room == null) return;
+    _room = null;
+    _retry?.cancel();
+    online = false;
+    _delay = 3;
+    _serial = ++_next;
+    _channel.setMethodCallHandler(null);
+    unawaited(_disconnect());
+  }
+
+  Future<void> _disconnect() async {
+    try {
+      await _channel.invokeMethod<void>('close');
+    } on PlatformException {
+      // 已断开的连接无需重试退出。
+    } on MissingPluginException {
+      // 非 Android 平台只使用 HTTP。
+    }
+  }
+}

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:http/http.dart' as http;
 
+import '../data/listen_room.dart';
 import '../data/models.dart';
 import 'client_identity.dart';
 import 'cookies.dart';
@@ -1856,15 +1857,142 @@ class NeteaseApi {
   // ---- 一起听 ----
   //
   // 接口参考 api-enhanced 的 listentogether_*（以及 NeteaseCloudMusicApi issue #1676 的分析），都需要登录。
-  // 官方客户端靠长连接实时同步；公开接口只有「主机上报」这一侧，加入方只能轮询房间状态和播放列表。
+  // 云信通知触发快照读取，业务房间 ID 和云信聊天室 ID 分开使用。
+  Future<RoomData> _roomRequest(String path, Map<String, Object?> body) async {
+    final response = await _eapi('/api/$path', body, profile: ClientProfile.android);
+    final data = roomMap(response['data']);
+    if (data['result'] == false || response['data'] == false) {
+      throw ApiException(_str(data['failedMsg']) ?? _str(response['message']) ?? '房间操作未成功');
+    }
+    return data;
+  }
 
-  /// 创建一起听房间，返回房间号。
-  Future<String> listenTogetherCreate() async {
+  static const _multi = 'listen/together/multi';
+  Future<MultiRoom> multiStatus() async =>
+      MultiRoom(await _roomRequest('$_multi/match/status/get', const {}));
+
+  Future<MultiRoom> createMulti(String songId, Duration position) async => MultiRoom(
+    await _roomRequest('$_multi/room/create', {
+      'type': 1,
+      'songId': songId,
+      'from': 'CREATE',
+      'playedTime': position.inMilliseconds,
+      'groupIds': const <int>[],
+      'inviteUids': const <int>[],
+      'nextSongIds': const <int>[],
+    }),
+  );
+
+  Future<MultiRoom> joinMulti(String roomId, String inviter) async {
+    final data = await _roomRequest('$_multi/match/ack', {
+      'roomId': roomId,
+      'inviterUid': int.parse(inviter),
+      'agree': true,
+    });
+    return data['multiLtRoomSnapshot'] == null ? multiStatus() : MultiRoom(data);
+  }
+
+  Future<void> exitMulti(String roomId) async {
+    await _roomRequest('$_multi/match/exit', {'roomId': roomId, 'exitType': 'NORMAL_END'});
+  }
+
+  Future<bool> multiHeartbeat(String roomId) async {
+    final data = await _roomRequest('$_multi/match/heartbeat', {'roomId': roomId});
+    return roomMap(data['roomInfoDTO'])['roomClosed'] != true;
+  }
+
+  Future<void> queueMultiSong(String roomId, String songId) async {
+    await _roomRequest('$_multi/match/song/operate', {
+      'roomId': roomId,
+      'songId': songId,
+      'bizId': 0,
+      'operate': 1,
+    });
+  }
+
+  Future<({List<RoomTrack> tracks, String? cursor})> multiTracks(
+    String id, {
+    required bool played,
+    String? cursor,
+  }) async {
+    final data = await _roomRequest('$_multi/match/${played ? 'played' : 'wait'}/song/list', {
+      'roomId': id,
+      if (played) 'sort': 1,
+      'page': jsonEncode({'size': 50, 'cursor': ?cursor}),
+    });
+    final page = roomMap(data['page']);
+    final rows = roomRows(data['records'] ?? data['songLists'] ?? data['list']);
+    return (
+      tracks: rows
+          .where((r) => played || r['playing'] != true)
+          .map(RoomTrack.new)
+          .where((s) => roomNumber(s.id) > 0)
+          .toList(),
+      cursor: page['more'] == true ? _str(page['cursor']?.toString()) : null,
+    );
+  }
+
+  Future<List<RoomMessage>> multiChat(String roomId) async {
+    final data = await _roomRequest('$_multi/match/msg/history', {
+      'roomId': roomId,
+      'direction': 0,
+      'page': '{"size":50}',
+    });
+    return roomRows(data['records']).map(RoomMessage.new).where((m) => m.text.isNotEmpty).toList()
+      ..sort((a, b) => a.time.compareTo(b.time));
+  }
+
+  Future<void> sendMultiChat(String id, String chatId, String text) async {
+    await _roomRequest('middle/im/chatroom/send', {
+      'chatroomId': chatId,
+      'msgType': 0,
+      'clientExt': jsonEncode({
+        'bizType': 'listenTogether',
+        'ltType': 'MULTI_MATCH_SONG',
+        'roomId': id,
+      }),
+      'msgBody': jsonEncode({'msg': text, 'msgType': 0}),
+    });
+  }
+
+  Future<Map<String, Object>> roomConnection(String chatId) async {
+    final data = await _roomRequest('middle/im/token-and-chatroom-addr/get', {
+      'roomId': chatId,
+      'bizName': 'music_listenTogether',
+      'appType': '6',
+    });
+    final token = _str(data['token']);
+    final account = _str(data['accId']?.toString());
+    if (token == null || account == null) throw const ApiException('云信暂不可用');
+    Object? addresses = data['addr'] ?? data['addresses'];
+    if (addresses == null || addresses == '') {
+      final response = await _roomRequest('middle/im/chatroom/addr/request', {
+        'roomId': chatId,
+        'bizTag': 'music_listenTogether',
+        'appType': '6',
+      });
+      addresses = response['addr'] ?? response['addresses'];
+    }
+    final hosts = (addresses is List<Object?> ? addresses : '$addresses'.split(','))
+        .map((s) => '$s'.trim())
+        .where((s) => RegExp(r'^[\w.-]+:\d{1,5}$').hasMatch(s))
+        .toList();
+    if (hosts.isEmpty) throw const ApiException('未获取到云信聊天室地址');
+    return {'id': chatId, 'account': account, 'token': token, 'hosts': hosts};
+  }
+
+  String? _chatId(RoomData data) {
+    final room = roomMap(data['roomInfo']);
+    return (room['chatRoomId'] ?? room['chatroomId'] ?? data['chatRoomId'] ?? data['chatroomId'])
+        ?.toString();
+  }
+
+  Future<(String, String?)> listenTogetherCreate() async {
     final data = await _eapi('/api/listen/together/room/create', {'refer': 'songplay_more'});
     final room = _obj(_obj(data['data'])['roomInfo']);
     final id = '${room['roomId'] ?? ''}';
     if (id.isEmpty) throw const ApiException('没有拿到房间号');
-    return id;
+    return (id, _chatId(_obj(data['data'])));
   }
 
   /// 房间能不能加入（status 为 AVAILABLE、joinable 为 true）。
@@ -1875,10 +2003,14 @@ class NeteaseApi {
   }
 
   /// 接受邀请，加入别人的房间。
-  Future<void> listenTogetherAccept(String roomId, String inviterId) => _eapi(
-    '/api/listen/together/play/invitation/accept',
-    {'refer': 'inbox_invite', 'roomId': roomId, 'inviterId': inviterId},
-  );
+  Future<String?> listenTogetherAccept(String roomId, String inviterId) async {
+    final response = await _eapi('/api/listen/together/play/invitation/accept', {
+      'refer': 'inbox_invite',
+      'roomId': roomId,
+      'inviterId': inviterId,
+    });
+    return _chatId(_obj(response['data']));
+  }
 
   /// 当前账号的一起听状态：是否在房间里、房间号、房间里的人。
   Future<ListenTogetherStatus> listenTogetherStatus() async {
@@ -1887,6 +2019,7 @@ class NeteaseApi {
     final room = _obj(d['roomInfo']);
     return ListenTogetherStatus(
       inRoom: d['inRoom'] == true,
+      chatId: _chatId(d),
       roomId: _str('${room['roomId'] ?? ''}'),
       creatorId: _int(room['creatorId']),
       users: [

@@ -89,3 +89,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    implementation("com.netease.nimlib:basesdk:9.21.18")
+    implementation("com.netease.nimlib:chatroom:9.21.18")
+}

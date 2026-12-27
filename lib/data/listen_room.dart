@@ -1,0 +1,73 @@
+import 'models.dart';
+
+typedef RoomData = Map<Object?, Object?>;
+
+RoomData roomMap(Object? value) => value is RoomData ? value : const {};
+int roomNumber(Object? value) => int.tryParse('$value') ?? 0;
+Iterable<RoomData> roomRows(Object? value) =>
+    value is List<Object?> ? value.whereType<RoomData>() : const [];
+
+class RoomTrack {
+  RoomTrack(RoomData row) {
+    final song = roomMap(row['songInfo'] ?? row['playSong'] ?? row['song'] ?? row);
+    id = '${song['resourceId'] ?? song['songId'] ?? row['songId'] ?? ''}';
+    title = '${song['title'] ?? song['name'] ?? '歌曲 $id'}';
+    final names = song['artistName'] ?? song['artist'] ?? '';
+    artist = names is List<Object?> ? names.join(' / ') : '$names';
+    requester = '${row['nickname'] ?? ''}';
+  }
+  late final String id;
+  late final String title;
+  late final String artist;
+  late final String requester;
+}
+
+class RoomMessage {
+  RoomMessage(RoomData row) {
+    final ext = roomMap(row['serverExt']);
+    final body = roomMap(row['imChatRoomMsgBody'] ?? ext['imChatRoomMsgBody']);
+    time = roomNumber(row['sendTime'] ?? ext['serverSeq']);
+    uid = roomNumber(row['sendUid'] ?? ext['userId']);
+    name = '${row['nickname'] ?? ext['nickname'] ?? '听友'}';
+    text = '${body['mainStateText'] ?? body['text'] ?? body['msg'] ?? row['text'] ?? ''}';
+    id = '${ext['msgId'] ?? row['msgId'] ?? ext['serverSeq'] ?? '$uid-$time-$text'}';
+  }
+  late final String id;
+  late final int uid;
+  late final int time;
+  late final String name;
+  late final String text;
+}
+
+class MultiRoom {
+  MultiRoom(RoomData data) {
+    final snapshot = roomMap(data['multiLtRoomSnapshot'] ?? data);
+    final info = roomMap(snapshot['multiRoomInfoDTO']);
+    id = '${info['roomId'] ?? ''}';
+    chatId = '${info['chatRoomId'] ?? ''}';
+    creator = roomNumber(info['creatorId']);
+    closed = info['roomClosed'] == true;
+    final agg = roomMap(snapshot['multiLtRoomUserAgg']);
+    users = [
+      for (final user in roomRows(agg['onlineUserInfos']))
+        SocialUser(
+          userId: roomNumber(user['uid'] ?? user['userId']),
+          nickname: '${user['nickname'] ?? '听友'}',
+          avatarUrl: (user['avatarUrl'] ?? user['avatar'])?.toString(),
+        ),
+    ];
+    final play = roomMap(snapshot['roomPlaySongInfo']);
+    final song = roomMap(play['playSong']);
+    songId = '${song['songId'] ?? ''}';
+    version = roomNumber(play['version']);
+    progress = Duration(milliseconds: roomNumber(play['playedTime']).clamp(0, 86400000));
+  }
+  late final String id;
+  late final String chatId;
+  late final int creator;
+  late final bool closed;
+  late final List<SocialUser> users;
+  late final String songId;
+  late final int version;
+  late final Duration progress;
+}

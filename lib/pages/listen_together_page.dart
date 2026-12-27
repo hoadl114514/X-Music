@@ -14,6 +14,7 @@ import '../widgets/retry_image.dart';
 import '../widgets/share.dart';
 import 'login_page.dart';
 import 'music/nav.dart';
+import 'room_panel.dart';
 
 /// 一起听：开房间、用邀请链接加入；在房间里时显示成员、邀请链接和正在放的歌。
 class ListenTogetherPage extends StatelessWidget {
@@ -109,6 +110,17 @@ class _LobbyState extends State<_Lobby> {
                   icon: const Icon(Icons.add_rounded),
                   label: Text(loggedIn ? '创建房间' : '登录后创建'),
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: listen.busy ? null : () => _run(context, listen.createMulti),
+                  icon: const Icon(Icons.groups_outlined),
+                  label: const Text('创建多人房间'),
+                ),
+                if (loggedIn)
+                  TextButton(
+                    onPressed: listen.busy ? null : () => _run(context, listen.resumeMulti),
+                    child: const Text('继续已有多人房间'),
+                  ),
               ],
             ),
           ),
@@ -174,17 +186,47 @@ class _InRoom extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         Text(
-          listen.isHost ? '你是房主' : '已加入好友的房间',
+          listen.multi
+              ? '多人一起听'
+              : listen.isHost
+              ? '你是房主'
+              : '已加入好友的房间',
           style: text.titleMedium?.copyWith(color: scheme.primary),
         ),
         const SizedBox(height: 4),
         Text(
-          listen.isHost ? '你和好友谁切歌、暂停、拖进度，都会同步给对方。' : '已跟上房主的歌和进度。你和房主谁切歌、暂停、拖进度，都会同步给对方。',
+          listen.multi
+              ? '大家都可以点歌，播放进度跟随房间。'
+              : listen.isHost
+              ? '你和好友谁切歌、暂停、拖进度，都会同步给对方。'
+              : '已跟上房主的歌和进度。你和房主谁切歌、暂停、拖进度，都会同步给对方。',
           style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
         ),
+        Row(
+          children: [
+            Icon(
+              listen.realtime ? Icons.bolt : Icons.sync_disabled,
+              size: 18,
+              color: scheme.primary,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                listen.realtime
+                    ? '云信已连接'
+                    : listen.multi
+                    ? '云信未连接，定时同步中'
+                    : '实时同步未连接，可手动同步',
+              ),
+            ),
+            IconButton(onPressed: listen.refresh, tooltip: '手动同步', icon: const Icon(Icons.refresh)),
+          ],
+        ),
+        if (listen.notice case final message?)
+          Text(message, maxLines: 2, overflow: TextOverflow.ellipsis),
         if (listen.struggling) ...[
           const SizedBox(height: 8),
-          Text('连接不稳定，正在重试…', style: text.bodySmall?.copyWith(color: scheme.error)),
+          Text('同步失败，请手动刷新', style: text.bodySmall?.copyWith(color: scheme.error)),
         ],
         const SizedBox(height: 20),
         Text('房间里的人', style: text.titleSmall?.copyWith(color: scheme.onSurface)),
@@ -216,6 +258,10 @@ class _InRoom extends StatelessWidget {
               trailing: Text('正在一起听', style: TextStyle(color: scheme.primary)),
             ),
           ),
+        if (listen.feed case final feed?) ...[
+          const SizedBox(height: 16),
+          RoomPanel(key: ObjectKey(feed), feed: feed),
+        ],
         if (listen.isHost && link != null) ...[
           const SizedBox(height: 16),
           FilledButton.icon(
@@ -229,7 +275,7 @@ class _InRoom extends StatelessWidget {
         OutlinedButton.icon(
           onPressed: listen.busy ? null : () => _run(context, listen.leave),
           icon: const Icon(Icons.logout_rounded),
-          label: Text(listen.isHost ? '结束房间' : '退出房间'),
+          label: Text(listen.isHost && !listen.multi ? '结束房间' : '退出房间'),
         ),
       ],
     );
@@ -312,11 +358,15 @@ class _BarBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = listen.users.length;
     final link = listen.inviteLink;
-    final status = listen.struggling
-        ? '连接不稳定，正在重试…'
-        : listen.isHost
-        ? '你是房主'
-        : '已加入好友的房间';
+    final status =
+        listen.notice ??
+        (listen.struggling
+            ? '同步失败，请手动刷新'
+            : listen.multi
+            ? '多人一起听'
+            : listen.isHost
+            ? '你是房主'
+            : '已加入好友的房间');
     const fg = Colors.white;
     const sub = Colors.white60;
     return Material(
@@ -372,7 +422,7 @@ class _BarBody extends StatelessWidget {
                   icon: const Icon(Icons.person_add_alt_1_rounded),
                 ),
               IconButton(
-                tooltip: listen.isHost ? '结束房间' : '退出房间',
+                tooltip: listen.isHost && !listen.multi ? '结束房间' : '退出房间',
                 color: fg,
                 onPressed: listen.busy ? null : () => _run(context, listen.leave),
                 icon: const Icon(Icons.logout_rounded),
