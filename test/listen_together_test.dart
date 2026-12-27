@@ -41,6 +41,20 @@ void main() {
               'roomType': 'FOLLOW_LISTEN',
             },
           },
+          '/eapi/middle/im/chatroom/msg/history/query' => {
+            'historyMsgDTOList': [
+              {
+                'fromUserId': 7,
+                'body': {'msg': '欢迎'},
+                'sendTime': 1,
+              },
+              {
+                'fromUserId': 8,
+                'body': {'msg': '其他房间'},
+                'clientExt': {'roomId': 'other'},
+              },
+            ],
+          },
           '/eapi/follow/listen/room/playlist/wait/page' => {
             'playingSong': {'songId': 12, 'progress': 30000, 'playing': false},
           },
@@ -68,6 +82,7 @@ void main() {
     expect(f.services.player.position.inSeconds, 30);
     expect(ListenTogether.parseLink(listen.followUrl!)!.follow, isTrue);
     await listen.refresh();
+    expect(listen.feed!.messages.single.text, '欢迎');
     expect(listen.active, isTrue);
     await listen.leave();
     expect(

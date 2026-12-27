@@ -29,9 +29,10 @@ class RoomMessage {
     final ext = decodeRoomMap(row['serverExt']);
     final body = decodeRoomMap(row['imChatRoomMsgBody'] ?? ext['imChatRoomMsgBody']);
     time = roomNumber(row['sendTime'] ?? ext['serverSeq']);
-    uid = roomNumber(row['sendUid'] ?? ext['userId']);
+    uid = roomNumber(row['sendUid'] ?? row['fromUserId'] ?? ext['userId']);
     name = '${row['nickname'] ?? ext['nickname'] ?? '听友'}';
-    text = '${body['mainStateText'] ?? body['text'] ?? body['msg'] ?? row['text'] ?? ''}';
+    text =
+        '${body['mainStateText'] ?? body['text'] ?? body['msg'] ?? decodeRoomMap(row['body'])['msg'] ?? row['text'] ?? ''}';
     id = '${ext['msgId'] ?? row['msgId'] ?? ext['serverSeq'] ?? '$uid-$time-$text'}';
   }
   late final String id;

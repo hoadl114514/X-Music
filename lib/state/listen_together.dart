@@ -142,6 +142,7 @@ class ListenTogether extends ChangeNotifier {
     _feed = RoomFeed(api, room.id, uid, _announce, follow: followInviter != null);
     _enter(room.id, host: host || uid == room.creator, inviterId: followInviter ?? '$uid');
     final feed = _feed!;
+    feed.chatId = room.chatId;
     unawaited(feed.refreshChat());
     if (!feed.follow) unawaited(feed.refreshTracks(false));
     try {

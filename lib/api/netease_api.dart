@@ -2085,13 +2085,23 @@ class NeteaseApi {
     );
   }
 
-  Future<List<RoomMessage>> multiChat(String roomId, int me) async {
-    final data = await _roomRequest('$_multi/match/msg/history', {
-      'roomId': roomId,
-      'direction': 0,
-      'page': '{"size":50}',
-    });
-    return roomRows(data['records'])
+  Future<List<RoomMessage>> multiChat(String roomId, int me, {String? followChatId}) async {
+    final data = followChatId != null
+        ? await _roomRequest('middle/im/chatroom/msg/history/query', {
+            'roomId': followChatId,
+            'uniqueBizId': roomId,
+            'scene': 'listenTogether',
+            'timeStamp': DateTime.now().millisecondsSinceEpoch,
+            'limit': 50,
+            'reverse': true,
+            'queryMsgTypeList': '["text"]',
+          })
+        : await _roomRequest('$_multi/match/msg/history', {
+            'roomId': roomId,
+            'direction': 0,
+            'page': '{"size":50}',
+          });
+    return roomRows(data['historyMsgDTOList'] ?? data['records'])
         .where(
           (row) =>
               visibleInRoom(row, roomId, me) &&

@@ -53,7 +53,8 @@ class RoomFeed extends ChangeNotifier {
     }
     _fetching = true;
     try {
-      final incoming = await api.multiChat(id, me);
+      if (follow && chatId.isEmpty) return;
+      final incoming = await api.multiChat(id, me, followChatId: follow ? chatId : null);
       if (_closed) return;
       final known = messages.map((m) => m.id).toSet();
       final added = incoming.where((m) => known.add(m.id)).toList();
