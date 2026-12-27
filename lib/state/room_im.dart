@@ -6,7 +6,8 @@ import '../api/netease_api.dart';
 
 /// 每次连接使用独立序号，忽略上个房间和已超时连接的回调。
 class RoomIm {
-  RoomIm(this.api, this.changed);
+  RoomIm(this.api, this.changed, this.event);
+  final void Function(String) event;
   final NeteaseApi api;
   final void Function() changed;
   static const _channel = MethodChannel('xmusic/room');
@@ -22,6 +23,10 @@ class RoomIm {
     close();
     _room = id;
     _channel.setMethodCallHandler((call) async {
+      if (call.arguments case [final int serial, final String payload]) {
+        if (call.method == 'event' && serial == _serial) event(payload);
+        return;
+      }
       if (call.arguments != _serial) return;
       if (call.method == 'changed') {
         changed();

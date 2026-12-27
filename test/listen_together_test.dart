@@ -75,6 +75,24 @@ void main() {
     await event('changed');
     expect(paths.where((v) => v.endsWith('/playlist/get')), hasLength(1));
     expect(paths.where((v) => v.endsWith('/status/get')), hasLength(1));
+    paths.clear();
+    Future<void> push(String room, int type) async {
+      final payload = jsonEncode({
+        'serverExt': {'roomId': room, 'type': type},
+      });
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(MethodCall('event', [serial, payload])),
+        (_) {},
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    await push('other', 20000);
+    await push('duo', 20008);
+    expect(paths, isEmpty);
+    await push('duo', 20000);
+    expect(paths, ['/eapi/listen/together/sync/playlist/get']);
     await listen.leave();
     paths.clear();
     await event('changed');

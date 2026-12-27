@@ -64,6 +64,7 @@ android {
 
     buildTypes {
         release {
+            proguardFiles("room-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             if (isTestBuild) {
                 applicationIdSuffix = ".debug"

@@ -35,11 +35,12 @@ class RoomFeed extends ChangeNotifier {
     }
     _fetching = true;
     try {
-      final incoming = await api.multiChat(id);
+      final incoming = await api.multiChat(id, me);
       if (_closed) return;
       final known = messages.map((m) => m.id).toSet();
       final added = incoming.where((m) => known.add(m.id)).toList();
       messages.addAll(added);
+      messages.sort((a, b) => a.time.compareTo(b.time));
       if (messages.length > 200) messages.removeRange(0, messages.length - 200);
       final latest = added.where((m) => m.uid != me).lastOrNull;
       if (!_first && latest != null) onMessage('${latest.name}：${latest.text}');

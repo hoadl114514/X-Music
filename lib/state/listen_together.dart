@@ -4,11 +4,11 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../api/netease_api.dart';
+import '../data/listen_room.dart';
 import '../data/models.dart';
 import 'account_controller.dart';
 import 'player_controller.dart';
 
-import '../data/listen_room.dart';
 import 'room_feed.dart';
 import 'room_im.dart';
 
@@ -22,7 +22,7 @@ class ListenTogether extends ChangeNotifier {
   final PlayerController player;
   final AccountController account;
 
-  late final _im = RoomIm(api, _onEvent);
+  late final _im = RoomIm(api, _onEvent, _onMessage);
   RoomFeed? _feed;
   RoomFeed? get feed => _feed;
   bool get multi => _feed != null;
@@ -46,12 +46,48 @@ class ListenTogether extends ChangeNotifier {
     });
   }
 
-  void _onEvent() {
+  final _pendingTypes = <int>{};
+
+  // 推送决定刷新哪部分数据。播放指令和成员身份以服务端快照为准。
+  void _onMessage(String payload) {
+    final id = _roomId;
+    final owner = _owner;
+    if (id == null || owner == null) return;
+    final data = decodeRoomMap(payload);
+    final ext = decodeRoomMap(data['serverExt'] ?? data['server'] ?? data);
+    for (final row in [
+      data,
+      decodeRoomMap(data['clientExt']),
+      ext,
+      decodeRoomMap(ext['content']),
+    ]) {
+      if (!visibleInRoom(row, id, owner)) return;
+    }
+    final type = int.tryParse('${ext['type']}');
+    if (type == 20008 || type == 20007) return;
+    _onEvent(type ?? -1);
+  }
+
+  void _onEvent([int type = -1]) {
     if (!active || _disposed) return;
+    _pendingTypes.add(type);
     notifyListeners();
     _events ??= Timer(const Duration(milliseconds: 120), () {
       _events = null;
-      unawaited(refresh());
+      final types = {..._pendingTypes};
+      _pendingTypes.clear();
+      final feed = _feed;
+      if (types.contains(-1)) {
+        unawaited(refresh());
+      } else if (feed == null) {
+        if (types.any((t) => t != 20000 && t != 20001))
+          unawaited(_refreshMembers(ending: types.contains(20003)));
+        if (!types.contains(20003)) unawaited(_pull());
+      } else {
+        if (types.contains(0) || types.contains(30004)) unawaited(feed.refreshChat());
+        if (types.any((t) => t != 0)) unawaited(_pull());
+        if (types.contains(30000) || types.contains(30008)) unawaited(feed.refreshTracks(false));
+      }
     });
   }
 
@@ -129,10 +165,16 @@ class ListenTogether extends ChangeNotifier {
     if (_feed == feed && !player.isPlaying) await player.play();
   }
 
+  bool _membersLoaded = false;
+
   void _setMembers(List<SocialUser> users) {
     if (users.isEmpty) return;
     final old = _users;
     _users = users;
+    if (!_membersLoaded) {
+      _membersLoaded = true;
+      return;
+    }
     final joined = users.where((u) => u.userId != _owner && !old.any((v) => v.userId == u.userId));
     final left = old.where((u) => u.userId != _owner && !users.any((v) => v.userId == u.userId));
     if (joined.isNotEmpty) {
@@ -317,6 +359,7 @@ class ListenTogether extends ChangeNotifier {
     _pendingQueue = null;
     _localAt = DateTime.fromMillisecondsSinceEpoch(0);
     _users = [?_me];
+    _membersLoaded = false;
     _remember();
     if (multi) {
       _poll = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -337,6 +380,7 @@ class ListenTogether extends ChangeNotifier {
     _generation++;
     _clearNotice?.cancel();
     notice = null;
+    _pendingTypes.clear();
     _events?.cancel();
     _events = null;
     _polling = _again = false;
@@ -560,9 +604,10 @@ class ListenTogether extends ChangeNotifier {
     }
     final listChanged = ids.isNotEmpty && !listEquals(ids, _lastQueue);
     final fresh = c != null && !_isOurs(c) && _seen != (c.serverTime, c.userId, c.clientSeq);
+    final prior = _seen;
     if (c != null) _seen = (c.serverTime, c.userId, c.clientSeq);
     if (fresh) {
-      if (_seen != null && _remote != null) {
+      if (prior != null || _host) {
         _announce(
           c.songId != player.current?.id
               ? '对方切换了歌曲'
@@ -648,15 +693,18 @@ class ListenTogether extends ChangeNotifier {
   }
 
   /// 刷新成员；房间确实没了就退出。
-  Future<void> _refreshMembers() async {
+  Future<void> _refreshMembers({bool ending = false}) async {
+    final generation = _generation;
     final id = _roomId;
     if (id == null) return;
     try {
       final status = await api.listenTogetherStatus();
-      if (_roomId != id) return;
+      if (generation != _generation) return;
       if (!status.inRoom || (status.roomId != null && status.roomId != id)) {
         _absent++;
-        if (_absent >= 2 && DateTime.now().difference(_enteredAt) > _grace) _exit();
+        if (ending || (_absent >= 2 && DateTime.now().difference(_enteredAt) > _grace)) {
+          _exit();
+        }
         return;
       }
       _absent = 0;

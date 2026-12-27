@@ -1932,13 +1932,22 @@ class NeteaseApi {
     );
   }
 
-  Future<List<RoomMessage>> multiChat(String roomId) async {
+  Future<List<RoomMessage>> multiChat(String roomId, int me) async {
     final data = await _roomRequest('$_multi/match/msg/history', {
       'roomId': roomId,
       'direction': 0,
       'page': '{"size":50}',
     });
-    return roomRows(data['records']).map(RoomMessage.new).where((m) => m.text.isNotEmpty).toList()
+    return roomRows(data['records'])
+        .where(
+          (row) =>
+              visibleInRoom(row, roomId, me) &&
+              visibleInRoom(decodeRoomMap(row['serverExt']), roomId, me) &&
+              visibleInRoom(decodeRoomMap(row['clientExt']), roomId, me),
+        )
+        .map(RoomMessage.new)
+        .where((m) => m.text.isNotEmpty)
+        .toList()
       ..sort((a, b) => a.time.compareTo(b.time));
   }
 

@@ -1,5 +1,6 @@
 package io.github.hoadl114514.netease_client
 
+import org.json.JSONObject
 import android.os.Handler
 import android.os.Looper
 import com.netease.nimlib.sdk.NIMClient
@@ -22,13 +23,21 @@ class RoomPlugin : FlutterPlugin {
     private var current: Connection? = null
 
     private inner class Connection(val room: String, val serial: Int) {
-        fun emit(kind: String) {
+        fun emit(kind: String, payload: String? = null) {
             main.post {
-                if (current === this) channel.invokeMethod(kind, serial)
+                if (current === this) channel.invokeMethod(kind, payload?.let { listOf(serial, it) } ?: serial)
             }
         }
         val messages = Observer<List<ChatRoomMessage>> { batch ->
-            if (batch.any { it.sessionId == room }) emit("changed")
+            for (message in batch) {
+                if (message.sessionId != room) continue
+                val ext = message.remoteExtension
+                if (ext.isNullOrEmpty()) {
+                    emit("changed")
+                } else {
+                    emit("event", JSONObject(ext).toString())
+                }
+            }
         }
         val status = Observer<ChatRoomStatusChangeData> {
             if (it.roomId == room) when (it.status) {

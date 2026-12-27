@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'models.dart';
 
 typedef RoomData = Map<Object?, Object?>;
@@ -24,8 +26,8 @@ class RoomTrack {
 
 class RoomMessage {
   RoomMessage(RoomData row) {
-    final ext = roomMap(row['serverExt']);
-    final body = roomMap(row['imChatRoomMsgBody'] ?? ext['imChatRoomMsgBody']);
+    final ext = decodeRoomMap(row['serverExt']);
+    final body = decodeRoomMap(row['imChatRoomMsgBody'] ?? ext['imChatRoomMsgBody']);
     time = roomNumber(row['sendTime'] ?? ext['serverSeq']);
     uid = roomNumber(row['sendUid'] ?? ext['userId']);
     name = '${row['nickname'] ?? ext['nickname'] ?? '听友'}';
@@ -70,4 +72,24 @@ class MultiRoom {
   late final String songId;
   late final int version;
   late final Duration progress;
+}
+
+RoomData decodeRoomMap(Object? value) {
+  if (value is String) {
+    try {
+      return roomMap(jsonDecode(value));
+    } on FormatException {
+      return const {};
+    }
+  }
+  return roomMap(value);
+}
+
+bool visibleInRoom(RoomData row, String id, int user) {
+  final room = row['roomId'];
+  if (room != null && '$room' != id) return false;
+  final ignore = row['ignoreUserIds'];
+  final only = row['onlyCanSeeUserIds'];
+  if (ignore is List<Object?> && ignore.map(roomNumber).contains(user)) return false;
+  return only is! List<Object?> || only.isEmpty || only.map(roomNumber).contains(user);
 }
