@@ -12,6 +12,8 @@ class ClientProfile {
     required this.osver,
     required this.channel,
     required this.userAgent,
+    this.versionCode,
+    this.buildver,
   });
 
   final String os;
@@ -19,6 +21,10 @@ class ClientProfile {
   final String osver;
   final String channel;
   final String userAgent;
+
+  /// 内部版本号和构建号；为 null 时不写进 Cookie，EAPI 加密头用默认值。
+  final String? versionCode;
+  final String? buildver;
 
   /// PC 客户端：明文 `/api/` 和 EAPI 用它。
   static const pc = ClientProfile(
@@ -55,6 +61,20 @@ class ClientProfile {
         '(Linux; U; Android 12; HBN-AL00 Build/cd737a2.0)',
   );
 
+  /// 主理人房接口用的安卓客户端。服务端要求较新的版本，版本太低时入房返回
+  /// `hintType: VERSION_LIMIT`。取值是官方安卓版 9.6.48，再提示版本过低时更新这里。
+  static const androidFollow = ClientProfile(
+    os: 'android',
+    appver: '9.6.48',
+    osver: '16',
+    channel: 'xiaomi',
+    versionCode: '9006048',
+    buildver: '261218215731',
+    userAgent:
+        'NeteaseMusic/9.6.48.261218215731(9006048);Dalvik/2.1.0 '
+        '(Linux; U; Android 16; HBN-AL00 Build/cd737a2.0)',
+  );
+
   /// 网页端：WEAPI 用它。Cookie 里的设备字段沿用 PC 的（和 api-enhanced 一致），只换 UA。
   static const web = ClientProfile(
     os: 'pc',
@@ -73,6 +93,8 @@ class ClientProfile {
     'osver': osver,
     'channel': channel,
     'deviceId': deviceId,
+    'versioncode': ?versionCode,
+    'buildver': ?buildver,
   };
 
   /// 身份相关的 Cookie 键：用户 Cookie 里的这些字段一律被身份覆盖（deviceId 除外）。

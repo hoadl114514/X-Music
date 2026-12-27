@@ -1880,7 +1880,11 @@ class NeteaseApi {
     }
     final Map<String, Object?> response;
     try {
-      response = await _eapi('/api/$path', body, profile: ClientProfile.android);
+      response = await _eapi(
+        '/api/$path',
+        body,
+        profile: path.startsWith(_flt) ? ClientProfile.androidFollow : ClientProfile.android,
+      );
     } on ApiException catch (e) {
       if (write && (e.riskControl || e.message.toLowerCase().contains('checktoken'))) {
         throw ApiException('网易云要求额外验证，本次操作未完成。原因为 ${e.message}', code: e.code);
@@ -1957,7 +1961,9 @@ class NeteaseApi {
       status = '$e';
     }
     throw RoomJoinException(
-      _str(data['message']) ?? _str(data['bizFilterMessage']) ?? '网易云没有确认加入主理人房间',
+      data['hintType'] == 'VERSION_LIMIT'
+          ? '网易云认为当前客户端版本过低，不能进入主理人房间'
+          : _str(data['message']) ?? _str(data['bizFilterMessage']) ?? '网易云没有确认加入主理人房间',
       '加入回执：${describeRoomData(data)}\n当前状态：$status',
     );
   }
@@ -2380,9 +2386,9 @@ class NeteaseApi {
     bool anonymous = false,
   }) async {
     final header = {
-      ...profile.fields(deviceId),
       'versioncode': '140',
       'buildver': _buildver(),
+      ...profile.fields(deviceId),
       'resolution': '1920x1080',
       'requestId': '${20000000 + _random.nextInt(10000000)}',
       if (!anonymous) 'MUSIC_U': ?_str(_cookies['MUSIC_U']),

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:netease_client/api/client_identity.dart';
 import 'package:netease_client/api/eapi_crypto.dart';
 import 'package:netease_client/api/netease_api.dart';
 import 'package:netease_client/app/app.dart';
@@ -112,6 +113,42 @@ void main() {
     );
     expect(paths, isNot(contains('/eapi/listen/together/multi/match/ack')));
     expect(paths, isNot(contains('/eapi/listen/together/multi/match/exit')));
+  });
+
+  test('主理人房接口上报较新的客户端版本，版本过低时说明原因', () async {
+    http.Request? join;
+    final api = NeteaseApi(
+      client: MockClient((req) async {
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
+        if (req.url.path.endsWith('/join/room')) join = req;
+        return http.Response('{"code":200,"data":{"hintType":"VERSION_LIMIT"}}', 200);
+      }),
+    );
+    addTearDown(api.close);
+    await expectLater(
+      api.joinFollow('fl_1', '1'),
+      throwsA(isA<RoomJoinException>().having((e) => e.message, 'message', contains('版本过低'))),
+    );
+    const profile = ClientProfile.androidFollow;
+    expect(join!.headers['User-Agent'], profile.userAgent);
+    expect(join!.headers['Cookie'], contains('appver=${profile.appver}'));
+    final cipher = Uri.splitQueryString(join!.body)['params']!;
+    final plain = EapiCrypto.decrypt(
+      Uint8List.fromList([
+        for (var i = 0; i < cipher.length; i += 2) int.parse(cipher.substring(i, i + 2), radix: 16),
+      ]),
+    );
+    final body = jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>;
+    expect(
+      jsonDecode(body['header']! as String),
+      allOf(
+        containsPair('appver', '9.6.48'),
+        containsPair('versioncode', '9006048'),
+        containsPair('buildver', '261218215731'),
+      ),
+    );
   });
 
   test('主理人入房回执没有房间时以账号状态为准，仍未入房则给出脱敏回执', () async {
