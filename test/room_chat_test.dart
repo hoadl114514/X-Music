@@ -319,8 +319,9 @@ void main() {
             ]),
           );
           final body = jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>;
-          sent.add((jsonDecode(body['msgBody']! as String) as Map)['msg'] as String);
-          referred.add(body['referMsgId']);
+          final message = jsonDecode(body['msgBody']! as String) as Map<String, Object?>;
+          sent.add(message['msg']! as String);
+          referred.add(message['referMsgId']);
         }
         return http.Response.bytes(
           utf8.encode(

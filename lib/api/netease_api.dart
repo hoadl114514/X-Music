@@ -2201,14 +2201,12 @@ class NeteaseApi {
     await _roomRequest('middle/im/chatroom/send', {
       'chatroomId': chatId,
       'msgType': 0,
-      'referMsgId': ?referId,
-      'referId': ?referId,
       'clientExt': jsonEncode({
         'bizType': 'listenTogether',
         'ltType': follow ? 'FOLLOW_LISTEN' : 'MULTI_MATCH_SONG',
         'roomId': id,
       }),
-      'msgBody': jsonEncode({'msg': text, 'msgType': 0}),
+      'msgBody': jsonEncode({'msg': text, 'msgType': 0, 'referMsgId': ?referId}),
     });
   }
 
