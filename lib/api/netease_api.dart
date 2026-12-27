@@ -42,7 +42,6 @@ class NeteaseApi {
   /// [deviceId] 是本机保存的设备号，不传时每个实例随机一个。
   NeteaseApi({
     http.Client? client,
-    this.roomVerification,
     Map<String, String> cookies = const {},
     Random? random,
     String? deviceId,
@@ -52,9 +51,6 @@ class NeteaseApi {
        _deviceId = deviceId ?? ClientProfile.newDeviceId(random);
 
   static const _timeout = Duration(seconds: 15);
-
-  /// 由获授权的验证 SDK 按次提供，不保存或复用验证凭据。
-  final Future<String> Function()? roomVerification;
 
   final http.Client _client;
   final Random _random;
@@ -1867,10 +1863,10 @@ class NeteaseApi {
         path == '$_multi/room/create' ||
         path == '$_multi/match/ack' ||
         path == '$_multi/match/song/operate';
-    final verify = roomVerification;
-    if (write && verify != null) {
-      final token = await verify();
-      if (token.isEmpty) throw const ApiException('未完成网易易盾验证');
+    // 和关注共用按次获取的易盾凭据。多人房间要求在请求体中提交。
+    if (write) {
+      final token = await antiCheatToken();
+      if (token == null || token.isEmpty) throw const ApiException('未完成网易易盾验证，请稍后重试');
       body = {...body, 'checkToken': token};
     }
     final Map<String, Object?> response;

@@ -17,8 +17,12 @@ void main() {
     var attempts = 0;
     final paths = <String>[];
     final api = NeteaseApi(
-      roomVerification: () async => ++attempts == 3 ? '' : 'test-$attempts',
       client: MockClient((request) async {
+        if (request.url.host == 'ac.dun.163yun.com') {
+          attempts++;
+          if (attempts == 3) return http.Response('unavailable', 503);
+          return http.Response('null([200,123,"test-$attempts"])', 200);
+        }
         paths.add(request.url.path);
         return http.Response('{"code":200,"data":{"multiLtRoomSnapshot":{}}}', 200);
       }),
@@ -128,6 +132,9 @@ void main() {
     var played = 0;
     final f = await fakeServices(
       client: MockClient((req) async {
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
         final path = req.url.path;
         paths.add(path);
         final data = switch (path) {
