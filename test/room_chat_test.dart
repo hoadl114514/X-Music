@@ -265,4 +265,89 @@ void main() {
     expect([for (final t in fresh.tracks[false]!) t.id], [for (final id in queue) '$id']);
     expect(fresh.hasMore(false), isFalse);
   });
+
+  testWidgets('输入 @ 选人、长按头像 @、回复带引用，被 @ 时提醒', (tester) async {
+    final sent = <String>[];
+    final notices = <String>[];
+    final rows = <Map<String, Object?>>[
+      {'msgId': '1', 'sendTime': 10, 'sendUid': 7, 'nickname': '小七', 'body': '这首「好听」'},
+      {'msgId': '2', 'sendTime': 11, 'sendUid': 8, 'nickname': '阿八', 'body': '同意'},
+    ];
+    final api = NeteaseApi(
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('/chatroom/send')) {
+          final cipher = Uri.splitQueryString(req.body)['params']!;
+          final plain = EapiCrypto.decrypt(
+            Uint8List.fromList([
+              for (var i = 0; i < cipher.length; i += 2)
+                int.parse(cipher.substring(i, i + 2), radix: 16),
+            ]),
+          );
+          final body = jsonDecode(plain.split('-36cd479b6b5-')[1]) as Map<String, Object?>;
+          sent.add((jsonDecode(body['msgBody']! as String) as Map)['msg'] as String);
+        }
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'code': 200,
+              'data': {'records': rows},
+            }),
+          ),
+          200,
+        );
+      }),
+    );
+    final feed = RoomFeed(api, 'room', 9, notices.add)
+      ..chatId = '7'
+      ..myName = '我 自己';
+    addTearDown(feed.dispose);
+    await feed.refreshChat();
+    await tester.pumpWidget(
+      MaterialApp(
+        scaffoldMessengerKey: AppScope.messengerKey,
+        home: Scaffold(body: RoomPanel(feed: feed)),
+      ),
+    );
+    final field = find.byType(TextField);
+    String input() => tester.widget<TextField>(field).controller!.text;
+    Future<void> send() async {
+      await tester.pump();
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    // 候选按输入过滤，点选后补全。
+    await tester.enterText(field, '你好 @小');
+    await tester.pump();
+    expect(find.byKey(const ValueKey(8)), findsNothing);
+    await tester.tap(find.byKey(const ValueKey(7)));
+    await tester.pump();
+    expect(input(), '你好 @小七 ');
+    await send();
+    expect(sent.last, '你好 @小七');
+
+    await tester.longPress(find.byTooltip('查看阿八的主页'));
+    await tester.pump();
+    expect(input(), '@阿八 ');
+
+    await tester.tap(find.byTooltip('回复小七'));
+    await tester.pump();
+    expect(find.text('回复 小七：这首「好听」'), findsOneWidget);
+    await tester.enterText(field, '是啊');
+    await send();
+    expect(sent.last, '回复 @小七「这首『好听』」 是啊');
+    expect(feed.replyTo, isNull);
+    expect(find.text('小七：这首『好听』'), findsOneWidget);
+    expect(feed.messages.last.body, '是啊');
+
+    rows.addAll([
+      {'msgId': '3', 'sendTime': 20, 'sendUid': 7, 'nickname': '小七', 'body': '回复 @我 自己「是啊」 对吧'},
+      {'msgId': '4', 'sendTime': 21, 'sendUid': 8, 'nickname': '阿八', 'body': '@我 自己人 不是叫你'},
+    ]);
+    await feed.refreshChat();
+    expect(notices.last, '小七 回复了你：对吧');
+    expect(feed.messages.where(feed.mentionsMe).map((m) => m.id), ['3']);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

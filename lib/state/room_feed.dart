@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../api/netease_api.dart';
 import '../data/listen_room.dart';
+import '../data/models.dart';
 
 /// 每个多人房间单独持有聊天、待播和已播，退出后不复用。
 class RoomFeed extends ChangeNotifier {
@@ -55,6 +56,31 @@ class RoomFeed extends ChangeNotifier {
   bool _wantEarlier = false;
   int tab = 0;
   String draft = '';
+
+  /// 正在回复的消息，和草稿一样切换分页时保留。
+  RoomMessage? replyTo;
+
+  /// 自己的昵称，用来判断有没有人 @ 我。
+  String myName = '';
+
+  /// 房间成员，和聊天里出现过的人一起作为 @ 的候选。
+  List<SocialUser> members = const [];
+
+  bool mentionsMe(RoomMessage message) => message.uid != me && message.mentions(myName);
+
+  /// 可以 @ 的人：最近说过话的在前，然后是房间成员。
+  List<({int uid, String name, String? avatar})> get mentionable {
+    final seen = <int>{me, 0};
+    return [
+      for (final m in messages.reversed)
+        if (seen.add(m.uid))
+          if (_known(m) case final who when who.name != '听友')
+            (uid: m.uid, name: who.name, avatar: who.avatar),
+      for (final u in members)
+        if (seen.add(u.userId)) (uid: u.userId, name: u.nickname, avatar: u.avatarUrl),
+    ];
+  }
+
   String? olderError;
   final _pastCursors = <String>{};
   bool hasMore(bool played) => _cursor[played] != null;
@@ -67,14 +93,21 @@ class RoomFeed extends ChangeNotifier {
 
   /// 消息发送者的昵称和头像。消息里没带头像时用这个人其他消息里的，都没有就查一次个人资料。
   ({String name, String? avatar}) sender(RoomMessage message) {
-    final known = _people[message.uid];
-    final avatar = message.avatar ?? known?.avatar;
-    if (avatar == null && message.uid > 0 && _asked.add(message.uid)) {
+    final who = _known(message);
+    if (who.avatar == null && message.uid > 0 && _asked.add(message.uid)) {
       _lookups.add(message.uid);
       unawaited(_lookUp());
     }
+    return who;
+  }
+
+  ({String name, String? avatar}) _known(RoomMessage message) {
+    final known = _people[message.uid];
     final name = message.name.trim();
-    return (name: name.isEmpty || name == '听友' ? known?.name ?? '听友' : name, avatar: avatar);
+    return (
+      name: name.isEmpty || name == '听友' ? known?.name ?? '听友' : name,
+      avatar: message.avatar ?? known?.avatar,
+    );
   }
 
   /// 逐个查资料，不并发，避免一打开聊天就发出一批请求。
@@ -154,7 +187,16 @@ class RoomFeed extends ChangeNotifier {
       });
       if (!earlier) {
         final latest = added.where((m) => m.uid != me).lastOrNull;
-        if (!_first && latest != null) onMessage('${latest.name}：${latest.text}');
+        final mention = added.where(mentionsMe).lastOrNull;
+        if (_first) {
+          // 进房时的历史消息不提醒。
+        } else if (mention != null) {
+          onMessage(
+            '${sender(mention).name} ${mention.quote != null ? '回复了你' : '@ 了你'}：${mention.body}',
+          );
+        } else if (latest != null) {
+          onMessage('${latest.name}：${latest.body}');
+        }
         _first = false;
         chatError = null;
       }
@@ -297,11 +339,14 @@ class RoomFeed extends ChangeNotifier {
   final _local = <RoomMessage>[];
   int _localCount = 0;
 
+  String replyPrefix(RoomMessage message) =>
+      RoomMessage.replyPrefix(sender(message).name, message.body);
+
   /// 先把消息显示出来再发送，发送失败时撤下并抛出错误。
-  Future<void> send(String text) async {
+  Future<void> send(String text, {RoomMessage? replyTo}) async {
     if (_closed || chatId.isEmpty) throw const ApiException('聊天室尚未就绪');
-    final body = text.trim();
-    if (body.isEmpty) return;
+    if (text.trim().isEmpty) return;
+    final body = '${replyTo == null ? '' : replyPrefix(replyTo)}${text.trim()}';
     final now = DateTime.now().millisecondsSinceEpoch;
     final last = messages.lastOrNull?.time ?? 0;
     final message = RoomMessage({

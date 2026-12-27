@@ -179,6 +179,7 @@ class ListenTogether extends ChangeNotifier {
     _feed = RoomFeed(api, room.id, uid, _announce, follow: followInviter != null)
       ..tab = initialTab.clamp(0, 3)
       ..session = room.session
+      ..myName = account.profile!.nickname
       ..pushed = () => pushed;
     _enter(room.id, host: host || uid == room.creator, inviterId: followInviter ?? '$uid');
     final feed = _feed!;
@@ -210,6 +211,7 @@ class ListenTogether extends ChangeNotifier {
       _im.start(room.chatId, _me?.nickname ?? '');
     }
     _setMembers(room.users);
+    feed.members = room.users;
     if (room.online > 0) {
       _online = room.online;
     } else if (feed.follow) {

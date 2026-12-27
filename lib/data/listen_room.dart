@@ -44,26 +44,61 @@ class RoomMessage {
     final rawBody = row['body'];
     final content = decodeRoomMap(rawBody);
     avatar = _avatar(row['avatarUrl']) ?? _avatar(ext['avatarUrl']);
-    final body = decodeRoomMap(row['imChatRoomMsgBody'] ?? ext['imChatRoomMsgBody']);
+    final rich = decodeRoomMap(row['imChatRoomMsgBody'] ?? ext['imChatRoomMsgBody']);
     time = roomNumber(row['sendTime'] ?? ext['serverSeq']);
     uid = roomNumber(row['sendUid'] ?? row['fromUserId'] ?? ext['userId']);
     name = '${row['nickname'] ?? ext['nickname'] ?? '听友'}';
     text = [
-      body['mainStateText'],
-      body['text'],
-      body['msg'],
+      rich['mainStateText'],
+      rich['text'],
+      rich['msg'],
       content['msg'],
       content['text'],
       row['text'],
       if (content.isEmpty && rawBody is String && !rawBody.trimLeft().startsWith('{')) rawBody,
     ].whereType<String>().map((s) => s.trim()).firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    final reply = _replyPattern.firstMatch(text);
+    quote = reply == null ? null : (name: reply[1]!, text: reply[2]!);
+    body = reply == null ? text : reply[3]!;
     id = '${ext['msgId'] ?? row['msgId'] ?? ext['serverSeq'] ?? '$uid-$time-$text'}';
   }
+
+  /// 回复用普通文字表示，官方客户端里也能看懂：`回复 @昵称「原文」 内容`。
+  static final _replyPattern = RegExp(r'^回复 @([^「」]+)「([^「」]*)」\s*(.+)$', dotAll: true);
+
+  /// 回复消息的开头。原文截短，免得占掉太多字数。
+  static String replyPrefix(String name, String text) {
+    String clean(String s, int max) {
+      final line = s
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .replaceAll('「', '『')
+          .replaceAll('」', '』')
+          .trim();
+      final chars = line.runes;
+      return chars.length > max ? '${String.fromCharCodes(chars.take(max))}…' : line;
+    }
+
+    return '回复 @${clean(name, 30)}「${clean(text, 40)}」 ';
+  }
+
+  /// 有没有 @ 到昵称为 [nickname] 的人，回复也算。
+  bool mentions(String nickname) =>
+      nickname.isNotEmpty &&
+      RegExp('@${RegExp.escape(nickname)}(?=\\s|\$|[「，。！？,.!?:：@])').hasMatch(text);
+
   late final String id;
   late final int uid;
   late final int time;
   late final String name;
+
+  /// 服务端里的完整文字。
   late final String text;
+
+  /// 去掉回复开头后的正文，不是回复时等于 [text]。
+  late final String body;
+
+  /// 回复的是谁的哪句话。
+  late final ({String name, String text})? quote;
   late final String? avatar;
 }
 
