@@ -63,18 +63,24 @@ Future<void> _run(BuildContext context, Future<void> Function() action) async {
   }
 }
 
+/// 构建时用 `--dart-define=BUILD=` 传入的提交号，反馈问题时能看出装的是哪一版。
+const _build = String.fromEnvironment('BUILD');
+const _buildLine = _build == '' ? '' : '\n安装包：$_build';
+
 /// 服务端没说明原因的入房失败：显示脱敏后的回执，方便复制反馈。
 Future<void> _showJoinFailure(BuildContext context, RoomJoinException error) => showDialog<void>(
   context: context,
   builder: (context) => AlertDialog(
     scrollable: true,
     title: const Text('没能进入房间'),
-    content: Text('${error.message}\n\n${error.detail}'),
+    content: Text('${error.message}\n\n${error.detail}$_buildLine'),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('关闭')),
       FilledButton(
         onPressed: () async {
-          await Clipboard.setData(ClipboardData(text: '${error.message}\n${error.detail}'));
+          await Clipboard.setData(
+            ClipboardData(text: '${error.message}\n${error.detail}$_buildLine'),
+          );
           AppScope.toast('已复制');
           if (context.mounted) Navigator.pop(context);
         },

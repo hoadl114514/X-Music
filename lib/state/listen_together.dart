@@ -102,7 +102,7 @@ class ListenTogether extends ChangeNotifier {
       _pendingTypes.clear();
       final feed = _feed;
       if (types.contains(-1)) {
-        unawaited(refresh());
+        unawaited(feed != null && appHidden.value ? _pull() : refresh());
       } else if (feed == null) {
         if (types.any((t) => t != 20000 && t != 20001)) {
           unawaited(_refreshMembers(ending: types.contains(20003)));
@@ -113,8 +113,11 @@ class ListenTogether extends ChangeNotifier {
           // 在后台时不取聊天，回到前台会刷新一次。
           if (!appHidden.value) unawaited(feed.refreshChat());
         }
-        if (types.any((t) => t != 0)) unawaited(_pull());
-        if (types.contains(30000) || types.contains(30008) || types.contains(40301)) {
+        // 房间放什么由主理人自己决定，在后台时不用跟着推送反复读。
+        if (!(hosting && appHidden.value) && types.any((t) => t != 0)) unawaited(_pull());
+        if (appHidden.value) {
+          // 待播等回到前台再刷新。
+        } else if (types.contains(30000) || types.contains(30008) || types.contains(40301)) {
           unawaited(feed.refreshTracks(false, force: true));
         }
       }
@@ -132,7 +135,7 @@ class ListenTogether extends ChangeNotifier {
         _awaiting--;
       } else if (_failures > 0 && _failures <= _awaitPolls) {
         // 上次没读到，5 秒后就再试，不等满 15 秒。
-      } else if (_polls++ % 3 != 0) {
+      } else if (_polls++ % (hosting ? 12 : 3) != 0) {
         return;
       }
       _refreshedAt = DateTime.now();
@@ -254,7 +257,7 @@ class ListenTogether extends ChangeNotifier {
     final feed = _feed;
     if (feed == null) return;
     if (room.closed || room.id != feed.id) {
-      if (++_absent >= 2 || room.closed) _exit(reason: '房间已结束');
+      if (++_absent >= 2 || room.closed) _exit(reason: '房间已结束', release: true);
       return;
     }
     _absent = 0;
@@ -350,9 +353,11 @@ class ListenTogether extends ChangeNotifier {
   /// 连续几次读到房间和本地不一致。第一次可能是读早了，过 2 秒再读一次，还不一致就补报。
   int _drift = 0;
 
-  /// 连续补报了几次。补报也没用时不再紧追着报，等平时的定时检查。
+  /// 连续补报了几次。报了 [_repairLimit] 次还没用，说明服务端不接受，
+  /// 之后每读到 [_slowRepair] 次不一致才再报一次，不然会一直发请求，很费电。
   int _repairs = 0;
   static const _repairLimit = 3;
+  static const _slowRepair = 12;
   Timer? _verify;
 
   /// 服务端确认收到的歌。和本地不同时，下一次上报改成切歌。
@@ -382,7 +387,7 @@ class ListenTogether extends ChangeNotifier {
       _drift = _repairs = 0;
       return;
     }
-    if (++_drift < 2) {
+    if (++_drift < (_repairs < _repairLimit ? 2 : _slowRepair)) {
       if (_repairs < _repairLimit) _verifySoon();
       return;
     }
@@ -767,7 +772,18 @@ class ListenTogether extends ChangeNotifier {
     _heartbeat = Timer(_beatEvery, () => unawaited(_sendHeartbeat()));
   }
 
-  void _exit({String? reason}) {
+  /// [release] 表示房间已经结束：还要告诉服务端离开，
+  /// 不然账号会一直挂在这个房间里，进不了别的主理人房。
+  void _exit({String? reason, bool release = false}) {
+    if (release) {
+      if (_feed case final feed? when feed.follow) {
+        unawaited(
+          api.exitFollow(feed.id, feed.session, feed.heard).catchError((Object _) {
+            // 退不掉也没关系，下次进房时会再退一次。
+          }),
+        );
+      }
+    }
     player.removeListener(_onPlayer);
     player.removeListener(_onRoomPlayer);
     if (_feed != null) player.unlockControls();
@@ -841,7 +857,10 @@ class ListenTogether extends ChangeNotifier {
         ? 'SEEK'
         : null;
     _remember();
-    if (command != null) _remote = null;
+    if (command != null) {
+      _remote = null;
+      _drift = _repairs = 0;
+    }
     if (command != null || !listEquals(player.queue.map((s) => s.id).toList(), _lastQueue)) {
       unawaited(_reportChange(command, former: former));
     }
@@ -970,7 +989,7 @@ class ListenTogether extends ChangeNotifier {
           // 不等心跳和歌单，免得网络慢时挡住下一次切歌。
           unawaited(_sendHeartbeat());
           if (!appHidden.value) unawaited(feed.refreshTracks(false));
-          _verifySoon();
+          if (_repairs < _repairLimit) _verifySoon();
         }
         return;
       } catch (e) {
@@ -978,7 +997,7 @@ class ListenTogether extends ChangeNotifier {
         final retry = e is ApiException && e.network && attempt < 2;
         if (!retry) {
           _announce('播放同步失败：$e');
-          _verifySoon();
+          if (_repairs < _repairLimit) _verifySoon();
           return;
         }
         await Future<void>.delayed(Duration(seconds: attempt == 0 ? 1 : 3));
@@ -1014,7 +1033,7 @@ class ListenTogether extends ChangeNotifier {
         }
         if (_feed != feed) return;
         if (beat.closed) {
-          _exit(reason: '房间已结束');
+          _exit(reason: '房间已结束', release: true);
           return;
         }
         if (beat.every case final every?) _beatEvery = every;
@@ -1043,7 +1062,7 @@ class ListenTogether extends ChangeNotifier {
           final gone = await _confirmGone(feed);
           if (_feed != feed) return;
           if (gone) {
-            _exit(reason: feed.follow ? '主理人房间已结束，或你已离开房间' : '房间已失效，请重新加入');
+            _exit(reason: feed.follow ? '主理人房间已结束，或你已离开房间' : '房间已失效，请重新加入', release: true);
             return;
           }
         }

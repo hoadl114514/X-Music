@@ -219,6 +219,7 @@ void main() {
     var room = <String, Object?>{'songId': 0};
     var offline = false;
     var ignored = 0;
+    var ended = false;
     final f = await fakeServices(
       client: MockClient((req) async {
         final path = req.url.path;
@@ -254,7 +255,7 @@ void main() {
             'code': 200,
             'profile': {'userId': 9, 'nickname': '我'},
             'data': {
-              'roomInfo': {'roomId': 'fl_1', 'chatRoomId': 7, 'creatorId': 9},
+              'roomInfo': {'roomId': 'fl_1', 'chatRoomId': 7, 'creatorId': 9, 'roomEnd': ended},
               'roomPrivilege': {'relatedUniqueId': 's1'},
               if (path.endsWith('/wait/page')) 'playingSong': room,
             },
@@ -374,6 +375,31 @@ void main() {
     expect(player.current!.id, isNot('14'));
     expect('${room['songId']}', player.current!.id);
     expect(writes().map((w) => w.$2['operate']), ['GOTO', 'GOTO']);
+
+    // 服务端一直不接受：补报几次后放慢，不在后台反复发请求。
+    appHidden.value = true;
+    addTearDown(() => appHidden.value = false);
+    ignored = 1 << 30;
+    sent.clear();
+    await player.next();
+    for (var i = 0; i < 300; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(writes().length, inInclusiveRange(2, 5));
+    expect(sent.length, lessThan(60), reason: '五分钟里的全部请求，包括心跳');
+    appHidden.value = false;
+
+    // 房间被服务端结束时主动退房，账号不会挂在里面。
+    ended = true;
+    sent.clear();
+    await listen.pullNow();
+    await settle();
+    expect(listen.active, isFalse);
+    expect(sent.map((r) => r.$1), contains('room/exit'));
+    ended = false;
+    ignored = 0;
+    await listen.createFollow('我的房间');
+    await settle();
 
     await player.pause();
     await settle();
