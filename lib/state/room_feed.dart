@@ -60,6 +60,48 @@ class RoomFeed extends ChangeNotifier {
   bool hasMore(bool played) => _cursor[played] != null;
   bool loading(bool played) => _loading.contains(played);
 
+  final _people = <int, ({String name, String? avatar})>{};
+  final _asked = <int>{};
+  final _lookups = <int>[];
+  bool _lookingUp = false;
+
+  /// 消息发送者的昵称和头像。消息里没带头像时用这个人其他消息里的，都没有就查一次个人资料。
+  ({String name, String? avatar}) sender(RoomMessage message) {
+    final known = _people[message.uid];
+    final avatar = message.avatar ?? known?.avatar;
+    if (avatar == null && message.uid > 0 && _asked.add(message.uid)) {
+      _lookups.add(message.uid);
+      unawaited(_lookUp());
+    }
+    final name = message.name.trim();
+    return (name: name.isEmpty || name == '听友' ? known?.name ?? '听友' : name, avatar: avatar);
+  }
+
+  /// 逐个查资料，不并发，避免一打开聊天就发出一批请求。
+  Future<void> _lookUp() async {
+    if (_lookingUp) return;
+    _lookingUp = true;
+    try {
+      while (_lookups.isNotEmpty && !_closed) {
+        final uid = _lookups.removeAt(0);
+        try {
+          final user = await api.userDetail(uid);
+          if (_closed) return;
+          _people[uid] = (
+            name: user.nickname.isEmpty ? '听友' : user.nickname,
+            avatar: user.avatarUrl,
+          );
+          notifyListeners();
+        } on ApiException catch (e) {
+          // 被风控时停下，其余的人显示昵称首字。
+          if (e.riskControl) _lookups.clear();
+        }
+      }
+    } finally {
+      _lookingUp = false;
+    }
+  }
+
   Future<void> refreshChat({bool earlier = false}) async {
     if (_closed || (earlier && _older == null)) return;
     if (_fetching) {
@@ -95,6 +137,9 @@ class RoomFeed extends ChangeNotifier {
       final known = messages.map((m) => m.id).toSet();
       final added = result.messages.where((m) => known.add(m.id)).toList();
       messages.addAll(added);
+      for (final m in added) {
+        if (m.avatar != null) _people[m.uid] = (name: m.name, avatar: m.avatar);
+      }
       messages.sort((a, b) {
         final order = a.time.compareTo(b.time);
         return order == 0 ? a.id.compareTo(b.id) : order;

@@ -7,6 +7,7 @@ import '../app/app.dart';
 import '../data/listen_room.dart';
 import '../state/room_feed.dart';
 import '../widgets/retry_image.dart';
+import 'music/nav.dart';
 
 class RoomChat extends StatefulWidget {
   const RoomChat({super.key, required this.feed});
@@ -112,6 +113,11 @@ class _RoomChatState extends State<RoomChat> {
                     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     itemCount: count + 1,
+                    // 来新消息时按 id 找回原来的气泡，正在选的文字不会丢。
+                    findChildIndexCallback: (key) {
+                      final i = messages.indexWhere((m) => ValueKey(m.id) == key);
+                      return i < 0 || i >= count ? null : count - i - 1;
+                    },
                     itemBuilder: (context, index) {
                       if (index == count) {
                         return Center(
@@ -143,6 +149,7 @@ class _RoomChatState extends State<RoomChat> {
                       return _Bubble(
                         key: ValueKey(message.id),
                         message: message,
+                        sender: feed.sender(message),
                         mine: message.uid == feed.me,
                         showTime: previous == null || message.time - previous.time >= 300000,
                       );
@@ -217,8 +224,15 @@ class _RoomChatState extends State<RoomChat> {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({super.key, required this.message, required this.mine, required this.showTime});
+  const _Bubble({
+    super.key,
+    required this.message,
+    required this.sender,
+    required this.mine,
+    required this.showTime,
+  });
   final RoomMessage message;
+  final ({String name, String? avatar}) sender;
   final bool mine;
   final bool showTime;
 
@@ -226,11 +240,12 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final avatar = message.avatar;
     final time = DateTime.fromMillisecondsSinceEpoch(message.time);
     final local = MaterialLocalizations.of(context);
     final today = DateUtils.isSameDay(time, DateTime.now());
-    final name = message.name.trim().isEmpty ? '听友' : message.name;
+    final name = sender.name;
+    final fg = mine ? scheme.onPrimary : scheme.onSurface;
+    final avatar = _Avatar(uid: message.uid, name: name, url: sender.avatar);
     return Column(
       children: [
         if (showTime && message.time > 0)
@@ -250,15 +265,7 @@ class _Bubble extends StatelessWidget {
             mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (!mine) ...[
-                CircleAvatar(
-                  radius: 17,
-                  foregroundImage: avatar == null ? null : RetryNetworkImage(avatar),
-                  onForegroundImageError: avatar == null ? null : (_, _) {},
-                  child: Text(name.characters.first, style: theme.textTheme.labelMedium),
-                ),
-                const SizedBox(width: 9),
-              ],
+              if (!mine) ...[avatar, const SizedBox(width: 9)],
               Flexible(
                 child: Column(
                   crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -275,39 +282,74 @@ class _Bubble extends StatelessWidget {
                           ),
                         ),
                       ),
-                    GestureDetector(
-                      onLongPress: () async {
-                        await Clipboard.setData(ClipboardData(text: message.text));
-                        AppScope.toast('已复制消息');
-                      },
-                      child: Container(
-                        constraints: BoxConstraints(
-                          maxWidth: MediaQuery.sizeOf(context).width * 0.73,
+                    Container(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width * 0.73,
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: mine ? scheme.primary : scheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(18).copyWith(
+                          topLeft: Radius.circular(mine ? 18 : 4),
+                          topRight: Radius.circular(mine ? 4 : 18),
                         ),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: mine ? scheme.primary : scheme.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(18).copyWith(
-                            topLeft: Radius.circular(mine ? 18 : 4),
-                            topRight: Radius.circular(mine ? 4 : 18),
-                          ),
-                        ),
-                        child: Text(
-                          message.text,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            color: mine ? scheme.onPrimary : scheme.onSurface,
-                            height: 1.38,
-                          ),
-                        ),
+                      ),
+                      // 长按（电脑上拖动）可以只选一部分文字，菜单里也能直接复制整条。
+                      child: SelectableText(
+                        message.text,
+                        selectionColor: fg.withValues(alpha: 0.28),
+                        contextMenuBuilder: (context, state) =>
+                            AdaptiveTextSelectionToolbar.buttonItems(
+                              anchors: state.contextMenuAnchors,
+                              buttonItems: [
+                                ...state.contextMenuButtonItems,
+                                ContextMenuButtonItem(
+                                  label: '复制整条',
+                                  onPressed: () {
+                                    state.hideToolbar();
+                                    unawaited(Clipboard.setData(ClipboardData(text: message.text)));
+                                    AppScope.toast('已复制消息');
+                                  },
+                                ),
+                              ],
+                            ),
+                        style: theme.textTheme.bodyLarge?.copyWith(color: fg, height: 1.38),
                       ),
                     ),
                   ],
                 ),
               ),
+              if (mine) ...[const SizedBox(width: 9), avatar],
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 消息旁的头像，点了打开这个人的主页。没有图时显示昵称首字。
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.uid, required this.name, required this.url});
+  final int uid;
+  final String name;
+  final String? url;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = this.url;
+    return Tooltip(
+      message: '查看$name的主页',
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: uid > 0 ? () => openUser(context, uid, name: name) : null,
+        child: CircleAvatar(
+          radius: 19,
+          foregroundImage: url == null ? null : retryImage(url),
+          onForegroundImageError: url == null ? null : (_, _) {},
+          child: Text(name.characters.first, style: Theme.of(context).textTheme.labelMedium),
+        ),
+      ),
     );
   }
 }

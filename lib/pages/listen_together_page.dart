@@ -880,13 +880,22 @@ class _Member extends StatelessWidget {
       width: 64,
       child: Column(
         children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: scheme.secondaryContainer,
-            foregroundImage: url == null ? null : retryImage(url),
-            child: Text(
-              user.nickname.isEmpty ? '?' : user.nickname.characters.first,
-              style: TextStyle(color: scheme.onSecondaryContainer),
+          Tooltip(
+            message: '查看${user.nickname}的主页',
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: user.userId > 0
+                  ? () => openUser(context, user.userId, name: user.nickname)
+                  : null,
+              child: CircleAvatar(
+                radius: 28,
+                backgroundColor: scheme.secondaryContainer,
+                foregroundImage: url == null ? null : retryImage(url),
+                child: Text(
+                  user.nickname.isEmpty ? '?' : user.nickname.characters.first,
+                  style: TextStyle(color: scheme.onSecondaryContainer),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 6),

@@ -5,8 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:netease_client/api/netease_api.dart';
+import 'package:netease_client/app/app.dart';
 import 'package:netease_client/pages/room_panel.dart';
+import 'package:netease_client/pages/user/user_page.dart';
+import 'package:netease_client/state/account_controller.dart';
+import 'package:netease_client/state/player_controller.dart';
 import 'package:netease_client/state/room_feed.dart';
+
+import 'support/fakes.dart';
 
 void main() {
   testWidgets('多人聊天向上分页、去重，切换标签保留草稿', (tester) async {
@@ -49,5 +55,78 @@ void main() {
     await tester.tap(find.text('聊天'));
     await tester.pumpAndSettle();
     expect(find.text('没发完'), findsOneWidget);
+  });
+
+  testWidgets('聊天显示双方头像，点头像进个人主页，消息可以选择文字', (tester) async {
+    final details = <String>[];
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        final path = req.url.path;
+        if (path.contains('/user/detail/')) details.add(path.split('/').last);
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'code': 200,
+              'profile': {
+                'userId': 7,
+                'nickname': '小七',
+                'avatarUrl': 'http://p1.music.126.net/7.jpg',
+              },
+              'data': {
+                'records': [
+                  {'msgId': '1', 'sendTime': 10, 'sendUid': 7, 'body': '没带头像'},
+                  {'msgId': '2', 'sendTime': 11, 'sendUid': 7, 'body': '又一条'},
+                  {
+                    'msgId': '3',
+                    'sendTime': 20,
+                    'sendUid': 9,
+                    'nickname': '我',
+                    'avatarUrl': 'http://p1.music.126.net/9.jpg',
+                    'body': '自己的消息',
+                  },
+                ],
+              },
+            }),
+          ),
+          200,
+        );
+      }),
+    );
+    final feed = RoomFeed(f.services.api, 'room', 9, (_) {})..chatId = '7';
+    addTearDown(feed.dispose);
+    await feed.refreshChat();
+    await tester.pumpWidget(
+      AppScope(
+        services: f.services,
+        child: AccountScope(
+          controller: f.services.account,
+          child: PlayerScope(
+            controller: f.services.player,
+            child: MaterialApp(
+              scaffoldMessengerKey: AppScope.messengerKey,
+              home: Scaffold(body: RoomPanel(feed: feed)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    // 同一个人只查一次资料，自己的消息自带头像不用查。
+    expect(details, ['7']);
+    expect(feed.sender(feed.messages.first).avatar, 'https://p1.music.126.net/7.jpg');
+    expect(feed.messages.last.avatar, 'https://p1.music.126.net/9.jpg');
+    expect(find.byType(CircleAvatar), findsNWidgets(3));
+    expect(find.text('小七'), findsNWidgets(2));
+    expect(find.widgetWithText(SelectableText, '自己的消息'), findsOneWidget);
+    await tester.longPress(find.text('没带头像'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('复制整条'), findsOneWidget);
+    await tester.tap(find.byTooltip('查看小七的主页').first);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.widget<UserPage>(find.byType(UserPage)).userId, 7);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
   });
 }

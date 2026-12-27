@@ -30,13 +30,20 @@ class RoomTrack {
   late final String requester;
 }
 
+/// 头像地址。网易云常给 http 地址，统一换成 https；不是网址时返回 null。
+String? _avatar(Object? value) {
+  if (value is! String) return null;
+  final url = value.trim();
+  if (url.startsWith('http://')) return 'https://${url.substring(7)}';
+  return url.startsWith('https://') ? url : null;
+}
+
 class RoomMessage {
   RoomMessage(RoomData row) {
     final ext = decodeRoomMap(row['serverExt']);
     final rawBody = row['body'];
     final content = decodeRoomMap(rawBody);
-    final image = row['avatarUrl'] ?? ext['avatarUrl'];
-    avatar = image is String && image.startsWith('https://') ? image : null;
+    avatar = _avatar(row['avatarUrl']) ?? _avatar(ext['avatarUrl']);
     final body = decodeRoomMap(row['imChatRoomMsgBody'] ?? ext['imChatRoomMsgBody']);
     time = roomNumber(row['sendTime'] ?? ext['serverSeq']);
     uid = roomNumber(row['sendUid'] ?? row['fromUserId'] ?? ext['userId']);
@@ -137,7 +144,7 @@ class MultiRoom {
         SocialUser(
           userId: roomNumber(user['uid'] ?? user['userId']),
           nickname: '${user['nickname'] ?? '听友'}',
-          avatarUrl: (user['avatarUrl'] ?? user['avatar'])?.toString(),
+          avatarUrl: _avatar(user['avatarUrl']) ?? _avatar(user['avatar']),
         ),
     ];
     final play = roomMap(snapshot['roomPlaySongInfo'] ?? data['roomPlaySongInfo']);
