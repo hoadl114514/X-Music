@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -216,6 +217,8 @@ void main() {
     var ok = false;
     // 服务端记着的房间状态。
     var room = <String, Object?>{'songId': 0};
+    var offline = false;
+    var ignored = 0;
     final f = await fakeServices(
       client: MockClient((req) async {
         final path = req.url.path;
@@ -236,7 +239,8 @@ void main() {
         if (path.endsWith('/create/room') && !ok) {
           return http.Response('{"code":200,"data":{"hintType":"NO_PRIVILEGE"}}', 200);
         }
-        if (path.endsWith('/song/operate')) {
+        if (offline && path.contains('/follow/')) throw http.ClientException('断网');
+        if (path.endsWith('/song/operate') && ignored-- <= 0) {
           final info = jsonDecode(body['playInfo']! as String) as Map<String, Object?>;
           room = {
             'songId': info['playingSongId'],
@@ -332,6 +336,47 @@ void main() {
     expect(room['songId'], 13);
     expect(room['operateSeq'], 10, reason: '序号接着房间的往上加');
 
+    // 歌还没加载完就先告诉房间，不让听众停在上一首。
+    final gate = f.engine.loadGate = Completer<void>();
+    sent.clear();
+    unawaited(player.previous());
+    await settle();
+    expect(player.isLoading, isTrue);
+    expect(player.current!.id, '12');
+    expect(writes().single.$2, containsPair('operate', 'GOTO'));
+    expect(room['songId'], 12);
+    f.engine.loadGate = null;
+    gate.complete();
+    await settle();
+    expect(player.isLoading, isFalse);
+    expect(writes(), hasLength(1), reason: '加载完不重复切歌');
+
+    // 断网时切歌自动重试；服务端说成功却没换歌时，几秒内补报。
+    offline = true;
+    sent.clear();
+    await player.next();
+    await settle();
+    expect(room['songId'], 12);
+    offline = false;
+    await tester.pump(const Duration(seconds: 1));
+    await settle();
+    expect(player.current!.id, '14', reason: '点了下一首播放的歌');
+    expect(room['songId'], 14);
+
+    ignored = 1;
+    sent.clear();
+    await player.previous();
+    await settle();
+    expect(room['songId'], 14);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(player.current!.id, isNot('14'));
+    expect('${room['songId']}', player.current!.id);
+    expect(writes().map((w) => w.$2['operate']), ['GOTO', 'GOTO']);
+
+    await player.pause();
+    await settle();
     await listen.leave();
     expect(sent.last.$1, 'room/exit');
     expect(sent.last.$2['uniqueId'], 's1');

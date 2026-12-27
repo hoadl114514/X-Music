@@ -343,11 +343,32 @@ class ListenTogether extends ChangeNotifier {
     }
     _remember();
     _lastQueue = [for (final s in player.queue) s.id];
+    _hostSong = player.current?.id;
     await _reportChange(player.isPlaying ? 'PLAY' : 'PAUSE');
   }
 
-  /// 连续两次读到房间和本地不一致，说明有操作没报上去，再报一次。
+  /// 连续几次读到房间和本地不一致。第一次可能是读早了，过 2 秒再读一次，还不一致就补报。
   int _drift = 0;
+
+  /// 连续补报了几次。补报也没用时不再紧追着报，等平时的定时检查。
+  int _repairs = 0;
+  static const _repairLimit = 3;
+  Timer? _verify;
+
+  /// 服务端确认收到的歌。和本地不同时，下一次上报改成切歌。
+  String? _hostSong;
+
+  /// 切歌后开始加载的时间，加载完用来判断要不要重新对一次进度。
+  DateTime? _loadingSince;
+
+  /// 上报之后过一会儿读一次房间，确认服务端真的切过去了。
+  void _verifySoon() {
+    _verify?.cancel();
+    final generation = _generation;
+    _verify = Timer(const Duration(seconds: 2), () {
+      if (generation == _generation) unawaited(_pull());
+    });
+  }
 
   void _checkHost(RoomFeed feed, MultiRoom room) {
     final song = player.current;
@@ -358,19 +379,26 @@ class ListenTogether extends ChangeNotifier {
     feed.sequence = '${max(known, roomNumber(room.sequence))}';
     if (song == null || _inFlight > 0 || player.isLoading) return;
     if (room.songId == song.id && room.playing == player.isPlaying) {
-      _drift = 0;
-    } else if (++_drift >= 2) {
-      _drift = 0;
-      unawaited(
-        _reportChange(
-          room.songId != song.id
-              ? 'GOTO'
-              : player.isPlaying
-              ? 'PLAY'
-              : 'PAUSE',
-        ),
-      );
+      _drift = _repairs = 0;
+      return;
     }
+    if (++_drift < 2) {
+      if (_repairs < _repairLimit) _verifySoon();
+      return;
+    }
+    _drift = 0;
+    final behind = room.songId != song.id;
+    if (++_repairs == _repairLimit && behind) _announce('切歌没有同步到房间，正在重试');
+    if (behind) _hostSong = null;
+    unawaited(
+      _reportChange(
+        behind
+            ? 'GOTO'
+            : player.isPlaying
+            ? 'PLAY'
+            : 'PAUSE',
+      ),
+    );
   }
 
   /// 照房间切歌、对进度和播放状态。本地暂停后，只有房间的播放状态或歌曲变了才强制恢复。
@@ -666,7 +694,9 @@ class ListenTogether extends ChangeNotifier {
     unawaited(RoomIm.holdWifi(true));
     _host = host;
     _inviterId = inviterId;
-    _seq = _listSeq = _drift = 0;
+    _seq = _listSeq = _drift = _repairs = 0;
+    _hostSong = null;
+    _loadingSince = null;
     _version = 0;
     _sent.clear();
     _seen = null;
@@ -745,6 +775,7 @@ class ListenTogether extends ChangeNotifier {
     _poll?.cancel();
     _heartbeat?.cancel();
     _beatRetry?.cancel();
+    _verify?.cancel();
     _beating = false;
     _beatWarning = null;
     _missedBeats = 0;
@@ -779,21 +810,34 @@ class ListenTogether extends ChangeNotifier {
   ///
   /// 加载中的变化先不记：等这首加载完再和切歌前的状态比，不然加载中记下了新歌，
   /// 加载完就认不出换过歌，房间收不到 GOTO。
+  ///
+  /// 主理人房例外：和官方一样，切歌时立即上报，不等加载，不然网络慢时听众一直停在上一首。
   void _onPlayer() {
     if (_roomId == null) return;
     if (Zone.current[_origin] == true) {
       _remember();
       return;
     }
-    if (player.isLoading) return;
     final song = player.current?.id;
-    final playing = player.isPlaying;
     final former = _lastSongId;
+    if (player.isLoading) {
+      if (!hosting || song == former) return;
+      _loadingSince = DateTime.now();
+    }
+    final playing = player.isPlaying;
+    // 加载花了一会儿：听众已经先放起来了，按实际进度再对一次。
+    var late = false;
+    if (!player.isLoading) {
+      if (_loadingSince case final since?) {
+        late = DateTime.now().difference(since) > const Duration(seconds: 1);
+      }
+      _loadingSince = null;
+    }
     final command = song != former
         ? 'GOTO'
         : playing != _lastPlaying
         ? (playing ? 'PLAY' : 'PAUSE')
-        : _jumped()
+        : late || _jumped()
         ? 'SEEK'
         : null;
     _remember();
@@ -878,18 +922,7 @@ class ListenTogether extends ChangeNotifier {
     final song = player.current;
     if (id == null || song == null) return;
     if (_feed case final feed? when hosting) {
-      try {
-        await api.followOperate(
-          id,
-          command == 'SEEK' ? 'PROGRESS' : command,
-          song.id,
-          _hostState(feed),
-        );
-        feed.sequence = '$_seq';
-        if (_roomId == id && command == 'GOTO') await _sendHeartbeat();
-      } catch (e) {
-        if (_roomId == id) _announce('播放同步失败：$e');
-      }
+      await _reportHost(feed, command);
       return;
     }
     former ??= _lastSongId;
@@ -913,6 +946,44 @@ class ListenTogether extends ChangeNotifier {
       if (_roomId == id) _announce('播放同步失败，请重新同步');
     } finally {
       if (_roomId == id) _localAt = DateTime.now();
+    }
+  }
+
+  /// 主理人的操作。断网时隔 1 秒、3 秒重试，期间又有新操作就让后面那次报。
+  Future<void> _reportHost(RoomFeed feed, String command) async {
+    for (var attempt = 0; ; attempt++) {
+      final song = player.current;
+      if (song == null || _feed != feed) return;
+      final moved = song.id != _hostSong;
+      // 上次切歌没报上时，这次不管是什么操作都先让房间换到当前这首。
+      final operate = moved
+          ? 'GOTO'
+          : command == 'GOTO' || command == 'SEEK'
+          ? 'PROGRESS'
+          : command;
+      try {
+        await api.followOperate(feed.id, operate, song.id, _hostState(feed));
+        if (_feed != feed) return;
+        feed.sequence = '${max(_seq, roomNumber(feed.sequence))}';
+        _hostSong = song.id;
+        if (moved) {
+          // 不等心跳和歌单，免得网络慢时挡住下一次切歌。
+          unawaited(_sendHeartbeat());
+          if (!appHidden.value) unawaited(feed.refreshTracks(false));
+          _verifySoon();
+        }
+        return;
+      } catch (e) {
+        if (_feed != feed) return;
+        final retry = e is ApiException && e.network && attempt < 2;
+        if (!retry) {
+          _announce('播放同步失败：$e');
+          _verifySoon();
+          return;
+        }
+        await Future<void>.delayed(Duration(seconds: attempt == 0 ? 1 : 3));
+        if (_feed != feed || _inFlight > 1) return;
+      }
     }
   }
 
@@ -949,10 +1020,12 @@ class ListenTogether extends ChangeNotifier {
         if (beat.every case final every?) _beatEvery = every;
         // 心跳回执带着房间当前的歌：和本地不一致说明漏了推送，立即读一次状态。
         final song = beat.songId;
-        final missed =
-            !hosting &&
-            ((song != null && song != player.current?.id) ||
-                beat.sequence > roomNumber(feed.sequence));
+        final behind = song != null && song != player.current?.id;
+        final missed = behind || (!hosting && beat.sequence > roomNumber(feed.sequence));
+        // 主理人的操作序号要接着服务端的往上加，太小的会被当成旧操作。
+        if (hosting && beat.sequence > roomNumber(feed.sequence)) {
+          feed.sequence = '${beat.sequence}';
+        }
         if (missed && !_polling) unawaited(_pull());
         _missedBeats = 0;
         if (_beatWarning != null) {

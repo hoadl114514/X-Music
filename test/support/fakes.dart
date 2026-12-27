@@ -37,6 +37,9 @@ class FakeEngine implements AudioEngine {
   /// 接下来这么多次 load 直接失败（模拟 Source error）。
   int failLoads = 0;
 
+  /// 不为 null 时 load 等它完成（模拟网络慢）。
+  Completer<void>? loadGate;
+
   /// [rebuild] 调用次数。
   int rebuilds = 0;
 
@@ -58,6 +61,7 @@ class FakeEngine implements AudioEngine {
       failLoads--;
       throw Exception('(0) Source error');
     }
+    if (loadGate case final gate?) await gate.future;
     loaded.add(url);
     cacheSlots.add(cacheTo);
     loadStart = start;
