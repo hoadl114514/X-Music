@@ -297,6 +297,35 @@ void main() {
     expect(player.song.id, '3');
   });
 
+  test('room lock blocks skipping and seeking, and waits for the room at the end', () async {
+    await player.playQueue(queue);
+    var ended = 0;
+    final notices = <String>[];
+    final sub = player.notices.listen(notices.add);
+    player.lockControls('房间控制播放', onEnd: () => ended++);
+    await player.next();
+    await player.jumpTo(2);
+    await player.seek(const Duration(seconds: 30));
+    await player.playQueue([song('9')]);
+    expect(player.song.id, '1');
+    expect(player.position, Duration.zero);
+    await pumpEventQueue();
+    expect(notices, everyElement('房间控制播放'));
+    expect(notices, hasLength(4));
+    await player.asRoom(() => player.playQueue([song('8')]));
+    expect(player.song.id, '8');
+    engine.complete();
+    await pumpEventQueue();
+    // 放完不在本地循环或切歌，交给房间决定下一首。
+    expect(player.song.id, '8');
+    expect(player.isPlaying, isFalse);
+    expect(ended, 1);
+    player.unlockControls();
+    await player.playQueue(queue);
+    expect(player.song.id, '1');
+    await sub.cancel();
+  });
+
   test('completion advances; repeat-one replays the same song', () async {
     await player.playQueue(queue);
     engine.complete();

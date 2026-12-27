@@ -618,11 +618,50 @@ class PlayerController extends ChangeNotifier {
     return ans;
   }
 
+  // ---------------------------------------------------------------- 一起听锁定
+
+  static final _roomZone = Object();
+
+  /// 多人 / 主理人一起听时由房间决定放哪首、放到哪。为 null 时不锁。
+  String? _lock;
+  void Function()? _onLockedEnd;
+
+  /// 播放进度和切歌由一起听房间控制，本地只能暂停和继续。
+  bool get controlsLocked => _lock != null;
+
+  /// 锁定切歌、拖进度和换队列。[reason] 是用户尝试操作时的提示，
+  /// [onEnd] 在这首放完时调用（不自动切到下一首，等房间切歌）。
+  void lockControls(String reason, {void Function()? onEnd}) {
+    _lock = reason;
+    _onLockedEnd = onEnd;
+    notifyListeners();
+  }
+
+  void unlockControls() {
+    if (_lock == null) return;
+    _lock = null;
+    _onLockedEnd = null;
+    notifyListeners();
+  }
+
+  /// 以房间身份操作播放器：锁定时也放行。
+  Future<T> asRoom<T>(Future<T> Function() body) =>
+      runZoned(body, zoneValues: {_roomZone: true});
+
+  bool _blocked() {
+    final lock = _lock;
+    if (lock == null || Zone.current[_roomZone] == true) return false;
+    _notices.add(lock);
+    return true;
+  }
+
   // ---------------------------------------------------------------- 队列
 
   /// 替换队列并从 [start] 开始播放。[sourceId] 是来源歌单 / 专辑的 id。
   Future<void> playQueue(List<Song> songs, {int start = 0, String title = '', String? sourceId}) =>
-      _replaceQueue(songs, start: start, title: title, sourceId: sourceId);
+      _blocked()
+      ? Future.value()
+      : _replaceQueue(songs, start: start, title: title, sourceId: sourceId);
 
   /// 换队列。[extend] 不为 null 时是无尽队列（私人 FM）。
   Future<void> _replaceQueue(
@@ -663,6 +702,7 @@ class PlayerController extends ChangeNotifier {
   /// 否则和 [playQueue] 一样从 [start] 开始放。用于一起听同步房间歌单（例如房主的私人 FM 续了一批歌）。
   /// 换成的是普通队列：自己的私人 FM 会停止续歌。
   Future<void> syncQueue(List<Song> songs, {int start = 0, String title = ''}) {
+    if (_blocked()) return Future.value();
     final cur = current;
     final i = cur == null ? -1 : songs.indexWhere((s) => s.id == cur.id);
     if (i < 0) return playQueue(songs, start: start, title: title);
@@ -684,6 +724,7 @@ class PlayerController extends ChangeNotifier {
   /// 播放一个无尽队列（私人 FM）：先取第一批，放到最后一首时再用 [fetch] 取下一批。
   /// 随机播放对它无意义，期间关闭。
   Future<void> playRadio(Future<List<Song>> Function() fetch, {required String title}) async {
+    if (_blocked()) return;
     final first = await fetch();
     if (first.isEmpty) {
       _notices.add('$title 暂时没有可播放的歌曲');
@@ -696,6 +737,7 @@ class PlayerController extends ChangeNotifier {
 
   /// 从队列里去掉当前这首并跳到下一首（私人 FM 的「不喜欢」）。
   Future<void> skipAndRemoveCurrent() async {
+    if (_blocked()) return;
     if (current == null) return;
     final i = _index;
     if (i == _queue.length - 1) await _extendQueue();
@@ -755,6 +797,7 @@ class PlayerController extends ChangeNotifier {
   /// 下一首播放：把 [song] 放到当前这首后面（队列里已有就挪过去）。随机模式下也先放它。
   /// 队列为空时直接播放。
   Future<void> playNext(Song song) async {
+    if (_blocked()) return;
     final cur = current;
     if (cur == null) return playQueue([song], title: '播放列表');
     if (cur.id == song.id) return;
@@ -786,7 +829,7 @@ class PlayerController extends ChangeNotifier {
       _sleepTimer = Timer(after, () {
         _sleepTimer = null;
         _sleepAt = null;
-        pause();
+        asRoom(pause);
         _notices.add('定时关闭：已暂停播放');
       });
     }
@@ -795,16 +838,18 @@ class PlayerController extends ChangeNotifier {
 
   /// 跳到队列里的第 [i] 首。
   Future<void> jumpTo(int i) {
+    if (_blocked()) return Future.value();
     if (i < 0 || i >= _queue.length) return Future.value();
     _history.add(_index);
     return _load(i);
   }
 
-  Future<void> next() => _advance(auto: false);
+  Future<void> next() => _blocked() ? Future.value() : _advance(auto: false);
 
   /// 上一首。[restart] 为 true 时和多数播放器一致：播放超过 3 秒先回到开头。
   /// 通知栏、耳机的「上一首」传 false，直接切歌，免得看起来像卡在这一首。
   Future<void> previous({bool restart = true}) {
+    if (_blocked()) return Future.value();
     if (_queue.length <= 1 || (restart && _position > const Duration(seconds: 3))) {
       return seek(Duration.zero);
     }
@@ -914,6 +959,14 @@ class PlayerController extends ChangeNotifier {
     if (!_playing) return;
     // 放完就上报，单曲循环或只有一首时不会走到换歌那一步。
     _reportListened();
+    if (_lock != null) {
+      // 房间控制切歌：停在这首末尾，等房间放下一首，不在本地循环同一首。
+      _playing = false;
+      _stopTicker();
+      notifyListeners();
+      _onLockedEnd?.call();
+      return;
+    }
     _advance(auto: true);
   }
 
@@ -1266,6 +1319,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> toggle() => isPlaying ? pause() : play();
 
   Future<void> seek(Duration to) async {
+    if (_blocked()) return;
     _position = Duration(microseconds: to.inMicroseconds.clamp(0, duration.inMicroseconds));
     notifyListeners();
     await _engine.seek(_position);

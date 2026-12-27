@@ -167,3 +167,37 @@ bool visibleInRoom(RoomData row, String id, int user, {String? chatId}) {
   if (ignore is List<Object?> && ignore.map(roomNumber).contains(user)) return false;
   return only is! List<Object?> || only.isEmpty || only.map(roomNumber).contains(user);
 }
+
+/// 多人房和主理人房心跳返回 488：本账号已不在房间里（心跳超时、被移出或房间解散）。
+const roomExpiredCode = 488;
+
+/// 一次房间心跳的回执。
+class RoomBeat {
+  const RoomBeat({this.every, this.songId, this.closed = false});
+
+  /// 从心跳回执中读出下次心跳间隔、房间当前歌曲和是否已关闭。
+  factory RoomBeat.parse(RoomData data) {
+    final info = roomMap(data['roomInfoDTO'] ?? data['roomInfo']);
+    final play = roomMap(data['roomPlaySongInfo']);
+    final song = roomNumber(roomMap(play['playSong'])['songId'] ?? play['songId']);
+    return RoomBeat(
+      every: heartbeatInterval(data['heartBeatDuration'] ?? data['heartbeatDuration']),
+      songId: song > 0 ? '$song' : null,
+      closed: info['roomClosed'] == true || data['roomClosed'] == true,
+    );
+  }
+
+  /// 服务端下发的心跳间隔；没下发时为 null，沿用当前间隔。
+  final Duration? every;
+
+  /// 房间当前在放的歌，心跳回执没带时为 null。
+  final String? songId;
+  final bool closed;
+}
+
+/// `heartBeatDuration` 的单位是秒（官方客户端乘 1000 后定时），限制在 1–60 秒。
+Duration? heartbeatInterval(Object? seconds) {
+  final value = seconds is num ? seconds : num.tryParse('${seconds ?? ''}');
+  if (value == null || !value.isFinite || value <= 0) return null;
+  return Duration(milliseconds: (value * 1000).round().clamp(1000, 60000));
+}

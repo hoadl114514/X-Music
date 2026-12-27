@@ -1882,6 +1882,14 @@ class NeteaseApi {
     }
     final outer = roomMap(response['data']);
     final inner = roomMap(outer['data']);
+    for (final layer in [outer, inner]) {
+      if (layer['code'] == roomExpiredCode) {
+        throw ApiException(
+          _str(layer['message']) ?? _str(layer['msg']) ?? '房间已失效',
+          code: roomExpiredCode,
+        );
+      }
+    }
     for (final layer in [response, outer, inner]) {
       if (layer['success'] == false || layer['result'] == false || layer['data'] == false) {
         final reason =
@@ -1982,7 +1990,7 @@ class NeteaseApi {
   Future<RoomData> followPage(String id, int page) =>
       _roomRequest('$_flt/room/playlist/wait/page', {'roomId': id, 'pageNo': page, 'pageSize': 15});
 
-  Future<void> followHeartbeat(
+  Future<RoomBeat> followHeartbeat(
     String id,
     String session,
     String songId,
@@ -1990,7 +1998,7 @@ class NeteaseApi {
     bool playing,
     String seq,
   ) async {
-    await _roomRequest('$_flt/room/heartbeat', {
+    final data = await _roomRequest('$_flt/room/heartbeat', {
       'roomId': id,
       'bizUniqueId': session,
       'checkJson': jsonEncode({
@@ -2000,6 +2008,7 @@ class NeteaseApi {
         'operateSeq': seq,
       }),
     });
+    return RoomBeat.parse(data);
   }
 
   Future<void> exitFollow(String id, String session, int count) async {
@@ -2045,10 +2054,9 @@ class NeteaseApi {
     await _roomRequest('$_multi/match/exit', {'roomId': roomId, 'exitType': 'NORMAL_END'});
   }
 
-  Future<bool> multiHeartbeat(String roomId) async {
-    final data = await _roomRequest('$_multi/match/heartbeat', {'roomId': roomId});
-    return roomMap(data['roomInfoDTO'])['roomClosed'] != true;
-  }
+  /// 多人房心跳。按回执里的 `heartBeatDuration`（默认 5 秒）发送，间隔过长时服务端返回 488。
+  Future<RoomBeat> multiHeartbeat(String roomId) async =>
+      RoomBeat.parse(await _roomRequest('$_multi/match/heartbeat', {'roomId': roomId}));
 
   Future<void> queueMultiSong(String roomId, String songId, {bool follow = false}) async {
     if (follow) {

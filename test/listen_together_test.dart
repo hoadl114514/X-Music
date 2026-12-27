@@ -186,13 +186,13 @@ void main() {
     await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
     final listen = f.services.listen;
     await listen.resumeMulti();
-    await tester.pump(ListenTogether.heartbeatEvery);
+    await tester.pump();
+    // 入房立即心跳一次，断网时 3 秒后补发一次。
     expect(beats, 1);
     expect(listen.heartbeatWarning, isNull);
     await tester.pump(const Duration(seconds: 3));
     expect(beats, 2);
     expect(listen.heartbeatWarning, isNotNull);
-    await tester.pump(const Duration(seconds: 6));
     await listen.refresh();
     expect(listen.heartbeatWarning, isNotNull);
     await listen.retrySync();
@@ -201,6 +201,51 @@ void main() {
     await listen.leave();
     await tester.pump(ListenTogether.heartbeatEvery);
     expect(beats, 3);
+  });
+
+  testWidgets('多人房按服务端下发的间隔心跳，488 时退出并说明房间失效', (tester) async {
+    final beatsAt = <Duration>[];
+    var elapsed = Duration.zero;
+    var expired = false;
+    final f = await fakeServices(
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('/match/heartbeat')) {
+          beatsAt.add(elapsed);
+          if (expired) {
+            return http.Response.bytes(utf8.encode('{"code":488,"message":"房间已失效"}'), 200);
+          }
+          return http.Response('{"code":200,"data":{"heartBeatDuration":2}}', 200);
+        }
+        return http.Response(
+          jsonEncode({
+            'code': 200,
+            'profile': {'userId': 9, 'nickname': '我'},
+            'data': {'roomId': 'room', 'records': []},
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    await f.services.account.loginWithCookies({'MUSIC_U': 'x'});
+    final listen = f.services.listen;
+    await listen.resumeMulti();
+    expect(f.services.player.controlsLocked, isTrue);
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(seconds: 2));
+      elapsed += const Duration(seconds: 2);
+    }
+    // 第一次心跳后改用服务端的 2 秒，而不是 20 秒一次。
+    expect(beatsAt.length, 4);
+    expired = true;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(listen.active, isFalse);
+    expect(listen.ended, contains('失效'));
+    expect(f.services.player.controlsLocked, isFalse);
+    final count = beatsAt.length;
+    await tester.pump(const Duration(seconds: 10));
+    expect(beatsAt.length, count);
   });
 
   testWidgets('双人空闲不查询快照或成员，云信推送触发一次同步，退出后不再响应', (tester) async {

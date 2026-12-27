@@ -110,6 +110,7 @@ class ListenTogether extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
+    _refreshedAt = DateTime.now();
     final feed = _feed;
     if (feed == null) {
       await Future.wait([_refreshMembers(), _pull()]);
@@ -189,7 +190,7 @@ class ListenTogether extends ChangeNotifier {
     final feed = _feed;
     if (feed == null) return;
     if (room.closed || room.id != feed.id) {
-      if (++_absent >= 2 || room.closed) _exit();
+      if (++_absent >= 2 || room.closed) _exit(reason: '房间已结束');
       return;
     }
     _absent = 0;
@@ -208,17 +209,32 @@ class ListenTogether extends ChangeNotifier {
     }
     if (room.version > 0 && room.version < _version) return;
     if (room.version > 0) _version = room.version;
+    await runZoned(
+      () => player.asRoom(() => _followRoom(feed, room)),
+      zoneValues: {_origin: true},
+    );
+    if (_feed == feed) _wasPlaying = player.isPlaying;
+  }
+
+  /// 照房间切歌、对进度和播放状态。本地暂停后，只有房间的播放状态或歌曲变了才强制恢复。
+  Future<void> _followRoom(RoomFeed feed, MultiRoom room) async {
     final start = DateTime.now();
-    if (player.current?.id != room.songId) {
+    final changed = player.current?.id != room.songId;
+    if (changed) {
       final songs = await api.songDetails([room.songId]);
       if (_feed != feed || songs.isEmpty) return;
-      await player.playQueue([songs.first], title: '多人一起听');
+      await player.playQueue([songs.first], title: following ? '主理人一起听' : '多人一起听');
       if (_feed != feed) return;
       _announce('正在播放 · ${songs.first.title}');
       if (feed.tracks[true]!.isNotEmpty) unawaited(feed.refreshTracks(true));
     }
     if (player.current?.id != room.songId) return;
     feed.record(room, player.current!.title, player.current!.artist);
+    final stateChanged = changed || room.songId != _roomSong || room.playing != _roomPlaying;
+    _roomSong = room.songId;
+    _roomPlaying = room.playing;
+    // 本地暂停着、房间也没变化：尊重本地暂停，不拖进度也不恢复播放。
+    if (!stateChanged && !player.isPlaying && room.playing) return;
     final target =
         room.progress + (room.playing ? DateTime.now().difference(start) : Duration.zero);
     if ((player.position - target).abs() > seekThreshold) await player.seek(target);
@@ -250,8 +266,15 @@ class ListenTogether extends ChangeNotifier {
     }
   }
 
-  /// 心跳间隔。
+  /// 双人房心跳间隔。
   static const heartbeatEvery = Duration(seconds: 20);
+
+  /// 多人房和主理人房的默认心跳间隔。服务端在心跳回执的 `heartBeatDuration` 里下发实际间隔，
+  /// 超过这个间隔没收到心跳就把成员判为离开，之后的心跳返回 488。
+  static const roomHeartbeatEvery = Duration(seconds: 5);
+
+  /// 云信已连接时，多人房仍按这个间隔兜底读一次状态，避免漏掉推送后停在上一首。
+  static const realtimeRefreshEvery = Duration(seconds: 20);
 
   /// 进度差超过这么多才跳，免得每次轮询都抖一下。
   static const seekThreshold = Duration(milliseconds: 1500);
@@ -263,7 +286,14 @@ class ListenTogether extends ChangeNotifier {
   List<SocialUser> _users = const [];
   Timer? _poll;
   Timer? _heartbeat;
+  Duration _beatEvery = heartbeatEvery;
   Timer? _beatRetry;
+  DateTime _refreshedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool? _roomPlaying;
+  String? _roomSong;
+
+  /// 房间因失效或结束而被动退出时的原因，下次进房前保留给页面显示。
+  String? ended;
   bool _beating = false;
   int _missedBeats = 0;
   String? _beatWarning;
@@ -457,21 +487,59 @@ class ListenTogether extends ChangeNotifier {
     _localAt = DateTime.fromMillisecondsSinceEpoch(0);
     _users = [?_me];
     _membersLoaded = false;
+    ended = null;
+    _roomPlaying = null;
+    _roomSong = null;
     _remember();
     if (multi) {
+      _refreshedAt = DateTime.now();
       _poll = Timer.periodic(const Duration(seconds: 5), (_) {
-        if (!realtime) unawaited(refresh());
+        if (!realtime || DateTime.now().difference(_refreshedAt) >= realtimeRefreshEvery) {
+          unawaited(refresh());
+        }
       });
+      // 多人房和主理人房由房间决定放哪首，本地不能切歌、拖进度或换队列。
+      player.lockControls(
+        following ? '主理人房间由主理人控制播放，退出房间后才能切歌' : '多人房间请在「点歌」里推歌，退出房间后才能自由切歌',
+        onEnd: () {
+          if (_roomId == id) unawaited(refresh());
+        },
+      );
+      player.addListener(_onRoomPlayer);
+      _wasPlaying = player.isPlaying;
+      _beatEvery = roomHeartbeatEvery;
+      // 入房后立即上报一次，再按服务端下发的间隔续上。
+      unawaited(_sendHeartbeat());
     } else {
       player.addListener(_onPlayer);
       unawaited(_refreshMembers());
+      _beatEvery = heartbeatEvery;
+      _scheduleBeat();
     }
-    _heartbeat = Timer.periodic(heartbeatEvery, (_) => _sendHeartbeat());
     notifyListeners();
   }
 
-  void _exit() {
+  bool _wasPlaying = false;
+
+  /// 多人房里本地从暂停恢复播放时，先按房间进度对齐一次。
+  void _onRoomPlayer() {
+    final playing = player.isPlaying;
+    final resumed = playing && !_wasPlaying;
+    _wasPlaying = playing;
+    if (resumed && Zone.current[_origin] != true && !player.isLoading) unawaited(refresh());
+  }
+
+  void _scheduleBeat() {
+    _heartbeat?.cancel();
+    if (_roomId == null) return;
+    _heartbeat = Timer(_beatEvery, () => unawaited(_sendHeartbeat()));
+  }
+
+  void _exit({String? reason}) {
     player.removeListener(_onPlayer);
+    player.removeListener(_onRoomPlayer);
+    if (_feed != null) player.unlockControls();
+    if (reason != null) ended = reason;
     _poll?.cancel();
     _heartbeat?.cancel();
     _beatRetry?.cancel();
@@ -624,11 +692,13 @@ class ListenTogether extends ChangeNotifier {
       if (_beating) return;
       _beating = true;
       _beatRetry?.cancel();
+      var retrying = false;
       try {
+        final RoomBeat beat;
         if (feed.follow) {
           final current = feed.lastSong;
           final matched = current != null && player.current?.id == current;
-          await api.followHeartbeat(
+          beat = await api.followHeartbeat(
             id,
             feed.session,
             current ?? '0',
@@ -636,11 +706,18 @@ class ListenTogether extends ChangeNotifier {
             matched && player.isPlaying,
             feed.sequence,
           );
-        } else if (!await api.multiHeartbeat(id)) {
-          if (_feed == feed) _exit();
-          return;
+        } else {
+          beat = await api.multiHeartbeat(id);
         }
         if (_feed != feed) return;
+        if (beat.closed) {
+          _exit(reason: '房间已结束');
+          return;
+        }
+        if (beat.every case final every?) _beatEvery = every;
+        // 心跳回执带着房间当前的歌：和本地不一致说明漏了推送，立即读一次状态。
+        final song = beat.songId;
+        if (song != null && song != player.current?.id && !_polling) unawaited(_pull());
         _missedBeats = 0;
         if (_beatWarning != null) {
           _beatWarning = null;
@@ -648,10 +725,16 @@ class ListenTogether extends ChangeNotifier {
         }
       } catch (error) {
         if (_feed != feed) return;
-        _missedBeats++;
         final apiError = error is ApiException ? error : null;
+        if (apiError?.code == roomExpiredCode) {
+          // 服务端已把本账号移出房间，继续心跳只会一直 488。
+          _exit(reason: feed.follow ? '已离开主理人房间，请重新打开邀请链接加入' : '房间已失效，请重新加入');
+          return;
+        }
+        _missedBeats++;
         final auth = apiError?.needsLogin == true || apiError?.riskControl == true;
         if (_missedBeats == 1 && apiError?.network == true && !auth) {
+          retrying = true;
           _beatRetry = Timer(const Duration(seconds: 3), () {
             if (_feed == feed) unawaited(_sendHeartbeat());
           });
@@ -670,20 +753,28 @@ class ListenTogether extends ChangeNotifier {
           }
         }
       } finally {
-        if (_feed == feed) _beating = false;
+        if (_feed == feed) {
+          _beating = false;
+          if (!retrying) _scheduleBeat();
+        }
       }
       return;
     }
     final song = player.current;
-    if (id == null || song == null) return;
+    if (id == null) return;
     try {
-      await api.listenTogetherHeartbeat(
-        id,
-        songId: song.id,
-        playing: player.isPlaying,
-        progress: player.position,
-      );
-    } catch (_) {}
+      if (song != null) {
+        await api.listenTogetherHeartbeat(
+          id,
+          songId: song.id,
+          playing: player.isPlaying,
+          progress: player.position,
+        );
+      }
+    } catch (_) {
+    } finally {
+      if (_roomId == id && _feed == null) _scheduleBeat();
+    }
   }
 
   // ---- 房间 → 本地 ----
