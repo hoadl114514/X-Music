@@ -174,6 +174,27 @@ RoomData decodeRoomMap(Object? value) {
   return roomMap(value);
 }
 
+/// 回执的字段和值，给用户反馈入房问题用。去掉凭据、账号和设备信息，长内容截短。
+String describeRoomData(Object? value, [int depth = 0]) {
+  final private = RegExp('token|uid|user|device|creator|privilege|unique', caseSensitive: false);
+  if (value is String && value.trimLeft().startsWith('{')) {
+    final decoded = decodeRoomMap(value);
+    if (decoded.isNotEmpty) return describeRoomData(decoded, depth);
+  }
+  if (value is RoomData) {
+    if (depth >= 3) return '{…}';
+    final fields = [
+      for (final MapEntry(:key, :value) in value.entries)
+        if (value != null)
+          '$key: ${private.hasMatch('$key') ? '（已隐藏）' : describeRoomData(value, depth + 1)}',
+    ];
+    return '{${fields.join(', ')}}';
+  }
+  if (value is List<Object?>) return '[${value.length} 项]';
+  final text = '$value';
+  return text.length > 80 ? '${text.substring(0, 80)}…' : text;
+}
+
 bool visibleInRoom(RoomData row, String id, int user, {String? chatId}) {
   final room = row['roomId'];
   if (room != null && '$room' != id && '$room' != chatId) return false;

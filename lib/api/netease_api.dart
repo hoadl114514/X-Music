@@ -33,6 +33,13 @@ class ApiException implements Exception {
   String toString() => code == null ? message : '$message（code=$code）';
 }
 
+/// 主理人房没有加入成功，且服务端没说原因。[detail] 是脱敏后的回执，供用户复制反馈。
+class RoomJoinException extends ApiException {
+  const RoomJoinException(super.message, this.detail);
+
+  final String detail;
+}
+
 /// 网易云接口。
 ///
 /// 大部分接口走明文 `/api/`（表单 POST + Cookie），播放地址和分享到动态走 XEAPI，
@@ -1932,7 +1939,27 @@ class NeteaseApi {
       'refer': 'third_party_invite',
       'clientDeviceId': deviceId,
     });
-    return _followState(id, inviter, data, joining: true);
+    final failed = decodeRoomMap(data['errorMsg'])['isFailure'] == true;
+    if (failed || decodeRoomMap(data['roomInfo'])['roomId'] == id) {
+      return _followState(id, inviter, data, joining: true);
+    }
+    // 回执里没有这个房间，也没说失败，例如账号上次没有正常退房、服务端仍算在房间里。
+    // 和多人房一样，以账号当前的状态为准。
+    String status;
+    try {
+      final current = await _roomRequest('$_flt/status/get', {'clientDeviceId': deviceId});
+      final info = decodeRoomMap(current['roomInfo']);
+      if (info['roomId'] == id && !followRoomClosed(info)) {
+        return await _followState(id, inviter, current, joining: false);
+      }
+      status = describeRoomData(current);
+    } on ApiException catch (e) {
+      status = '$e';
+    }
+    throw RoomJoinException(
+      _str(data['message']) ?? _str(data['bizFilterMessage']) ?? '网易云没有确认加入主理人房间',
+      '加入回执：${describeRoomData(data)}\n当前状态：$status',
+    );
   }
 
   Future<MultiRoom> followStatus(String id, String inviter) async {
@@ -1947,7 +1974,7 @@ class NeteaseApi {
     required bool joining,
   }) async {
     final info = decodeRoomMap(data['roomInfo']);
-    final error = roomMap(data['errorMsg']);
+    final error = decodeRoomMap(data['errorMsg']);
     if (error['isFailure'] == true || info['roomId'] != id) {
       if (!joining && error['isFailure'] != true) return MultiRoom(data);
       throw ApiException(

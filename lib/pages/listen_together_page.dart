@@ -51,6 +51,8 @@ class ListenTogetherPage extends StatelessWidget {
 Future<void> _run(BuildContext context, Future<void> Function() action) async {
   try {
     await action();
+  } on RoomJoinException catch (e) {
+    if (context.mounted) await _showJoinFailure(context, e);
   } on ApiException catch (e) {
     if (e.code == 301 && context.mounted) return LoginPage.open(context);
     AppScope.toast('$e');
@@ -58,6 +60,27 @@ Future<void> _run(BuildContext context, Future<void> Function() action) async {
     AppScope.toast('操作失败：$e');
   }
 }
+
+/// 服务端没说明原因的入房失败：显示脱敏后的回执，方便复制反馈。
+Future<void> _showJoinFailure(BuildContext context, RoomJoinException error) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    scrollable: true,
+    title: const Text('没能进入房间'),
+    content: Text('${error.message}\n\n${error.detail}'),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('关闭')),
+      FilledButton(
+        onPressed: () async {
+          await Clipboard.setData(ClipboardData(text: '${error.message}\n${error.detail}'));
+          AppScope.toast('已复制');
+          if (context.mounted) Navigator.pop(context);
+        },
+        child: const Text('复制详情'),
+      ),
+    ],
+  ),
+);
 
 void _invite(String link) =>
     shareText('来和我一起听歌吧：$link', subject: '一起听', title: '邀请好友一起听', copied: '已复制邀请链接');

@@ -114,6 +114,42 @@ void main() {
     expect(paths, isNot(contains('/eapi/listen/together/multi/match/exit')));
   });
 
+  test('主理人入房回执没有房间时以账号状态为准，仍未入房则给出脱敏回执', () async {
+    var listed = true;
+    final api = NeteaseApi(
+      client: MockClient((req) async {
+        if (req.url.host == 'ac.dun.163yun.com') {
+          return http.Response('null([200,123,"test"])', 200);
+        }
+        final data = switch (req.url.path) {
+          '/eapi/follow/listen/status/get' when listed => {
+            'roomInfo': {'roomId': 'fl_1', 'roomStatus': 'INIT'},
+            'roomPrivilege': {'relatedUniqueId': 'server-session'},
+            'playingSong': {'songId': 12},
+          },
+          '/eapi/follow/listen/join/room' => {'joinResult': 'REPEAT', 'token': 'secret'},
+          _ => <String, Object?>{},
+        };
+        return http.Response(jsonEncode({'code': 200, 'data': data}), 200);
+      }),
+    );
+    addTearDown(api.close);
+    final room = await api.joinFollow('fl_1', '1');
+    expect(room.id, 'fl_1');
+    expect(room.session, 'server-session');
+    listed = false;
+    await expectLater(
+      api.joinFollow('fl_1', '1'),
+      throwsA(
+        isA<RoomJoinException>().having(
+          (e) => e.detail,
+          'detail',
+          allOf(contains('joinResult: REPEAT'), isNot(contains('secret'))),
+        ),
+      ),
+    );
+  });
+
   test('加入失败时保留多人房的拒绝原因，不误入账号上次所在的房间', () async {
     final paths = <String>[];
     final api = NeteaseApi(
