@@ -74,9 +74,14 @@ class RoomIm {
   }
 
   /// 房间里没在播放时让 CPU 保持工作，熄屏后心跳不停。播放时系统媒体服务自己有唤醒锁。
-  static Future<void> hold(bool on) async {
+  static Future<void> hold(bool on) => _lock('hold', on);
+
+  /// 在房间里时不让 Wi-Fi 进入省电模式。移动网络不受影响。
+  static Future<void> holdWifi(bool on) => _lock('holdWifi', on);
+
+  static Future<void> _lock(String method, bool on) async {
     try {
-      await _channel.invokeMethod<void>('hold', on);
+      await _channel.invokeMethod<void>(method, on);
     } on PlatformException {
       // 拿不到锁时照常运行，只是熄屏后可能掉线。
     } on MissingPluginException {

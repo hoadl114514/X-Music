@@ -121,8 +121,10 @@ void main() {
     addTearDown(() => appHidden.value = false);
     const channel = MethodChannel('xmusic/room');
     final holds = <Object?>[];
+    final wifi = <Object?>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'hold') holds.add(call.arguments);
+      if (call.method == 'holdWifi') wifi.add(call.arguments);
       return null;
     });
     addTearDown(
@@ -130,10 +132,12 @@ void main() {
     );
     final paths = <String>[];
     var playing = true;
+    var offline = false;
     final f = await fakeServices(
       client: MockClient((req) async {
         final path = req.url.path;
         paths.add(path);
+        if (offline) throw http.ClientException('offline');
         if (req.url.host == 'ac.dun.163yun.com') {
           return http.Response('null([200,123,"test"])', 200);
         }
@@ -190,12 +194,25 @@ void main() {
     expect(count('/msg/history/query'), 0, reason: '后台不取聊天');
     expect(paths.length, lessThan(visible / 3));
 
+    // 断网后不等满 15 秒，5 秒一次重试，恢复后回到原来的间隔。
+    offline = true;
+    await run(30);
+    expect(count('/status/get'), greaterThanOrEqualTo(4));
+    expect(listen.active, isTrue);
+    offline = false;
+    await run(15);
+    expect(listen.struggling, isFalse);
+    await run(60);
+    expect(count('/status/get'), 4);
+
+    expect(wifi, [true], reason: '播放时也一直持有 Wi-Fi 锁');
     playing = false;
     await run(20);
     expect(player.isPlaying, isFalse);
     expect(holds.last, isTrue, reason: '暂停后媒体服务放开了锁，由房间持有');
     await listen.leave();
     expect(holds.last, isFalse);
+    expect(wifi, [true, false]);
     await tester.pump(const Duration(seconds: 10));
   });
 

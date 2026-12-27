@@ -125,6 +125,8 @@ class ListenTogether extends ChangeNotifier {
       // 这首放完了在等下一首时照常每次都读，免得停太久。
       if (_awaiting > 0) {
         _awaiting--;
+      } else if (_failures > 0 && _failures <= _awaitPolls) {
+        // 上次没读到，5 秒后就再试，不等满 15 秒。
       } else if (_polls++ % 3 != 0) {
         return;
       }
@@ -544,6 +546,7 @@ class ListenTogether extends ChangeNotifier {
     _roomId = id;
     _holdCpu();
     player.addListener(_holdCpu);
+    unawaited(RoomIm.holdWifi(true));
     _host = host;
     _inviterId = inviterId;
     _seq = 0;
@@ -645,6 +648,7 @@ class ListenTogether extends ChangeNotifier {
     _feed?.dispose();
     _feed = null;
     _poll = _heartbeat = null;
+    if (_roomId != null) unawaited(RoomIm.holdWifi(false));
     _roomId = null;
     player.removeListener(_holdCpu);
     _holdCpu();
@@ -834,7 +838,8 @@ class ListenTogether extends ChangeNotifier {
         }
         _missedBeats++;
         final auth = apiError?.needsLogin == true || apiError?.riskControl == true;
-        if (_missedBeats == 1 && apiError?.network == true && !auth) {
+        // 网络短暂断开时每 3 秒重试，连续三次还不行再等下一次心跳。
+        if (_missedBeats % 4 != 0 && apiError?.network == true && !auth) {
           retrying = true;
           _beatRetry = Timer(const Duration(seconds: 3), () {
             if (_feed == feed) unawaited(_sendHeartbeat());
