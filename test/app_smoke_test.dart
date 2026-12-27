@@ -41,6 +41,18 @@ void main() {
     }
   }
 
+  testWidgets('系统重建后保留上次的底栏标签', (tester) async {
+    await pumpApp(tester, withQueue: false);
+    await tester.tap(find.text('我的'));
+    await settle(tester);
+    final saved = await tester.getRestorationData();
+    await tester.tap(find.text('首页'));
+    await settle(tester);
+    await tester.restoreFrom(saved);
+    await settle(tester);
+    expect(find.text('登录后查看你的歌单和收藏'), findsOneWidget);
+  });
+
   testWidgets('home shows login prompts and recommendations when logged out', (tester) async {
     await pumpApp(tester, withQueue: false);
     expect(find.text('私人 FM'), findsOneWidget);

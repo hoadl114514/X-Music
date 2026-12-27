@@ -89,6 +89,9 @@ class AppServices {
   final AppSettings settings;
   final NeteaseApi api;
   final AccountController account;
+  late final Future<bool> accountReady = account.restore();
+  int roomPages = 0;
+  int playerPages = 0;
   final PlayerController player;
 
   /// 一起听。

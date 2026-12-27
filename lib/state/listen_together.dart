@@ -122,6 +122,30 @@ class ListenTogether extends ChangeNotifier {
     if (active && _owner != account.profile?.userId) _exit();
   }
 
+  /// 系统重建任务时只查询原房间状态，不重复发送入房请求。
+  Future<void> restoreRoom(String link, int owner, int tab) => _guard(() async {
+    final parsed = parseLink(link);
+    bool valid() => !_disposed && !active && account.profile?.userId == owner;
+    if (parsed == null || !valid()) return;
+    if (parsed.multi) {
+      final room = parsed.follow
+          ? await api.followStatus(parsed.roomId, parsed.inviterId)
+          : await api.multiStatus();
+      if (!valid() || room.closed || room.id != parsed.roomId) return;
+      await _openMulti(
+        room,
+        followInviter: parsed.follow ? parsed.inviterId : null,
+        initialTab: tab,
+      );
+    } else {
+      final status = await api.listenTogetherStatus();
+      if (!valid() || !status.inRoom || status.roomId != parsed.roomId) return;
+      _enter(parsed.roomId, host: status.creatorId == owner, inviterId: parsed.inviterId);
+      _im.start(status.chatId, _me?.nickname ?? '');
+      await _pull();
+    }
+  });
+
   Future<void> createMulti() => _guard(() async {
     _requireLogin();
     final song = player.current;
@@ -134,17 +158,26 @@ class ListenTogether extends ChangeNotifier {
     await _openMulti(await api.multiStatus());
   });
 
-  Future<void> _openMulti(MultiRoom room, {bool host = false, String? followInviter}) async {
+  Future<void> _openMulti(
+    MultiRoom room, {
+    bool host = false,
+    int initialTab = 0,
+    String? followInviter,
+  }) async {
     if (room.closed) throw const ApiException('房间已结束');
     if (room.id.isEmpty) throw const ApiException('当前账号没有可恢复的多人房间');
     if (_disposed) return;
     final uid = account.profile!.userId;
-    _feed = RoomFeed(api, room.id, uid, _announce, follow: followInviter != null);
+    _feed = RoomFeed(api, room.id, uid, _announce, follow: followInviter != null)
+      ..tab = initialTab.clamp(0, 3);
     _enter(room.id, host: host || uid == room.creator, inviterId: followInviter ?? '$uid');
     final feed = _feed!;
     feed.chatId = room.chatId;
     unawaited(feed.refreshChat());
-    if (!feed.follow) unawaited(feed.refreshTracks(false));
+    if (!feed.follow) {
+      unawaited(feed.refreshTracks(false));
+      if (feed.tab == 2) unawaited(feed.refreshTracks(true));
+    }
     try {
       await _applyMulti(room);
     } catch (_) {
@@ -161,7 +194,10 @@ class ListenTogether extends ChangeNotifier {
     }
     _absent = 0;
     if (room.chatId.isNotEmpty) {
-      feed.chatId = room.chatId;
+      if (feed.chatId != room.chatId) {
+        feed.chatId = room.chatId;
+        unawaited(feed.refreshChat());
+      }
       _im.start(room.chatId, _me?.nickname ?? '');
     }
     _setMembers(room.users);

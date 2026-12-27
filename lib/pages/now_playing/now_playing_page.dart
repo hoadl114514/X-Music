@@ -43,21 +43,27 @@ Route<void> slideUpRoute(Widget page, {bool still = false}) => PageRouteBuilder<
 );
 
 /// 打开播放页；[showLyrics] 为 true 时直接显示歌词。
-Future<void> openNowPlaying(BuildContext context, {bool showLyrics = false}) {
-  final page = NowPlayingPage(initialLyrics: showLyrics);
-  return Navigator.of(context).push(
-    slideUpRoute(
-      Builder(
-        builder: (context) => AnimatedTheme(
-          data: PlayerTheme.of(context),
-          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppTheme.transition,
-          curve: Curves.easeInOutCubic,
-          child: page,
+Future<void> openNowPlaying(BuildContext context, {bool showLyrics = false}) async {
+  final services = AppScope.of(context);
+  services.playerPages++;
+  try {
+    final page = NowPlayingPage(initialLyrics: showLyrics);
+    await Navigator.of(context).push(
+      slideUpRoute(
+        Builder(
+          builder: (context) => AnimatedTheme(
+            data: PlayerTheme.of(context),
+            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppTheme.transition,
+            curve: Curves.easeInOutCubic,
+            child: page,
+          ),
         ),
+        still: MediaQuery.disableAnimationsOf(context),
       ),
-      still: MediaQuery.disableAnimationsOf(context),
-    ),
-  );
+    );
+  } finally {
+    services.playerPages--;
+  }
 }
 
 /// 全屏播放页：竖屏为三页左右滑动（百科 ← 封面 → 歌词），横屏自动切换为左右分栏（左封面控制、右歌词/百科）。

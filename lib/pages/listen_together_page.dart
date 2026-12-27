@@ -7,6 +7,7 @@ import '../data/models.dart';
 import '../state/account_controller.dart';
 import '../state/listen_together.dart';
 import '../state/player_controller.dart';
+import '../state/room_feed.dart';
 import '../theme/app_theme.dart';
 
 import '../widgets/cover_art.dart';
@@ -20,18 +21,27 @@ import 'room_panel.dart';
 class ListenTogetherPage extends StatelessWidget {
   const ListenTogetherPage({super.key});
 
-  static Future<void> open(BuildContext context) =>
-      SubPage.push(context, const ListenTogetherPage());
+  static Future<void> open(BuildContext context) async {
+    final services = AppScope.of(context);
+    services.roomPages++;
+    try {
+      await SubPage.push(context, const ListenTogetherPage());
+    } finally {
+      services.roomPages--;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final listen = AppScope.of(context).listen;
     return ListenableBuilder(
       listenable: listen,
-      builder: (context, _) => SubPage(
-        title: '一起听',
-        body: listen.active ? _InRoom(listen: listen) : _Lobby(listen: listen),
-      ),
+      builder: (context, _) => listen.feed != null
+          ? _RoomView(listen: listen, feed: listen.feed!)
+          : SubPage(
+              title: '一起听',
+              body: listen.active ? _InRoom(listen: listen) : _Lobby(listen: listen),
+            ),
     );
   }
 }
@@ -171,6 +181,173 @@ class _LobbyState extends State<_Lobby> {
   }
 }
 
+class _RoomView extends StatelessWidget {
+  const _RoomView({required this.listen, required this.feed});
+  final ListenTogether listen;
+  final RoomFeed feed;
+
+  void _details(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          children: [
+            Text(feed.follow ? '主理人和部分听友' : '房间里的听友', style: Theme.of(sheet).textTheme.titleMedium),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [for (final u in listen.users) _Member(user: u)],
+            ),
+            const Divider(height: 32),
+            if (listen.inviteLink case final link?)
+              ListTile(
+                leading: const Icon(Icons.ios_share_rounded),
+                title: const Text('邀请好友'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  shareText('来和我一起听歌吧：$link', subject: '一起听', title: '邀请好友一起听', copied: '已复制邀请链接');
+                },
+              ),
+            if (listen.followUrl case final url?)
+              ListTile(
+                leading: const Icon(Icons.open_in_new_rounded),
+                title: const Text('在网易云音乐中打开'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  openUrl(url);
+                },
+              ),
+            ListTile(
+              leading: const Icon(Icons.logout_rounded),
+              title: const Text('退出房间'),
+              onTap: listen.busy
+                  ? null
+                  : () {
+                      Navigator.pop(sheet);
+                      _run(context, listen.leave);
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final song = PlayerScope.of(context).current;
+    final colors = context.scheme;
+    final text = Theme.of(context).textTheme;
+    final status = listen.struggling
+        ? '同步失败，点击重试'
+        : listen.realtime
+        ? '实时同步'
+        : '定时同步';
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(feed.follow ? '主理人一起听' : '多人一起听', style: text.titleMedium),
+            Row(
+              children: [
+                Icon(
+                  Icons.circle,
+                  size: 7,
+                  color: listen.struggling
+                      ? colors.error
+                      : listen.realtime
+                      ? colors.primary
+                      : colors.outline,
+                ),
+                const SizedBox(width: 6),
+                Text(status, style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant)),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            onPressed: listen.refresh,
+            tooltip: '手动同步',
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          TextButton(
+            onPressed: () => _details(context),
+            child: MemberAvatars(users: listen.users, size: 26, ring: colors.surface),
+          ),
+          IconButton(
+            tooltip: '房间详情',
+            onPressed: () => _details(context),
+            icon: const Icon(Icons.more_horiz_rounded),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, box) => Column(
+            children: [
+              if (song != null && box.maxHeight > 350)
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainer,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: 42,
+                        child: CoverArt(
+                          palette: song.palette,
+                          seed: song.id,
+                          imageUrl: song.coverUrl,
+                          radius: 10,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              song.title,
+                              style: text.titleSmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              song.artist,
+                              style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.graphic_eq_rounded, color: colors.primary),
+                      const SizedBox(width: 6),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: RoomPanel(key: ObjectKey(feed), feed: feed),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _InRoom extends StatelessWidget {
   const _InRoom({required this.listen});
 
@@ -186,24 +363,12 @@ class _InRoom extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         Text(
-          listen.feed?.follow == true
-              ? '主理人一起听'
-              : listen.multi
-              ? '多人一起听'
-              : listen.isHost
-              ? '你是房主'
-              : '已加入好友的房间',
+          listen.isHost ? '你是房主' : '已加入好友的房间',
           style: text.titleMedium?.copyWith(color: scheme.primary),
         ),
         const SizedBox(height: 4),
         Text(
-          listen.feed?.follow == true
-              ? '跟随主理人播放，和房间里的听友聊天。'
-              : listen.multi
-              ? '大家都可以点歌，播放进度跟随房间。'
-              : listen.isHost
-              ? '你和好友谁切歌、暂停、拖进度，都会同步给对方。'
-              : '已跟上房主的歌和进度。你和房主谁切歌、暂停、拖进度，都会同步给对方。',
+          '你和好友谁切歌、暂停、拖进度，都会同步给对方。',
           style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
         ),
         Row(
@@ -261,16 +426,6 @@ class _InRoom extends StatelessWidget {
               subtitle: Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
               trailing: Text('正在一起听', style: TextStyle(color: scheme.primary)),
             ),
-          ),
-        if (listen.feed case final feed?) ...[
-          const SizedBox(height: 16),
-          RoomPanel(key: ObjectKey(feed), feed: feed),
-        ],
-        if (listen.followUrl case final url?)
-          TextButton.icon(
-            onPressed: () => openUrl(url),
-            icon: const Icon(Icons.open_in_new),
-            label: const Text('在网易云音乐中打开'),
           ),
         if (listen.isHost && link != null) ...[
           const SizedBox(height: 16),

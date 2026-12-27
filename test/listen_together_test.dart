@@ -42,8 +42,10 @@ void main() {
             },
           },
           '/eapi/middle/im/chatroom/msg/history/query' => {
+            'nextTimeStamp': 10,
             'historyMsgDTOList': [
               {
+                'roomId': 17073755419,
                 'fromUserId': 7,
                 'body': {'msg': '欢迎'},
                 'sendTime': 1,
@@ -83,7 +85,17 @@ void main() {
     expect(ListenTogether.parseLink(listen.followUrl!)!.follow, isTrue);
     await listen.refresh();
     expect(listen.feed!.messages.single.text, '欢迎');
+    expect(listen.feed!.hasEarlier, isTrue);
+    await listen.feed!.refreshChat(earlier: true);
+    expect(listen.feed!.messages.single.text, '欢迎');
+    expect(listen.feed!.hasEarlier, isFalse);
     expect(listen.active, isTrue);
+    await listen.leave();
+    await listen.restoreRoom(invite, 8, 1);
+    expect(listen.active, isFalse);
+    await listen.restoreRoom(invite, 9, 1);
+    expect(listen.feed!.tab, 1);
+    expect(paths.where((p) => p == '/eapi/follow/listen/join/room'), hasLength(1));
     await listen.leave();
     expect(
       paths,

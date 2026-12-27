@@ -42,36 +42,76 @@ class RoomFeed extends ChangeNotifier {
   bool _again = false;
   bool _closed = false;
   bool _first = true;
+  bool get loadingChat => _fetching;
+  bool get hasEarlier => _older != null;
+  String? _older;
+  bool _wantEarlier = false;
+  int tab = 0;
+  String draft = '';
+  String? olderError;
+  final _pastCursors = <String>{};
   bool hasMore(bool played) => _cursor[played] != null;
   bool loading(bool played) => _loading.contains(played);
 
-  Future<void> refreshChat() async {
-    if (_closed) return;
+  Future<void> refreshChat({bool earlier = false}) async {
+    if (_closed || (earlier && _older == null)) return;
     if (_fetching) {
-      _again = true;
+      if (earlier) {
+        _wantEarlier = true;
+      } else {
+        _again = true;
+      }
       return;
     }
+    final cursor = earlier ? _older : null;
     _fetching = true;
+    if (earlier) {
+      olderError = null;
+      notifyListeners();
+    }
     try {
-      if (follow && chatId.isEmpty) return;
-      final incoming = await api.multiChat(id, me, followChatId: follow ? chatId : null);
+      if (follow && chatId.isEmpty) {
+        chatError = '等待聊天室连接';
+        return;
+      }
+      final result = await api.multiChat(
+        id,
+        me,
+        followChatId: follow ? chatId : null,
+        cursor: cursor,
+      );
       if (_closed) return;
+      if (cursor != null) _pastCursors.add(cursor);
+      if (_first || earlier || (_older == null && _pastCursors.isEmpty)) {
+        _older = _pastCursors.contains(result.cursor) ? null : result.cursor;
+      }
       final known = messages.map((m) => m.id).toSet();
-      final added = incoming.where((m) => known.add(m.id)).toList();
+      final added = result.messages.where((m) => known.add(m.id)).toList();
       messages.addAll(added);
-      messages.sort((a, b) => a.time.compareTo(b.time));
-      if (messages.length > 200) messages.removeRange(0, messages.length - 200);
-      final latest = added.where((m) => m.uid != me).lastOrNull;
-      if (!_first && latest != null) onMessage('${latest.name}：${latest.text}');
-      _first = false;
-      chatError = null;
+      messages.sort((a, b) {
+        final order = a.time.compareTo(b.time);
+        return order == 0 ? a.id.compareTo(b.id) : order;
+      });
+      if (!earlier) {
+        final latest = added.where((m) => m.uid != me).lastOrNull;
+        if (!_first && latest != null) onMessage('${latest.name}：${latest.text}');
+        _first = false;
+        chatError = null;
+      }
     } catch (_) {
-      chatError = '聊天记录加载失败';
+      if (earlier) {
+        olderError = '历史消息加载失败';
+      } else {
+        chatError = '聊天记录加载失败';
+      }
     } finally {
       _fetching = false;
       if (!_closed) {
         notifyListeners();
-        if (_again) {
+        if (_wantEarlier && hasEarlier) {
+          _wantEarlier = false;
+          unawaited(refreshChat(earlier: true));
+        } else if (_again) {
           _again = false;
           unawaited(refreshChat());
         }

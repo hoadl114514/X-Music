@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app.dart';
 import '../data/models.dart';
 import '../state/room_feed.dart';
+import 'room_chat.dart';
 
 class RoomPanel extends StatefulWidget {
   const RoomPanel({required this.feed, super.key});
@@ -14,16 +15,15 @@ class RoomPanel extends StatefulWidget {
 }
 
 class _RoomPanelState extends State<RoomPanel> {
-  final _input = TextEditingController();
   final _query = TextEditingController();
-  int _tab = 0;
+  int get _tab => widget.feed.tab;
+  set _tab(int value) => widget.feed.tab = value;
   bool _working = false;
   List<Song> _results = const [];
   bool _searched = false;
 
   @override
   void dispose() {
-    _input.dispose();
     _query.dispose();
     super.dispose();
   }
@@ -39,12 +39,6 @@ class _RoomPanelState extends State<RoomPanel> {
       if (mounted) setState(() => _working = false);
     }
   }
-
-  Future<void> _send() => _run(() async {
-    final text = _input.text;
-    await widget.feed.send(text);
-    if (mounted && _input.text == text) _input.clear();
-  });
 
   Future<void> _search() => _run(() async {
     final query = _query.text.trim();
@@ -65,56 +59,46 @@ class _RoomPanelState extends State<RoomPanel> {
         final songs = feed.tracks[played]!;
         return Column(
           children: [
-            SegmentedButton<int>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 0, label: Text('聊天')),
-                ButtonSegment(value: 1, label: Text('待播')),
-                ButtonSegment(value: 2, label: Text('已播')),
-                ButtonSegment(value: 3, label: Text('点歌')),
-              ],
-              selected: {_tab},
-              onSelectionChanged: (set) {
-                setState(() => _tab = set.first);
-                if (_tab == 1 || _tab == 2) unawaited(feed.refreshTracks(_tab == 2));
-              },
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                children: [
+                  for (final (i, label) in ['聊天', '待播', '已播', feed.follow ? '荐歌' : '点歌'].indexed)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            backgroundColor: i == _tab
+                                ? Theme.of(context).colorScheme.secondaryContainer
+                                : null,
+                            foregroundColor: i == _tab
+                                ? Theme.of(context).colorScheme.onSecondaryContainer
+                                : Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                          onPressed: () {
+                            FocusScope.of(context).unfocus();
+                            setState(() => _tab = i);
+                            if (i == 1 || i == 2) unawaited(feed.refreshTracks(i == 2));
+                            if (i == 0) unawaited(feed.refreshChat());
+                          },
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontWeight: i == _tab ? FontWeight.bold : FontWeight.normal,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
             if (_working) const LinearProgressIndicator(),
-            if (_tab == 0) ...[
-              SizedBox(
-                height: 230,
-                child: feed.messages.isEmpty
-                    ? Center(child: Text(feed.chatError ?? '和房间里的朋友聊聊吧'))
-                    : ListView.builder(
-                        reverse: true,
-                        primary: false,
-                        itemCount: feed.messages.length,
-                        itemBuilder: (context, i) {
-                          final message = feed.messages[feed.messages.length - 1 - i];
-                          return ListTile(
-                            dense: true,
-                            title: Text(message.uid == feed.me ? '我' : message.name),
-                            subtitle: Text(message.text),
-                          );
-                        },
-                      ),
-              ),
-              TextField(
-                controller: _input,
-                maxLength: 300,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _send(),
-                enabled: feed.chatId.isNotEmpty,
-                decoration: InputDecoration(
-                  hintText: feed.chatId.isEmpty ? '等待聊天室连接' : '发送消息',
-                  suffixIcon: IconButton(
-                    onPressed: _working ? null : _send,
-                    tooltip: '发送',
-                    icon: const Icon(Icons.send_rounded),
-                  ),
-                ),
-              ),
-            ] else if (_tab == 3) ...[
+            if (_tab == 0)
+              Expanded(child: RoomChat(feed: feed))
+            else if (_tab == 3) ...[
               TextField(
                 controller: _query,
                 textInputAction: TextInputAction.search,
@@ -130,8 +114,7 @@ class _RoomPanelState extends State<RoomPanel> {
               ),
               if (_searched && _results.isEmpty) const Text('没找到相关歌曲'),
               if (_results.isNotEmpty)
-                SizedBox(
-                  height: 240,
+                Expanded(
                   child: ListView.builder(
                     primary: false,
                     itemCount: _results.length,
@@ -163,8 +146,7 @@ class _RoomPanelState extends State<RoomPanel> {
               if (feed.loading(played)) const LinearProgressIndicator(),
               if (feed.errors[played] case final error?)
                 TextButton(onPressed: () => feed.refreshTracks(played), child: Text('$error，点击重试')),
-              SizedBox(
-                height: 240,
+              Expanded(
                 child: songs.isEmpty
                     ? Center(child: Text(played ? '还没有播放记录' : '还没有人点歌'))
                     : ListView.builder(

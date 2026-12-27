@@ -30,7 +30,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pendingLink = extractLink(intent)
+        if (savedInstanceState == null) pendingLink = extractLink(intent)
         requestNotificationPermission()
         preferHighRefreshRate()
     }

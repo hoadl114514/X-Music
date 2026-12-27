@@ -2085,33 +2085,53 @@ class NeteaseApi {
     );
   }
 
-  Future<List<RoomMessage>> multiChat(String roomId, int me, {String? followChatId}) async {
+  Future<({List<RoomMessage> messages, String? cursor})> multiChat(
+    String roomId,
+    int me, {
+    String? followChatId,
+    String? cursor,
+  }) async {
+    final before = int.tryParse(cursor ?? '') ?? DateTime.now().millisecondsSinceEpoch;
     final data = followChatId != null
         ? await _roomRequest('middle/im/chatroom/msg/history/query', {
             'roomId': followChatId,
             'uniqueBizId': roomId,
             'scene': 'listenTogether',
-            'timeStamp': DateTime.now().millisecondsSinceEpoch,
-            'limit': 50,
-            'reverse': true,
+            'timeStamp': before,
+            'limit': 100,
+            'reverse': false,
             'queryMsgTypeList': '["text"]',
           })
         : await _roomRequest('$_multi/match/msg/history', {
             'roomId': roomId,
             'direction': 0,
-            'page': '{"size":50}',
+            'page': jsonEncode({'size': 50, 'cursor': ?cursor}),
           });
-    return roomRows(data['historyMsgDTOList'] ?? data['records'])
-        .where(
-          (row) =>
-              visibleInRoom(row, roomId, me) &&
-              visibleInRoom(decodeRoomMap(row['serverExt']), roomId, me) &&
-              visibleInRoom(decodeRoomMap(row['clientExt']), roomId, me),
-        )
-        .map(RoomMessage.new)
-        .where((m) => m.text.isNotEmpty)
-        .toList()
-      ..sort((a, b) => a.time.compareTo(b.time));
+    final rows = data['historyMsgDTOList'] ?? data['records'];
+    if (rows is! List<Object?>) {
+      throw const ApiException('未收到聊天记录');
+    }
+    final messages =
+        roomRows(rows)
+            .where(
+              (row) =>
+                  visibleInRoom(row, roomId, me, chatId: followChatId) &&
+                  visibleInRoom(decodeRoomMap(row['serverExt']), roomId, me) &&
+                  visibleInRoom(decodeRoomMap(row['clientExt']), roomId, me),
+            )
+            .map(RoomMessage.new)
+            .where((m) => m.text.isNotEmpty)
+            .toList()
+          ..sort((a, b) => a.time.compareTo(b.time));
+    final page = roomMap(data['page']);
+    String? next;
+    if (followChatId != null) {
+      final time = roomNumber(data['nextTimeStamp'] ?? data['nextTimestamp']);
+      if (time > 0 && time < before) next = '$time';
+    } else if (page['more'] == true) {
+      next = _str(page['cursor']?.toString());
+    }
+    return (messages: messages, cursor: rows.isEmpty || next == cursor ? null : next);
   }
 
   Future<void> sendMultiChat(String id, String chatId, String text, {bool follow = false}) async {

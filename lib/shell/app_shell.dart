@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../app/app.dart';
 import '../app/deep_link.dart';
 import '../pages/home_page.dart';
+import '../pages/listen_together_page.dart';
+import '../pages/now_playing/now_playing_page.dart';
 import '../pages/library/library_page.dart';
 import '../pages/music/discover_page.dart';
 import '../pages/search_page.dart';
@@ -25,7 +27,84 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with RestorationMixin, WidgetsBindingObserver {
+  final _tab = RestorableInt(0);
+  final _room = RestorableStringN(null);
+  final _owner = RestorableInt(0);
+  final _panel = RestorableInt(0);
+  final _showRoom = RestorableBool(false);
+  final _showPlayer = RestorableBool(false);
+  bool _paused = false;
+  bool _navigated = false;
+
+  @override
+  String get restorationId => 'shell';
+
+  @override
+  void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
+    registerForRestoration(_tab, 'tab');
+    registerForRestoration(_room, 'room');
+    registerForRestoration(_owner, 'owner');
+    registerForRestoration(_panel, 'panel');
+    registerForRestoration(_showRoom, 'showRoom');
+    registerForRestoration(_showPlayer, 'showPlayer');
+    _current = Destination.values[_tab.value.clamp(0, Destination.values.length - 1)];
+    _visited.add(_current);
+    if (_room.value != null || _showRoom.value || _showPlayer.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_restorePages());
+      });
+    }
+  }
+
+  Future<void> _restorePages() async {
+    final services = AppScope.of(context);
+    final listen = services.listen;
+    final link = _room.value;
+    final owner = _owner.value;
+    final tab = _panel.value;
+    final roomOpen = _showRoom.value;
+    final playerOpen = _showPlayer.value;
+    if (link != null) {
+      await services.accountReady;
+      if (!mounted ||
+          _navigated ||
+          listen.busy ||
+          listen.active ||
+          services.account.profile?.userId != owner)
+        return;
+      try {
+        await listen.restoreRoom(link, owner, tab);
+        if (mounted && !listen.active) AppScope.toast('原房间已不可用');
+      } catch (_) {
+        if (mounted) AppScope.toast('暂时无法恢复一起听，请检查网络');
+      }
+    }
+    if (!mounted || _navigated || ModalRoute.of(context)?.isCurrent != true) return;
+    if (roomOpen) {
+      unawaited(ListenTogetherPage.open(context));
+    } else if (playerOpen && services.player.current != null) {
+      unawaited(openNowPlaying(context));
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final services = AppScope.of(context);
+    final listen = services.listen;
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      _room.value = listen.inviteLink;
+      _owner.value = services.account.profile?.userId ?? 0;
+      _panel.value = listen.feed?.tab ?? 0;
+      _showRoom.value = services.roomPages > 0;
+      _showPlayer.value = services.playerPages > 0;
+      if (state == AppLifecycleState.paused) _paused = true;
+    } else if (state == AppLifecycleState.resumed && _paused) {
+      _paused = false;
+      if (listen.active) unawaited(listen.refresh());
+    }
+  }
+
   Destination _current = Destination.forYou;
 
   /// 进过的页面。切走后不销毁，回来时数据、图片和滚动位置都还在，不用重新加载。
@@ -64,11 +143,13 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 启动后查一次新版本，有就弹窗；同时接入系统传入的外部链接（冷启动与热启动）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       AppScope.of(context).updates?.checkOnLaunch(context);
       AppLinksBridge.attach((link) {
+        _navigated = true;
         if (mounted) unawaited(openAppLink(context, link));
       });
     });
@@ -83,6 +164,13 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tab.dispose();
+    _room.dispose();
+    _owner.dispose();
+    _panel.dispose();
+    _showRoom.dispose();
+    _showPlayer.dispose();
     AppLinksBridge.detach();
     _notices?.cancel();
     _collapse.dispose();
@@ -99,6 +187,8 @@ class _AppShellState extends State<AppShell> {
   void _go(Destination d) => setState(() {
     // 从别的页面切回已经建过的页面：通知它刷新。
     if (d != _current && !_visited.add(d)) _visits[d] = (_visits[d] ?? 0) + 1;
+    _navigated = true;
+    _tab.value = d.index;
     _current = d;
 
     _syncCollapse();

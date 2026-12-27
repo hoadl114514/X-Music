@@ -27,12 +27,23 @@ class RoomTrack {
 class RoomMessage {
   RoomMessage(RoomData row) {
     final ext = decodeRoomMap(row['serverExt']);
+    final rawBody = row['body'];
+    final content = decodeRoomMap(rawBody);
+    final image = row['avatarUrl'] ?? ext['avatarUrl'];
+    avatar = image is String && image.startsWith('https://') ? image : null;
     final body = decodeRoomMap(row['imChatRoomMsgBody'] ?? ext['imChatRoomMsgBody']);
     time = roomNumber(row['sendTime'] ?? ext['serverSeq']);
     uid = roomNumber(row['sendUid'] ?? row['fromUserId'] ?? ext['userId']);
     name = '${row['nickname'] ?? ext['nickname'] ?? '听友'}';
-    text =
-        '${body['mainStateText'] ?? body['text'] ?? body['msg'] ?? decodeRoomMap(row['body'])['msg'] ?? row['text'] ?? ''}';
+    text = [
+      body['mainStateText'],
+      body['text'],
+      body['msg'],
+      content['msg'],
+      content['text'],
+      row['text'],
+      if (content.isEmpty && rawBody is String && !rawBody.trimLeft().startsWith('{')) rawBody,
+    ].whereType<String>().map((s) => s.trim()).firstWhere((s) => s.isNotEmpty, orElse: () => '');
     id = '${ext['msgId'] ?? row['msgId'] ?? ext['serverSeq'] ?? '$uid-$time-$text'}';
   }
   late final String id;
@@ -40,6 +51,7 @@ class RoomMessage {
   late final int time;
   late final String name;
   late final String text;
+  late final String? avatar;
 }
 
 class MultiRoom {
@@ -146,9 +158,10 @@ RoomData decodeRoomMap(Object? value) {
   return roomMap(value);
 }
 
-bool visibleInRoom(RoomData row, String id, int user) {
+bool visibleInRoom(RoomData row, String id, int user, {String? chatId}) {
   final room = row['roomId'];
-  if (room != null && '$room' != id) return false;
+  if (room != null && '$room' != id && '$room' != chatId) return false;
+  if (row['uniqueBizId'] != null && '${row['uniqueBizId']}' != id) return false;
   final ignore = row['ignoreUserIds'];
   final only = row['onlyCanSeeUserIds'];
   if (ignore is List<Object?> && ignore.map(roomNumber).contains(user)) return false;
