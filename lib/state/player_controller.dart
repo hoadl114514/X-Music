@@ -300,7 +300,14 @@ class PlayerController extends ChangeNotifier {
     if (next == _highlightOptions) return;
     final changed = next.$1 != _highlightOptions.$1;
     _highlightOptions = next;
-    if (changed) _syncAnalysis();
+    if (changed) {
+      // 关着的时候没有分析歌词，打开后补上当前这首。分析完会接着处理音频。
+      if (next.$1 && _structure.isEmpty && !_lyrics.isEmpty && !_lyricsLoading) {
+        unawaited(_analyzeLyrics(song, _lyrics, _lyricsRequest));
+      } else {
+        _syncAnalysis();
+      }
+    }
     notifyListeners();
   }
 
@@ -390,7 +397,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _analyzeLyrics(Song track, Lyrics lyrics, int request) async {
-    if (lyrics.isEmpty) return;
+    if (lyrics.isEmpty || !_highlightOptions.$1) return;
     _analyzingLyrics = true;
     try {
       final result = await _detector.lyrics(track.id, track.duration.inMilliseconds, lyrics);

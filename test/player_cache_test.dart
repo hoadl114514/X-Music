@@ -56,7 +56,9 @@ void main() {
       messenger.setMockMethodCallHandler(channel, null);
     });
     Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 200));
-    settings.preferredQuality = AudioQuality.exhigh;
+    settings
+      ..preferredQuality = AudioQuality.exhigh
+      ..showHighlights = true;
     put('1_exhigh_exhigh.mp3');
     final second = put('2_exhigh_exhigh.mp3');
     appHidden.value = true;

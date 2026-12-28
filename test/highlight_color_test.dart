@@ -10,7 +10,8 @@ void main() {
   test('theme colors and highlight options persist separately', () async {
     final settings = await testSettings();
     expect(settings.highlightColor, const Color(0xffffd700));
-    expect(settings.showHighlights && settings.highlightLyrics, isTrue);
+    expect(settings.showHighlights, isFalse);
+    expect(settings.highlightLyrics, isTrue);
     expect(settings.highlightPill, isFalse);
     settings
       ..seedColor = const Color(0xff334455)

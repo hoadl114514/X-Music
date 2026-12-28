@@ -256,6 +256,11 @@ void main() {
       if (player.highlights.isNotEmpty && !ready.isCompleted) ready.complete();
     });
     await player.playQueue(queue, title: '测试歌单');
+    await pumpEventQueue();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(player.highlights, isEmpty, reason: '默认关闭');
+    // 播放途中打开，当前这首也要补上。
+    settings.showHighlights = true;
     await ready.future.timeout(const Duration(seconds: 5));
     expect(player.highlightsLine(player.lyrics.lines.first), isTrue);
     expect(player.highlightsLine(player.lyrics.lines.last), isTrue);

@@ -220,7 +220,8 @@ class AppSettings extends ChangeNotifier {
   bool get keepScreenOn => _prefs.getBool('player_keep_screen_on') ?? false;
   set keepScreenOn(bool v) => _set(() => _prefs.setBool('player_keep_screen_on', v));
 
-  bool get showHighlights => _prefs.getBool('show_highlights') ?? true;
+  /// 高潮段落显示的总开关，默认关闭：分析要把整首歌再解码一遍，比较费电。
+  bool get showHighlights => _prefs.getBool('show_highlights') ?? false;
   set showHighlights(bool v) => _set(() => _prefs.setBool('show_highlights', v));
 
   bool get highlightLyrics => _prefs.getBool('highlight_lyrics') ?? true;
