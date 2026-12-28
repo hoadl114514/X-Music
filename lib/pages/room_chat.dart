@@ -34,8 +34,26 @@ class _RoomChatState extends State<RoomChat> {
     _scroll.addListener(_moved);
     _poll = Timer.periodic(const Duration(seconds: 2), (_) {
       final state = WidgetsBinding.instance.lifecycleState;
-      if (state == null || state == AppLifecycleState.resumed) unawaited(feed.pollChat());
+      // 上面盖着播放页、个人页等时不拉，回到这页再拉。
+      if (_visible && (state == null || state == AppLifecycleState.resumed)) {
+        unawaited(feed.pollChat());
+      }
     });
+  }
+
+  bool _visible = true;
+
+  /// 消息 id 到下标，找回气泡时不用每次从头查。每次 build 重建一次。
+  Map<String, int> _ids = const {};
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible =
+        TickerMode.valuesOf(context).enabled && (ModalRoute.of(context)?.isCurrent ?? true);
+    if (visible && !_visible) unawaited(feed.pollChat());
+    _visible = visible;
+    feed.chatOpen = visible;
   }
 
   void _moved() {
@@ -117,6 +135,7 @@ class _RoomChatState extends State<RoomChat> {
   void dispose() {
     _focus.dispose();
     _poll.cancel();
+    feed.chatOpen = false;
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -126,6 +145,7 @@ class _RoomChatState extends State<RoomChat> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final messages = feed.messages;
+    _ids = {for (final (i, m) in messages.indexed) m.id: i};
     final anchor = _anchor == null ? -1 : messages.lastIndexWhere((m) => m.id == _anchor);
     final count = anchor < 0 ? messages.length : anchor + 1;
     final unread = messages.length - count;
@@ -161,8 +181,9 @@ class _RoomChatState extends State<RoomChat> {
                     itemCount: count + 1,
                     // 来新消息时按 id 找回原来的气泡，正在选的文字不会丢。
                     findChildIndexCallback: (key) {
-                      final i = messages.indexWhere((m) => ValueKey(m.id) == key);
-                      return i < 0 || i >= count ? null : count - i - 1;
+                      if (key is! ValueKey<String>) return null;
+                      final i = _ids[key.value];
+                      return i == null || i >= count ? null : count - i - 1;
                     },
                     itemBuilder: (context, index) {
                       if (index == count) {
@@ -417,9 +438,9 @@ class _Bubble extends StatelessWidget {
                               ),
                             ),
                           // 长按（电脑上拖动）可以只选一部分文字，菜单里也能回复和复制整条。
-                          SelectableText.rich(
-                            _withMentions(message.body),
-                            selectionColor: fg.withValues(alpha: 0.28),
+                          // 用 SelectionArea 包普通文字：SelectableText 每条都带一整套输入框，
+                          // 长列表里太重。
+                          SelectionArea(
                             contextMenuBuilder: (context, state) =>
                                 AdaptiveTextSelectionToolbar.buttonItems(
                                   anchors: state.contextMenuAnchors,
@@ -444,7 +465,13 @@ class _Bubble extends StatelessWidget {
                                     ),
                                   ],
                                 ),
-                            style: theme.textTheme.bodyLarge?.copyWith(color: fg, height: 1.38),
+                            child: DefaultSelectionStyle(
+                              selectionColor: fg.withValues(alpha: 0.28),
+                              child: Text.rich(
+                                _withMentions(message.body),
+                                style: theme.textTheme.bodyLarge?.copyWith(color: fg, height: 1.38),
+                              ),
+                            ),
                           ),
                         ],
                       ),

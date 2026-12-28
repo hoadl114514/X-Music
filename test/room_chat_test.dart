@@ -242,7 +242,7 @@ void main() {
     expect(feed.messages.last.avatar, 'https://p1.music.126.net/9.jpg');
     expect(find.byType(CircleAvatar), findsNWidgets(3));
     expect(find.text('小七'), findsNWidgets(2));
-    expect(find.widgetWithText(SelectableText, '自己的消息'), findsOneWidget);
+    expect(find.widgetWithText(SelectionArea, '自己的消息'), findsOneWidget);
     await tester.longPress(find.text('没带头像'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('复制整条'), findsOneWidget);
@@ -296,7 +296,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byTooltip('发送'));
     await tester.pump(const Duration(milliseconds: 10));
-    expect(find.widgetWithText(SelectableText, '在听'), findsOneWidget);
+    expect(find.widgetWithText(SelectionArea, '在听'), findsOneWidget);
     rows.add({
       'msgId': '2',
       'sendTime': DateTime.now().millisecondsSinceEpoch,

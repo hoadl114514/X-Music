@@ -234,6 +234,8 @@ class _ProgressLineState extends State<_ProgressLine> {
   }
 
   void _onTick() {
+    // 被播放页盖住时不重画，重新露出来时依赖 TickerMode 会重建一次。
+    if (!TickerMode.getValuesNotifier(context).value.enabled) return;
     if (_current != _step) setState(() {});
   }
 
@@ -246,6 +248,7 @@ class _ProgressLineState extends State<_ProgressLine> {
   @override
   Widget build(BuildContext context) {
     final player = PlayerScope.of(context);
+    TickerMode.valuesOf(context);
     final color = widget.color;
     _step = _current;
     return CustomPaint(

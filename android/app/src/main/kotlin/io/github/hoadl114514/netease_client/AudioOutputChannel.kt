@@ -2,6 +2,7 @@ package io.github.hoadl114514.netease_client
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -10,6 +11,8 @@ import android.media.MediaRouter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.ryanheise.just_audio.OutputConfig
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -33,8 +36,20 @@ class AudioOutputChannel(private val context: Context, messenger: BinaryMessenge
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
         .build()
 
+    private val channel = MethodChannel(messenger, CHANNEL)
+
+    // 耳机、蓝牙接上或断开时通知 Dart 重新查当前输出，不用定时轮询。
+    private val routes = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = changed()
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = changed()
+        private fun changed() {
+            channel.invokeMethod("routesChanged", null)
+        }
+    }
+
     init {
-        MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
+        audio.registerAudioDeviceCallback(routes, Handler(Looper.getMainLooper()))
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "devices" -> result.success(devices())
                 "activeBluetooth" -> result.success(runCatching { activeBluetooth() }.getOrNull())

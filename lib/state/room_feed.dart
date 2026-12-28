@@ -64,6 +64,9 @@ class RoomFeed extends ChangeNotifier {
   int tab = 0;
   String draft = '';
 
+  /// 聊天页正在显示并且自己定时拉取，房间的定时刷新就不用再拉聊天。
+  bool chatOpen = false;
+
   /// 正在回复的消息，和草稿一样切换分页时保留。
   RoomMessage? replyTo;
 
@@ -122,6 +125,7 @@ class RoomFeed extends ChangeNotifier {
   Future<void> _lookUp() async {
     if (_lookingUp) return;
     _lookingUp = true;
+    var found = 0;
     try {
       while (_lookups.isNotEmpty && !_closed) {
         final uid = _lookups.removeAt(0);
@@ -132,7 +136,9 @@ class RoomFeed extends ChangeNotifier {
             name: user.nickname.isEmpty ? '听友' : user.nickname,
             avatar: user.avatarUrl,
           );
-          notifyListeners();
+          found++;
+          // 攒几个人再刷新一次列表，进热闹的房间时不连刷几十次。
+          if (found % 5 == 0) notifyListeners();
         } on ApiException catch (e) {
           // 被风控时停下，其余的人显示昵称首字。
           if (e.riskControl) _lookups.clear();
@@ -140,6 +146,7 @@ class RoomFeed extends ChangeNotifier {
       }
     } finally {
       _lookingUp = false;
+      if (found % 5 != 0 && !_closed) notifyListeners();
     }
   }
 
@@ -155,6 +162,9 @@ class RoomFeed extends ChangeNotifier {
     }
     final cursor = earlier ? _older : null;
     _fetching = true;
+    // 没有新消息、错误也没变时不通知，定时拉取不会每次都重建聊天页。
+    var changed = earlier;
+    final error = chatError;
     if (earlier) {
       olderError = null;
       notifyListeners();
@@ -169,6 +179,8 @@ class RoomFeed extends ChangeNotifier {
         me,
         followChatId: follow ? chatId : null,
         cursor: cursor,
+        // 进房和翻历史取一整页；之后定时拉取只要最近的。
+        limit: _first || earlier ? 100 : 30,
       );
       if (_closed) return;
       if (cursor != null) _pastCursors.add(cursor);
@@ -177,6 +189,7 @@ class RoomFeed extends ChangeNotifier {
       }
       final known = messages.map((m) => m.id).toSet();
       final added = result.messages.where((m) => known.add(m.id)).toList();
+      if (added.isNotEmpty) changed = true;
       messages.addAll(added);
       for (final m in added) {
         // 服务端记录里出现了刚发的消息，换掉先显示的那条。
@@ -189,11 +202,14 @@ class RoomFeed extends ChangeNotifier {
         }
         if (m.avatar != null) _people[m.uid] = (name: m.name, avatar: m.avatar);
       }
-      messages.sort((a, b) {
-        final order = a.time.compareTo(b.time);
-        return order == 0 ? a.id.compareTo(b.id) : order;
-      });
+      if (added.isNotEmpty) {
+        messages.sort((a, b) {
+          final order = a.time.compareTo(b.time);
+          return order == 0 ? a.id.compareTo(b.id) : order;
+        });
+      }
       if (!earlier) {
+        if (_first) changed = true;
         final latest = added.where((m) => m.uid != me).lastOrNull;
         final mention = added.where(mentionsMe).lastOrNull;
         if (_first) {
@@ -218,7 +234,7 @@ class RoomFeed extends ChangeNotifier {
     } finally {
       _fetching = false;
       if (!_closed) {
-        notifyListeners();
+        if (changed || chatError != error) notifyListeners();
         if (_wantEarlier && hasEarlier) {
           _wantEarlier = false;
           unawaited(refreshChat(earlier: true));

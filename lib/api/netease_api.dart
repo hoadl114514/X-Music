@@ -2208,6 +2208,7 @@ class NeteaseApi {
     int me, {
     String? followChatId,
     String? cursor,
+    int limit = 100,
   }) async {
     final before = int.tryParse(cursor ?? '') ?? DateTime.now().millisecondsSinceEpoch;
     final data = followChatId != null
@@ -2216,7 +2217,7 @@ class NeteaseApi {
             'uniqueBizId': roomId,
             'scene': 'listenTogether',
             'timeStamp': before,
-            'limit': 100,
+            'limit': limit,
             'reverse': false,
             'queryMsgTypeList': '["text"]',
           })

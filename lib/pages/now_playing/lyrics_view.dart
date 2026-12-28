@@ -62,6 +62,10 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
   int _followTarget = -1;
   double _followFrom = 0;
   List<GlobalKey> _keys = const [];
+
+  /// 上次建好的每一行和建它时的参数。参数没变就把同一个 widget 交回去，Flutter 会跳过这一行：
+  /// 进度每 50ms 推进一次，只有当前行要跟着重建。
+  List<(Object, Widget)?> _lineCache = const [];
   List<LyricInterlude> _interludes = const [];
   Lyrics? _lyrics;
   int _lastActive = -2;
@@ -88,6 +92,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
     _followAnim.stop();
     _lyrics = lyrics;
     _keys = List.generate(lyrics.lines.length, (_) => GlobalKey());
+    _lineCache = List.filled(lyrics.lines.length, null);
     _interludes = lyricInterludes(lyrics);
     _lastActive = -2;
   }
@@ -205,10 +210,10 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
               // 前奏的点放在第一行前面，其余的放在间奏前那一行后面。
               if (dotsAfter[-1] case final x?) dots(x),
               for (final (i, line) in lines.indexed) ...[
-                _LyricLine(
-                  key: _keys[i],
+                _line(
+                  i,
+                  line,
                   highlight: player.highlightsLine(line) ? highlight : null,
-                  line: line,
                   // 间奏时上一句已经唱完，变暗，把焦点让给间奏点。
                   state:
                       (i == active && interlude == null) ||
@@ -218,12 +223,11 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
                       ? _LineState.past
                       : _LineState.future,
                   position: player.lyricPosition,
-                  clock: _clock,
-                  fontSize: widget.fontSize,
                   wordSynced: lyrics.wordSynced,
                   showTranslation: showTranslation,
                   showRomaji: showRomaji,
                   fade: depth ? _fadeFor((i - focus).abs()) : 1,
+                  mask: mask,
                   onTap: widget.interactive
                       ? () {
                           player.seek(
@@ -239,7 +243,6 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
                   onLongPress: widget.interactive
                       ? () => showLyricLineActions(context, player.song, lyrics, i)
                       : null,
-                  mask: mask,
                 ),
                 if (dotsAfter[i] case final x?) dots(x),
               ],
@@ -274,6 +277,54 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
         );
       },
     );
+  }
+
+  /// 取第 [i] 行：参数和上次一样时交回上次的 widget。不是当前行时进度不影响显示，不算在参数里。
+  Widget _line(
+    int i,
+    LyricLine line, {
+    required Color? highlight,
+    required _LineState state,
+    required Duration position,
+    required bool wordSynced,
+    required bool showTranslation,
+    required bool showRomaji,
+    required double fade,
+    required ObsceneMask mask,
+    required VoidCallback? onTap,
+    required VoidCallback? onLongPress,
+  }) {
+    final key = (
+      state,
+      highlight,
+      fade,
+      state == _LineState.active ? position : null,
+      wordSynced,
+      showTranslation,
+      showRomaji,
+      mask,
+      widget.fontSize,
+      widget.interactive,
+    );
+    if (_lineCache[i] case (final k, final w) when k == key) return w;
+    final built = _LyricLine(
+      key: _keys[i],
+      highlight: highlight,
+      line: line,
+      state: state,
+      position: position,
+      clock: _clock,
+      fontSize: widget.fontSize,
+      wordSynced: wordSynced,
+      showTranslation: showTranslation,
+      showRomaji: showRomaji,
+      fade: fade,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      mask: mask,
+    );
+    _lineCache[i] = (key, built);
+    return built;
   }
 
   /// 和当前行相距 [d] 行时的不透明度：越远越淡，营造景深感。

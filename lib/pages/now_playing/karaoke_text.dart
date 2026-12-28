@@ -163,6 +163,7 @@ class RenderKaraokeText extends RenderBox {
   set litColor(Color v) {
     if (v == _litColor) return;
     _litColor = v;
+    _clearGlows();
     markNeedsPaint();
   }
 
@@ -191,6 +192,13 @@ class RenderKaraokeText extends RenderBox {
   // 颜色在淡入淡出时会变，缓存只留最近几种。
   final _painters = <Color, TextPainter>{};
   List<TextPainter?> _rubies = const [];
+
+  /// 按颜色上好色的注音，和柔光一样排一次反复画，不在每帧里新建 TextPainter。
+  final _tintedRubies = <(int, Color), TextPainter>{};
+
+  /// 正在唱的字的柔光，按字和亮度档位缓存。亮度分 [_glowLevels] 档，肉眼看不出台阶。
+  final _glows = <(int, int), (TextPainter, Offset)>{};
+  static const _glowLevels = 12;
   List<List<Rect>> _wordBoxes = const [];
 
   /// 和 [_wordBoxes] 一一对应，但高度是整行行高。填色只在这个范围里画，不会画到相邻的行。
@@ -217,6 +225,18 @@ class RenderKaraokeText extends RenderBox {
     _rubies = const [];
     _wordBoxes = const [];
     _wordRows = const [];
+    _clearGlows();
+  }
+
+  void _clearGlows() {
+    for (final (p, _) in _glows.values) {
+      p.dispose();
+    }
+    _glows.clear();
+    for (final p in _tintedRubies.values) {
+      p.dispose();
+    }
+    _tintedRubies.clear();
   }
 
   @override
@@ -449,19 +469,23 @@ class RenderKaraokeText extends RenderBox {
 
   /// 正在唱的字的柔光：只画这个字的阴影（字本身透明），叠在字形下面。
   void _paintGlow(Canvas canvas, Offset offset, int i, Rect box, double lift, double alpha) {
-    final text = _words[i].text.trim();
-    final p = _make(
-      _textStyle.copyWith(
-        color: const Color(0x00000000),
-        shadows: [Shadow(color: _litColor.withValues(alpha: alpha), blurRadius: 12)],
-      ),
-      text,
-    )..layout();
-    // 单独排的字用它自己的字框对齐到整行里的字框。
-    final own = p.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: text.length));
-    final o = own.isEmpty ? Offset.zero : Offset(own.first.left, own.first.top);
+    final level = (alpha / 0.55 * _glowLevels).round().clamp(1, _glowLevels);
+    final (p, o) = _glows[(i, level)] ??= () {
+      final text = _words[i].text.trim();
+      final p = _make(
+        _textStyle.copyWith(
+          color: const Color(0x00000000),
+          shadows: [
+            Shadow(color: _litColor.withValues(alpha: 0.55 * level / _glowLevels), blurRadius: 12),
+          ],
+        ),
+        text,
+      )..layout();
+      // 单独排的字用它自己的字框对齐到整行里的字框。
+      final own = p.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: text.length));
+      return (p, own.isEmpty ? Offset.zero : Offset(own.first.left, own.first.top));
+    }();
     p.paint(canvas, offset + Offset(box.left - o.dx, box.top - o.dy + lift));
-    p.dispose();
   }
 
   void _paintRubies(
@@ -483,12 +507,19 @@ class RenderKaraokeText extends RenderBox {
       final at = offset + Offset((left + right - ruby.width) / 2, top - ruby.height + liftOf(i));
       canvas.save();
       // 注音只用 ruby 自己的颜色，不另建图层。
-      final tinted = _make(
-        (ruby.text! as TextSpan).style!.copyWith(color: colorOf(i)),
+      final color = colorOf(i);
+      // 淡入淡出时颜色每帧在变，缓存满了就清掉重来。
+      if (_tintedRubies.length > _rubies.length * 3 && !_tintedRubies.containsKey((i, color))) {
+        for (final p in _tintedRubies.values) {
+          p.dispose();
+        }
+        _tintedRubies.clear();
+      }
+      final tinted = _tintedRubies[(i, color)] ??= _make(
+        (ruby.text! as TextSpan).style!.copyWith(color: color),
         (ruby.text! as TextSpan).text!,
       )..layout();
       tinted.paint(canvas, at);
-      tinted.dispose();
       canvas.restore();
     }
   }

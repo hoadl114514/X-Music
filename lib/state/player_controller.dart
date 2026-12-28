@@ -111,6 +111,7 @@ class PlayerController extends ChangeNotifier {
     _highlightOptions = _options;
     _settings.addListener(_onHighlightOptions);
     appHidden.addListener(_onVisibility);
+    output?.listenRoutes(() => unawaited(refreshBluetooth()));
     _applyMode(_savedMode);
     _subs = [
       if (cache != null)
@@ -211,6 +212,25 @@ class PlayerController extends ChangeNotifier {
   final List<Duration> retryDelays;
 
   static const _tick = Duration(milliseconds: 50);
+
+  /// 没打开播放页时只有迷你播放条的细进度线，不需要 50ms 一次。
+  static const _coarseTick = Duration(milliseconds: 250);
+
+  /// 开着的播放页数。有播放页时进度条、歌词要 [_tick] 的进度，没有时放慢到 [_coarseTick]。
+  int _finePages = 0;
+  bool get _fine => _finePages > 0;
+
+  /// 播放页打开时调用，关闭时调 [releaseFineTicks]。
+  void holdFineTicks() => _setFinePages(_finePages + 1);
+  void releaseFineTicks() => _setFinePages(_finePages - 1);
+
+  void _setFinePages(int pages) {
+    final was = _fine;
+    _finePages = max(0, pages);
+    if (was == _fine || _timer == null) return;
+    _stopTicker();
+    _startTicker();
+  }
 
   /// 在后台时没有界面要刷新，只需要累计收听时长和发现进度跳变。
   static const _hiddenTick = Duration(seconds: 1);
@@ -1395,9 +1415,10 @@ class PlayerController extends ChangeNotifier {
   void _startTicker() {
     unawaited(refreshBluetooth());
     final hidden = appHidden.value;
-    // 系统切换音频路由时重新匹配：前台 3 秒查一次，后台 30 秒，暂停后随进度计时器停止。
-    final routeEvery = hidden ? 30 : 60;
-    _timer ??= Timer.periodic(hidden ? _hiddenTick : _tick, (timer) {
+    final every = hidden ? _hiddenTick : (_fine ? _tick : _coarseTick);
+    // 设备接上、断开由系统回调通知；这里只兜底系统自己切换路由的情况，30 秒查一次。
+    final routeEvery = const Duration(seconds: 30).inMilliseconds ~/ every.inMilliseconds;
+    _timer ??= Timer.periodic(every, (timer) {
       if (timer.tick % routeEvery == 0) unawaited(refreshBluetooth());
       final p = _engine.position;
       // 只累计正常播放推进的时间，拖动进度造成的跳变不算。
@@ -1458,8 +1479,11 @@ class PlayerScope extends InheritedNotifier<PlayerController> {
       context.dependOnInheritedWidgetOfExactType<PlayerScope>()!.notifier!;
 
   /// 同 [of]，另外在播放进度推进时（约 50ms 一次）也重建。只给进度条、歌词这类用。
+  ///
+  /// 在被盖住的页面里（[TickerMode] 关闭）不跟着进度重建，重新显示时重建一次。
   static PlayerController ticking(BuildContext context) {
     context.dependOnInheritedWidgetOfExactType<PlayerTickScope>();
+    TickerMode.valuesOf(context);
     return of(context);
   }
 
@@ -1469,7 +1493,69 @@ class PlayerScope extends InheritedNotifier<PlayerController> {
 }
 
 /// 播放进度的通知，放在 [PlayerScope] 下面，见 [PlayerScope.ticking]。
-class PlayerTickScope extends InheritedNotifier<Listenable> {
+///
+/// 和 [InheritedNotifier] 一样跟着进度通知依赖者，但跳过 [TickerMode] 关闭的：
+/// 压在下面的路由、收起的控件不会在看不见时每秒重建 20 次。
+class PlayerTickScope extends InheritedWidget {
   PlayerTickScope({super.key, required PlayerController controller, required super.child})
-    : super(notifier: controller.ticks);
+    : ticks = controller.ticks;
+
+  final Listenable ticks;
+
+  @override
+  bool updateShouldNotify(PlayerTickScope oldWidget) => oldWidget.ticks != ticks;
+
+  @override
+  InheritedElement createElement() => _PlayerTickElement(this);
+}
+
+class _PlayerTickElement extends InheritedElement {
+  _PlayerTickElement(PlayerTickScope super.widget) {
+    _listen(widget.ticks);
+  }
+
+  @override
+  PlayerTickScope get widget => super.widget as PlayerTickScope;
+
+  Listenable? _ticks;
+  bool _dirty = false;
+
+  void _listen(Listenable ticks) {
+    _ticks?.removeListener(_onTick);
+    _ticks = ticks..addListener(_onTick);
+  }
+
+  void _onTick() {
+    _dirty = true;
+    markNeedsBuild();
+  }
+
+  @override
+  void update(PlayerTickScope newWidget) {
+    if (newWidget.ticks != _ticks) _listen(newWidget.ticks);
+    super.update(newWidget);
+  }
+
+  @override
+  Widget build() {
+    if (_dirty) {
+      _dirty = false;
+      notifyClients(widget);
+    }
+    return super.build();
+  }
+
+  @override
+  void notifyDependent(covariant InheritedWidget oldWidget, Element dependent) {
+    // 看不见的不重建；TickerMode 重新打开时它们因为依赖 TickerMode 会自己重建。
+    if (!TickerMode.getValuesNotifier(dependent).value.enabled) return;
+    super.notifyDependent(oldWidget, dependent);
+  }
+
+  @override
+  void unmount() {
+    _ticks?.removeListener(_onTick);
+    _ticks = null;
+    super.unmount();
+  }
 }

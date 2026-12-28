@@ -113,6 +113,7 @@ class MultiRoom {
     return MultiRoom({
       'roomInfo': info,
       'roomPrivilege': data['roomPrivilege'] ?? info['roomPrivilege'],
+      'imType': data['imType'] ?? info['imType'],
       'roomUsers': [
         if (creator.isNotEmpty) creator,
         ...top.where((u) => u['userId'] != creator['userId'] || creator.isEmpty),
@@ -157,6 +158,8 @@ class MultiRoom {
       decodeRoomMap(data['roomPrivilege'])['relatedUniqueId'],
       decodeRoomMap(info['roomPrivilege'])['relatedUniqueId'],
     ]);
+    imType = first([info['imType'], snapshot['imType'], im['imType'], data['imType']])
+        .toUpperCase();
     creator = roomNumber(info['creatorId'] ?? snapshot['creatorId'] ?? snapshot['creatorUid']);
     closed =
         info['roomClosed'] == true || snapshot['roomClosed'] == true || data['roomClosed'] == true;
@@ -196,6 +199,9 @@ class MultiRoom {
   late final String session;
   late final int creator;
   late final bool closed;
+
+  /// 聊天室消息的通道，例如 `SELFHOST`（不走云信推送）。快照没给时为空。
+  late final String imType;
   late final List<SocialUser> users;
 
   /// 服务端给的在线人数，没给时为 0。[users] 往往只是其中一部分人。
