@@ -91,6 +91,17 @@ class AudioOutput {
   static String sampleRateLabel(int rate) =>
       rate == 0 ? '跟随音源' : '${(rate / 1000).toStringAsFixed(rate % 1000 == 0 ? 0 : 1)} kHz';
 
+  /// 输出设备接上或断开时调用 [onChange]（只有安卓会通知）。
+  void listenRoutes(VoidCallback onChange) {
+    try {
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'routesChanged') onChange();
+      });
+    } catch (_) {
+      // 没有平台通道（测试）时不监听，靠定时检查。
+    }
+  }
+
   /// 只返回当前媒体路由，不把其他已连接的蓝牙设备算作正在使用。
   Future<String?> activeBluetooth() async {
     try {

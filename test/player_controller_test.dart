@@ -20,12 +20,15 @@ void main() {
     engine = FakeEngine();
     backend = FakeBackend();
     settings = await testSettings();
-    player = PlayerController(
-      engine: engine,
-      backend: backend,
-      settings: settings,
-      retryDelays: const [Duration(milliseconds: 1), Duration(milliseconds: 1)],
-    );
+    player =
+        PlayerController(
+            engine: engine,
+            backend: backend,
+            settings: settings,
+            retryDelays: const [Duration(milliseconds: 1), Duration(milliseconds: 1)],
+          )
+          // 这些用例按播放页开着时 50ms 一次的进度来等。
+          ..holdFineTicks();
   });
   tearDown(() => player.dispose());
 
@@ -50,6 +53,21 @@ void main() {
     expect(engine.loaded.single, 'https://x/2/exhigh');
     expect(engine.playing, isTrue);
     expect(player.isPlaying, isTrue);
+  });
+
+  test('progress ticks slow down when no player page is open', () async {
+    player.releaseFineTicks();
+    await player.playQueue(queue, title: '测试歌单');
+    var ticks = 0;
+    player.ticks.addListener(() => ticks++);
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    expect(ticks, 0);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(ticks, greaterThan(0));
+    player.holdFineTicks();
+    ticks = 0;
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    expect(ticks, greaterThan(1));
   });
 
   test('progress ticks notify ticks listeners only', () async {

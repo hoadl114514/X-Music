@@ -174,7 +174,8 @@ void main() {
     await listen.join(invite);
     await tester.pump(const Duration(milliseconds: 100));
     expect(player.isPlaying, isTrue);
-    expect(holds.lastOrNull ?? false, isFalse, reason: '播放时不额外持有唤醒锁');
+    expect(holds.lastOrNull ?? 0, 0, reason: '播放时不额外持有唤醒锁');
+    expect(wifi, isEmpty, reason: '亮屏时不持 Wi-Fi 锁');
 
     int count(String end) => paths.where((p) => p.endsWith(end)).length;
     Future<void> run(int seconds) async {
@@ -206,13 +207,18 @@ void main() {
     await run(60);
     expect(count('/status/get'), 4);
 
-    expect(wifi, [true], reason: '播放时也一直持有 Wi-Fi 锁');
+    expect(wifi, [true], reason: '熄屏播放时持有 Wi-Fi 锁');
     playing = false;
     await run(20);
     expect(player.isPlaying, isFalse);
-    expect(holds.last, isTrue, reason: '暂停后媒体服务放开了锁，由房间持有');
+    expect(holds.last, ListenTogether.quietHold.inMinutes, reason: '暂停后媒体服务放开了锁，由房间持有');
+    expect(wifi, [true]);
+    // 熄屏暂停几分钟后都放开，让手机休眠。
+    await run(ListenTogether.quietHold.inSeconds);
+    expect(holds.last, 0);
+    expect(wifi, [true, false]);
     await listen.leave();
-    expect(holds.last, isFalse);
+    expect(holds.last, 0);
     expect(wifi, [true, false]);
     await tester.pump(const Duration(seconds: 10));
   });

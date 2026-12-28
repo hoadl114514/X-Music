@@ -49,8 +49,11 @@ class ListenTogether extends ChangeNotifier {
 
   bool get realtime => _im.online;
 
-  /// 云信连着并且收到过推送，可以少拉取。
-  bool get pushed => _im.online && _im.heard;
+  /// 云信连着并且收得到推送（收到过，或房间快照说消息走云信），可以少拉取。
+  bool get pushed => _im.pushed;
+
+  /// 上次通知页面时的连接状态。推送一条条来时只在状态变了才通知，不跟着每条消息重建页面。
+  (bool, bool)? _shownLink;
   bool _disposed = false;
   int _generation = 0;
   int? _owner;
@@ -95,7 +98,11 @@ class ListenTogether extends ChangeNotifier {
   void _onEvent([int type = -1]) {
     if (!active || _disposed) return;
     _pendingTypes.add(type);
-    notifyListeners();
+    final link = (realtime, pushed);
+    if (link != _shownLink) {
+      _shownLink = link;
+      notifyListeners();
+    }
     _events ??= Timer(const Duration(milliseconds: 120), () {
       _events = null;
       final types = {..._pendingTypes};
@@ -113,8 +120,17 @@ class ListenTogether extends ChangeNotifier {
           // 在后台时不取聊天，回到前台会刷新一次。
           if (!appHidden.value) unawaited(feed.refreshChat());
         }
+        // 成员进出在热闹的房间里一直有，只用来更新人数：最多 30 秒读一次。
+        final playback = types.any((t) => t != 0 && !_memberEvents.contains(t));
+        final members =
+            types.any(_memberEvents.contains) &&
+            !appHidden.value &&
+            DateTime.now().difference(_refreshedAt) > const Duration(seconds: 30);
         // 房间放什么由主理人自己决定，在后台时不用跟着推送反复读。
-        if (!(hosting && appHidden.value) && types.any((t) => t != 0)) unawaited(_pull());
+        if (!(hosting && appHidden.value) && (playback || members)) {
+          if (members) _refreshedAt = DateTime.now();
+          unawaited(_pull());
+        }
         if (appHidden.value) {
           // 待播等回到前台再刷新。
         } else if (types.contains(30000) || types.contains(30008) || types.contains(40301)) {
@@ -123,6 +139,9 @@ class ListenTogether extends ChangeNotifier {
       }
     });
   }
+
+  /// 成员进房、离房的推送类型。
+  static const _memberEvents = {20000, 20001};
 
   /// 每隔 5 秒检查一次要不要读房间状态。界面看得见时歌单隔几次才读一次；
   /// 在后台时只读播放状态，间隔也拉长，让手机的网络能休息。
@@ -141,18 +160,23 @@ class ListenTogether extends ChangeNotifier {
       _refreshedAt = DateTime.now();
       unawaited(_pull());
     } else {
-      unawaited(refresh(queue: _polls++ % 3 == 0));
+      // 聊天页开着时它自己会拉聊天，这里不再重复拉。
+      unawaited(refresh(queue: _polls++ % 3 == 0, chat: !(_feed?.chatOpen ?? false)));
     }
   }
 
-  /// 刷新房间。[queue] 为 false 时不读待播列表。
-  Future<void> refresh({bool queue = true}) async {
+  /// 刷新房间。[queue] 为 false 时不读待播列表，[chat] 为 false 时不读聊天。
+  Future<void> refresh({bool queue = true, bool chat = true}) async {
     _refreshedAt = DateTime.now();
     final feed = _feed;
     if (feed == null) {
       await Future.wait([_refreshMembers(), _pull()]);
     } else {
-      await Future.wait([_pull(), feed.refreshChat(), if (queue) feed.refreshTracks(false)]);
+      await Future.wait([
+        _pull(),
+        if (chat) feed.refreshChat(),
+        if (queue) feed.refreshTracks(false),
+      ]);
     }
   }
 
@@ -257,10 +281,23 @@ class ListenTogether extends ChangeNotifier {
     final feed = _feed;
     if (feed == null) return;
     if (room.closed || room.id != feed.id) {
+      // 熄屏暂停久了放开了唤醒锁，心跳停了会被服务端移出。房间还在就用原邀请再进一次。
+      if (!room.closed && _slept && feed.follow && !hosting && _inviterId != null) {
+        _slept = false;
+        MultiRoom? again;
+        try {
+          again = await api.joinFollow(feed.id, _inviterId!);
+        } catch (_) {
+          // 进不去就按不在房间处理。
+        }
+        if (_feed != feed) return;
+        if (again != null && !again.closed && again.id == feed.id) return _applyMulti(again);
+      }
       if (++_absent >= 2 || room.closed) _exit(reason: '房间已结束', release: true);
       return;
     }
     _absent = 0;
+    _slept = false;
     if (room.session.isNotEmpty) feed.session = room.session;
     if (room.chatId.isNotEmpty) {
       if (feed.chatId != room.chatId) {
@@ -268,6 +305,12 @@ class ListenTogether extends ChangeNotifier {
         unawaited(feed.refreshChat());
       }
       _im.start(room.chatId, _me?.nickname ?? '');
+      // 普通多人房的消息都走云信；主理人房要快照明说不是 SELFHOST 才算。
+      if (room.imType.isNotEmpty) {
+        _im.trusted = room.imType != 'SELFHOST';
+      } else if (!feed.follow) {
+        _im.trusted = true;
+      }
     }
     _setMembers(room.users);
     feed.members = room.users;
@@ -696,9 +739,13 @@ class ListenTogether extends ChangeNotifier {
     _generation++;
     _owner = account.profile?.userId;
     _roomId = id;
-    _holdCpu();
-    player.addListener(_holdCpu);
-    unawaited(RoomIm.holdWifi(true));
+    _shownLink = null;
+    _slept = false;
+    player.removeListener(_holdLocks);
+    appHidden.removeListener(_holdLocks);
+    player.addListener(_holdLocks);
+    appHidden.addListener(_holdLocks);
+    _holdLocks();
     _host = host;
     _inviterId = inviterId;
     _seq = _listSeq = _drift = _repairs = 0;
@@ -758,14 +805,45 @@ class ListenTogether extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool _held = false;
+  /// 熄屏暂停（或等主理人放歌）时最多撑这么久，之后放开唤醒锁和 Wi-Fi 锁让手机休眠。
+  /// 被服务端移出后，回到前台或下次拉状态时用原邀请重新进房。
+  static const quietHold = Duration(minutes: 3);
+  bool _cpuHeld = false;
+  bool _wifiHeld = false;
+  Timer? _quietTimer;
+  bool _quietOver = false;
 
-  /// 播放时系统媒体服务已经让 CPU 保持工作，只有没在播放时才需要自己持有。
-  void _holdCpu() {
-    final hold = _roomId != null && !player.isPlaying;
-    if (hold == _held) return;
-    _held = hold;
-    unawaited(RoomIm.hold(hold));
+  /// 放开过锁：之后发现不在房间里时先试着重新进房。
+  bool _slept = false;
+
+  /// 亮屏时手机本来就醒着，不用锁。熄屏播放时系统媒体服务让 CPU 保持工作，
+  /// 这里只持 Wi-Fi 锁；熄屏没在播放时再持 CPU 锁，都只撑 [quietHold]。
+  void _holdLocks() {
+    final inRoom = _roomId != null;
+    final hidden = appHidden.value;
+    final playing = player.isPlaying;
+    final quiet = inRoom && hidden && !playing;
+    if (!quiet) {
+      _quietTimer?.cancel();
+      _quietTimer = null;
+      _quietOver = false;
+    } else if (_quietTimer == null && !_quietOver) {
+      _quietTimer = Timer(quietHold, () {
+        _quietOver = true;
+        _slept = true;
+        _holdLocks();
+      });
+    }
+    final cpu = quiet && !_quietOver;
+    final wifi = inRoom && hidden && (playing || !_quietOver);
+    if (cpu != _cpuHeld) {
+      _cpuHeld = cpu;
+      unawaited(RoomIm.hold(cpu ? quietHold.inMinutes : 0));
+    }
+    if (wifi != _wifiHeld) {
+      _wifiHeld = wifi;
+      unawaited(RoomIm.holdWifi(wifi));
+    }
   }
 
   bool _wasPlaying = false;
@@ -818,10 +896,10 @@ class ListenTogether extends ChangeNotifier {
     _feed?.dispose();
     _feed = null;
     _poll = _heartbeat = null;
-    if (_roomId != null) unawaited(RoomIm.holdWifi(false));
     _roomId = null;
-    player.removeListener(_holdCpu);
-    _holdCpu();
+    player.removeListener(_holdLocks);
+    appHidden.removeListener(_holdLocks);
+    _holdLocks();
     _inviterId = null;
     _host = false;
     _users = const [];
@@ -893,7 +971,10 @@ class ListenTogether extends ChangeNotifier {
         await _reportQueue();
         if (generation == _generation && command != null) await _report(command, former: former);
       } finally {
-        if (generation == _generation && --_inFlight == 0 && _again) _onEvent();
+        if (generation == _generation && --_inFlight == 0 && _again) {
+          _again = false;
+          unawaited(_pull());
+        }
       }
     }();
     return _reporting = next;
@@ -1179,7 +1260,11 @@ class ListenTogether extends ChangeNotifier {
     } finally {
       if (generation == _generation) {
         _polling = false;
-        if (_again && _inFlight == 0) _onEvent();
+        // 期间来的推送只需要再读一次状态，不要变成连聊天、待播一起读的全量刷新。
+        if (_again && _inFlight == 0) {
+          _again = false;
+          unawaited(_pull());
+        }
       }
     }
   }

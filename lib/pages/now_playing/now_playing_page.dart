@@ -102,10 +102,18 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     });
   }
 
+  /// 持着细粒度进度的播放器，关页面时放开。
+  PlayerController? _fineTicks;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     unawaited(AccountScope.of(context).loadSavedSongs());
+    final player = PlayerScope.read(context);
+    if (player != _fineTicks) {
+      _fineTicks?.releaseFineTicks();
+      _fineTicks = player..holdFineTicks();
+    }
   }
 
   Future<void> _goTo(int page) async {
@@ -123,6 +131,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
   @override
   void dispose() {
     AppOrientation.lockPortrait();
+    _fineTicks?.releaseFineTicks();
     _pages.dispose();
     super.dispose();
   }
@@ -202,7 +211,11 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                           ? Duration.zero
                           : const Duration(milliseconds: 200),
                       opacity: _controlsHidden ? 0 : 1,
-                      child: IgnorePointer(ignoring: _controlsHidden, child: controlsBlock),
+                      // 收起时关掉 TickerMode：看不见的进度条不再跟着每 50ms 的进度重建。
+                      child: IgnorePointer(
+                        ignoring: _controlsHidden,
+                        child: TickerMode(enabled: !_controlsHidden, child: controlsBlock),
+                      ),
                     ),
                   ),
                 ),
@@ -222,7 +235,12 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
           onVerticalDragEnd: (d) {
             if ((d.primaryVelocity ?? 0) > 700) Navigator.of(context).maybePop();
           },
-          child: FlowBackground(palette: player.palette, imageUrl: song.coverUrl, child: body),
+          child: FlowBackground(
+            palette: player.palette,
+            imageUrl: song.coverUrl,
+            animate: player.isPlaying,
+            child: body,
+          ),
         ),
       ),
     );

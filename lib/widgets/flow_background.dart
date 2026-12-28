@@ -18,9 +18,18 @@ import 'retry_image.dart';
 /// Ticker 推进：Ticker 会让屏幕按最高刷新率一直出帧。系统开启「减少动画」、页面被盖住或
 /// 应用在后台时静止。
 class FlowBackground extends StatefulWidget {
-  const FlowBackground({super.key, required this.palette, this.imageUrl, required this.child});
+  const FlowBackground({
+    super.key,
+    required this.palette,
+    this.imageUrl,
+    this.animate = true,
+    required this.child,
+  });
 
   final List<Color> palette;
+
+  /// 为 false（例如暂停时）时停在当前画面，换封面的淡入做完就不再出帧。
+  final bool animate;
   final String? imageUrl;
   final Widget child;
 
@@ -60,6 +69,7 @@ class _FlowBackgroundState extends State<FlowBackground> {
   void didUpdateWidget(FlowBackground old) {
     super.didUpdateWidget(old);
     if (old.imageUrl != widget.imageUrl || !listEquals(old.palette, widget.palette)) _load();
+    if (old.animate != widget.animate) _run();
   }
 
   @override
@@ -72,7 +82,8 @@ class _FlowBackgroundState extends State<FlowBackground> {
   }
 
   void _run() {
-    if (_still || _covered || appHidden.value) {
+    final idle = !widget.animate && _fade.value >= 1;
+    if (_still || _covered || appHidden.value || idle) {
       _timer?.cancel();
       _timer = null;
       _watch.stop();
@@ -88,6 +99,7 @@ class _FlowBackgroundState extends State<FlowBackground> {
     _t.value = now;
     // 新贴图约 0.8 秒淡入。
     if (_fade.value < 1) _fade.value = math.min(1, _fade.value + dt / 0.8);
+    if (!widget.animate && _fade.value >= 1) _run();
   }
 
   void _load() {
@@ -173,6 +185,8 @@ class _FlowBackgroundState extends State<FlowBackground> {
       _texture = image;
       _fade.value = _still || _previous == null ? 1 : 0;
     });
+    // 暂停时换了封面也要把淡入放完。
+    _run();
   }
 
   @override
