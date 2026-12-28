@@ -1078,7 +1078,7 @@ class PlayerController extends ChangeNotifier {
         try {
           _qualities = await _fetchQualities(song.id);
         } on ApiException {
-          _qualities = const []; // 取不到就直接按偏好请求，由服务端降级。
+          _qualities = const []; // 取不到就直接按偏好请求，由服务端降级，放起来之后再补取。
         }
         if (token != _token) return;
       }
@@ -1130,8 +1130,19 @@ class PlayerController extends ChangeNotifier {
       _trial = url.trial;
       if (url.trial != null) {
         _notices.add('「${song.title}」只能试听片段，登录会员账号后可完整播放');
-      } else if (_quality != null && _quality!.index < target.index) {
-        _notices.add('当前账号最高可用 ${_quality!.label}');
+      } else if (_qualities.isNotEmpty) {
+        _noticeCapped(target);
+      }
+      if (_qualities.isEmpty) {
+        // 不知道这首歌有哪几档，拿到的比要的低也可能是歌本身没有，等补到列表再判断。
+        unawaited(
+          _loadQualities(song, token).then((_) {
+            if (token != _token || _qualities.isEmpty || _trial != null) return;
+            _noticeCapped(
+              AudioQuality.pick(_qualities.map((q) => q.quality), preferred) ?? preferred,
+            );
+          }),
+        );
       }
       await _loaded();
     } catch (e) {
@@ -1178,14 +1189,43 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  /// 放缓存时在后台取一下音质列表，给播放页切音质用。取不到就算了。
+  /// 歌有 [target] 这一档，账号却只拿到更低的：说明是账号权益不够。
+  void _noticeCapped(AudioQuality target) {
+    if (_quality case final got? when got.index < target.index) {
+      _notices.add('当前账号最高可用 ${got.label}');
+    }
+  }
+
+  /// 正在取音质列表的那次加载，为 null 时没有在取。
+  int? _qualitiesFor;
+  bool get loadingQualities => _qualitiesFor == _token;
+
+  /// 在后台取音质列表，给播放页切音质用。移动网络容易抖，失败了隔一会儿再试几次。
   Future<void> _loadQualities(Song song, int token) async {
+    if (_qualitiesFor == token) return;
+    _qualitiesFor = token;
     try {
-      final q = await _fetchQualities(song.id);
-      if (token != _token) return;
-      _qualities = q;
-      notifyListeners();
-    } catch (_) {}
+      final q = await withRetry(
+        () => _fetchQualities(song.id),
+        delays: [...retryDelays, for (final d in retryDelays) d * 4],
+        retryIf: (e) => token == _token && _isRetryable(e),
+        shouldStop: () => token != _token,
+      );
+      if (token == _token) _qualities = q;
+    } catch (_) {
+      // 几次都没取到：打开歌曲菜单时会再取。
+    } finally {
+      if (_qualitiesFor == token) _qualitiesFor = null;
+      if (token == _token) notifyListeners();
+    }
+  }
+
+  /// 当前这首还没有音质列表时再取一次。
+  void ensureQualities() {
+    final song = current;
+    if (song == null || _loading || _qualities.isNotEmpty || loadingQualities) return;
+    unawaited(_loadQualities(song, _token));
+    notifyListeners();
   }
 
   Future<void> _loadLyrics(

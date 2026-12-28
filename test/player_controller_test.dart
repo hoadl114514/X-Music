@@ -55,6 +55,45 @@ void main() {
     expect(player.isPlaying, isTrue);
   });
 
+  test('a failed quality list is fetched again and does not blame the account', () async {
+    settings.preferredQuality = AudioQuality.jymaster;
+    final notices = <String>[];
+    player.notices.listen(notices.add);
+    Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 60));
+
+    // 歌本身最高就是 exhigh：补到列表后可以切换，不提示账号权益。
+    backend
+      ..qualityFailures = 2
+      ..accountMax = AudioQuality.exhigh;
+    await player.playQueue(queue);
+    expect(player.isPlaying, isTrue);
+    expect(player.quality, AudioQuality.exhigh);
+    await settle();
+    expect(player.qualities, hasLength(2));
+    expect(notices, isEmpty);
+
+    // 歌有更高的档位，账号拿不到：补到列表后才提示。
+    backend
+      ..qualityFailures = 1
+      ..qualityMap['2'] = [AudioQuality.exhigh, AudioQuality.lossless];
+    await player.next();
+    await settle();
+    expect(player.qualities, hasLength(2));
+    expect(notices, ['当前账号最高可用 ${AudioQuality.exhigh.label}']);
+
+    // 一直失败：停下来，打开菜单时再取。
+    backend.qualityFailures = 100;
+    await player.next();
+    await settle();
+    expect(player.qualities, isEmpty);
+    expect(player.loadingQualities, isFalse);
+    backend.qualityFailures = 0;
+    player.ensureQualities();
+    expect(player.loadingQualities, isTrue);
+    await settle();
+    expect(player.qualities, isNotEmpty);
+  });
+
   test('progress ticks slow down when no player page is open', () async {
     player.releaseFineTicks();
     await player.playQueue(queue, title: '测试歌单');

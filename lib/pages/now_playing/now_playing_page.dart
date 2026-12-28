@@ -920,7 +920,12 @@ class _QualityPill extends StatelessWidget {
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: player.qualities.isEmpty ? null : () => showQualitySheet(context),
+        onTap: player.qualities.isEmpty
+            ? () {
+                player.ensureQualities();
+                AppScope.toast('正在获取可选音质，请稍后再点');
+              }
+            : () => showQualitySheet(context),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
           child: Text(

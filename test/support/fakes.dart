@@ -129,6 +129,9 @@ class FakeBackend implements PlaybackBackend {
   bool offline = false;
   int qualityRequests = 0;
 
+  /// 接下来取音质列表先网络失败几次。
+  int qualityFailures = 0;
+
   @override
   Future<void> startPlay(Song song, {String? sourceId}) async => starts.add(song.id);
 
@@ -140,6 +143,10 @@ class FakeBackend implements PlaybackBackend {
   Future<List<QualityInfo>> qualities(String songId) async {
     qualityRequests++;
     if (offline) throw Exception('Failed host lookup');
+    if (qualityFailures > 0) {
+      qualityFailures--;
+      throw const ApiException('网络请求失败：Connection reset', network: true);
+    }
     return _qualities(songId);
   }
 
