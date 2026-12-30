@@ -25,7 +25,7 @@ class _NeteaseClientAppState extends State<NeteaseClientApp> {
   void initState() {
     super.initState();
     unawaited(
-      widget.services.account.restore().then((expired) {
+      widget.services.accountReady.then((expired) {
         if (expired) AppScope.toast('登录已失效，请重新登录');
       }),
     );
@@ -65,6 +65,7 @@ class _NeteaseClientAppState extends State<NeteaseClientApp> {
                   return PlayerTheme(
                     dark: dark,
                     child: MaterialApp(
+                      restorationScopeId: 'xmusic',
                       themeAnimationDuration: AppTheme.transition,
                       themeAnimationCurve: Curves.easeInOutCubic,
                       title: AppInfo.name,

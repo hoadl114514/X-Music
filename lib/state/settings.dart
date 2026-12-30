@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -44,6 +46,18 @@ class AppSettings extends ChangeNotifier {
   static const _kUsbExclusive = 'usb_exclusive';
   static const _kMixWithOthers = 'mix_with_others';
   static const _kSharedPlaylists = 'shared_playlists';
+  static const _kRoomSession = 'room_session';
+  static const _kBackgroundAsked = 'background_asked';
+
+  /// 进房时已经问过要不要允许后台运行。只问一次，之后在设置里改。
+  bool get backgroundAsked => _prefs.getBool(_kBackgroundAsked) ?? false;
+  set backgroundAsked(bool v) => _prefs.setBool(_kBackgroundAsked, v);
+
+  /// 正在参加的一起听房间。进程被结束后靠它回到房间；超过 [RoomSession.lifetime] 没更新就作废。
+  /// 写入频繁且界面不显示，不发通知。
+  RoomSession? get roomSession => RoomSession.parse(_prefs.getString(_kRoomSession));
+  set roomSession(RoomSession? v) =>
+      v == null ? _prefs.remove(_kRoomSession) : _prefs.setString(_kRoomSession, v.encode());
 
   /// 搜索历史最多保留几条。
   static const searchHistoryLimit = 20;
@@ -206,7 +220,8 @@ class AppSettings extends ChangeNotifier {
   bool get keepScreenOn => _prefs.getBool('player_keep_screen_on') ?? false;
   set keepScreenOn(bool v) => _set(() => _prefs.setBool('player_keep_screen_on', v));
 
-  bool get showHighlights => _prefs.getBool('show_highlights') ?? true;
+  /// 高潮段落显示的总开关，默认关闭：分析要把整首歌再解码一遍，比较费电。
+  bool get showHighlights => _prefs.getBool('show_highlights') ?? false;
   set showHighlights(bool v) => _set(() => _prefs.setBool('show_highlights', v));
 
   bool get highlightLyrics => _prefs.getBool('highlight_lyrics') ?? true;
@@ -265,5 +280,63 @@ class AppSettings extends ChangeNotifier {
   void _set(Future<bool> Function() write) {
     write();
     notifyListeners();
+  }
+}
+
+/// 一次一起听会话的本地记录，见 [AppSettings.roomSession]。
+class RoomSession {
+  const RoomSession({
+    required this.link,
+    required this.owner,
+    required this.savedAt,
+    this.tab = 0,
+    this.roomOpen = false,
+    this.playerOpen = false,
+  });
+
+  static const lifetime = Duration(minutes: 30);
+
+  final String link;
+  final int owner;
+  final int tab;
+  final bool roomOpen;
+  final bool playerOpen;
+  final DateTime savedAt;
+
+  String encode() => jsonEncode({
+    'link': link,
+    'owner': owner,
+    'tab': tab,
+    'room': roomOpen,
+    'player': playerOpen,
+    'at': savedAt.millisecondsSinceEpoch,
+  });
+
+  static RoomSession? parse(String? text) {
+    if (text == null) return null;
+    try {
+      if (jsonDecode(text) case {
+        'link': final String link,
+        'owner': final int owner,
+        'tab': final int tab,
+        'room': final bool room,
+        'player': final bool player,
+        'at': final int at,
+      }) {
+        final savedAt = DateTime.fromMillisecondsSinceEpoch(at);
+        if (DateTime.now().difference(savedAt) > lifetime) return null;
+        return RoomSession(
+          link: link,
+          owner: owner,
+          tab: tab,
+          roomOpen: room,
+          playerOpen: player,
+          savedAt: savedAt,
+        );
+      }
+    } on FormatException {
+      // 记录损坏，当作没有。
+    }
+    return null;
   }
 }

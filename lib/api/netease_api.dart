@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:http/http.dart' as http;
 
+import '../data/listen_room.dart';
 import '../data/models.dart';
 import 'client_identity.dart';
 import 'cookies.dart';
@@ -30,6 +31,13 @@ class ApiException implements Exception {
 
   @override
   String toString() => code == null ? message : '$message（code=$code）';
+}
+
+/// 主理人房没有加入成功，且服务端没说原因。[detail] 是脱敏后的回执，供用户复制反馈。
+class RoomJoinException extends ApiException {
+  const RoomJoinException(super.message, this.detail);
+
+  final String detail;
 }
 
 /// 网易云接口。
@@ -1856,15 +1864,463 @@ class NeteaseApi {
   // ---- 一起听 ----
   //
   // 接口参考 api-enhanced 的 listentogether_*（以及 NeteaseCloudMusicApi issue #1676 的分析），都需要登录。
-  // 官方客户端靠长连接实时同步；公开接口只有「主机上报」这一侧，加入方只能轮询房间状态和播放列表。
+  // 云信通知触发快照读取，业务房间 ID 和云信聊天室 ID 分开使用。
+  Future<RoomData> _roomRequest(String path, Map<String, Object?> body) async {
+    final write =
+        path == '$_flt/join/room' ||
+        path == '$_flt/create/room' ||
+        path == '$_flt/user/rcmd/song' ||
+        path == '$_multi/room/create' ||
+        path == '$_multi/match/ack' ||
+        path == '$_multi/match/song/operate';
+    // 和关注共用按次获取的易盾凭据。多人房间要求在请求体中提交。
+    if (write) {
+      final token = await antiCheatToken();
+      if (token == null || token.isEmpty) throw const ApiException('未完成网易易盾验证，请稍后重试');
+      body = {...body, 'checkToken': token};
+    }
+    final Map<String, Object?> response;
+    try {
+      response = await _eapi(
+        '/api/$path',
+        body,
+        profile: path.startsWith(_flt) ? ClientProfile.androidFollow : ClientProfile.android,
+      );
+    } on ApiException catch (e) {
+      if (write && (e.riskControl || e.message.toLowerCase().contains('checktoken'))) {
+        throw ApiException('网易云要求额外验证，本次操作未完成。原因为 ${e.message}', code: e.code);
+      }
+      rethrow;
+    }
+    final outer = roomMap(response['data']);
+    final inner = roomMap(outer['data']);
+    for (final layer in [outer, inner]) {
+      final code = layer['code'];
+      if (code == roomExpiredCode || code == roomTakenOverCode) {
+        throw ApiException(
+          _str(layer['message']) ?? _str(layer['msg']) ?? '房间已失效',
+          code: _int(code),
+        );
+      }
+    }
+    for (final layer in [response, outer, inner]) {
+      if (layer['success'] == false || layer['result'] == false || layer['data'] == false) {
+        final reason =
+            _str(layer['failedMessage']) ??
+            _str(layer['failedMsg']) ??
+            _str(layer['message']) ??
+            _str(layer['msg']) ??
+            _str(outer['failedMessage']) ??
+            _str(response['message']);
+        final type = layer['failedType'];
+        throw ApiException(reason ?? (type == null ? '房间操作未成功' : '房间操作未成功（$type）'));
+      }
+    }
+    return inner.isEmpty ? outer : {...outer, ...inner};
+  }
 
-  /// 创建一起听房间，返回房间号。
-  Future<String> listenTogetherCreate() async {
+  static const _multi = 'listen/together/multi';
+  Future<MultiRoom> multiStatus() async =>
+      MultiRoom(await _roomRequest('$_multi/match/status/get', const {}));
+
+  Future<MultiRoom> createMulti(String songId, Duration position) async => MultiRoom(
+    await _roomRequest('$_multi/room/create', {
+      'type': 1,
+      'songId': songId,
+      'from': 'CREATE',
+      'playedTime': position.inMilliseconds,
+      'groupIds': const <int>[],
+      'inviteUids': const <int>[],
+      'nextSongIds': const <int>[],
+    }),
+  );
+
+  // 跟听使用自己的账号状态和设备标识。分享页只读信息不能证明已入房。
+  static const _flt = 'follow/listen';
+
+  /// 创建或加入主理人房。账号还挂在另一个房间时，服务端不处理请求，只返回那个旧房间：
+  /// 旧房间已经结束就退掉它再试；还开着就不替用户退，免得把正在主理的房间关掉。
+  Future<RoomData> _enterFollow(String path, Map<String, Object?> body, {String? target}) async {
+    for (var attempt = 0; ; attempt++) {
+      final data = await _roomRequest(path, body);
+      final info = decodeRoomMap(data['roomInfo']);
+      final old = _str(info['roomId']);
+      if (data['hintType'] != 'ALREADY_IN_ROOM' || old == null || old == target) return data;
+      if (!followRoomClosed(info)) {
+        throw RoomJoinException(
+          '账号还在房间「${_str(info['roomTitle']) ?? old}」里，请先回到那个房间退出',
+          '回执：${describeRoomData(data)}',
+        );
+      }
+      if (attempt == 2) {
+        throw RoomJoinException('账号还没有从已结束的上一个房间退出，请过一两分钟再试', '回执：${describeRoomData(data)}');
+      }
+      try {
+        await exitFollow(old, MultiRoom.follow(data).session, 0);
+      } on ApiException {
+        // 房间正在关闭时可能退不掉，等一下再试一次。
+      }
+      if (attempt == 1) await Future<void>.delayed(const Duration(seconds: 2));
+    }
+  }
+
+  /// 创建主理人房，原样返回回执。参数按官方 Android 9.6.05：[type] 是 `NORMAL` 或 `ARTIST`，
+  /// [playlist] 是播放队列对象的 JSON 字符串；来源和关联业务由上层页面传入，没有时是空字符串。
+  Future<RoomData> createFollow(String title, String type, String playlist) =>
+      _enterFollow('$_flt/create/room', {
+        'roomTitle': title,
+        'roomType': type,
+        'initPlaylist': playlist,
+        'relatedBizId': '',
+        'roomSource': '',
+        'clientDeviceId': deviceId,
+      });
+
+  /// 主理人切歌、播放、暂停、拖进度。[operate] 是 `GOTO` / `PLAY` / `PAUSE` / `PROGRESS`，
+  /// [playInfo] 是操作后的播放状态，见官方的 `FLTPlayStatusSyncInfo`。
+  Future<void> followOperate(String id, String operate, String songId, RoomData playInfo) =>
+      _roomRequest('$_flt/room/song/operate', {
+        'roomId': id,
+        'operate': operate,
+        'triggerType': 'MANUAL',
+        'songId': songId,
+        'currentSongId': songId,
+        'playInfo': jsonEncode(playInfo),
+      });
+
+  /// 主理人整体替换播放队列。
+  Future<void> followQueue(String id, List<int> songs, RoomData playInfo) =>
+      _roomRequest('$_flt/room/playlist/change', {
+        'roomId': id,
+        'playSongIds': jsonEncode(songs),
+        'originSongIds': jsonEncode(songs),
+        'triggerType': 'MANUAL',
+        'initSource': false,
+        'playInfo': jsonEncode(playInfo),
+      });
+
+  Future<MultiRoom> joinFollow(String id, String inviter) async {
+    final data = await _enterFollow('$_flt/join/room', {
+      'roomId': id,
+      'refer': 'third_party_invite',
+      'clientDeviceId': deviceId,
+    }, target: id);
+    final failed = decodeRoomMap(data['errorMsg'])['isFailure'] == true;
+    if (failed || decodeRoomMap(data['roomInfo'])['roomId'] == id) {
+      return _followState(id, inviter, data, joining: true);
+    }
+    // 回执里没有这个房间，也没说失败，例如账号上次没有正常退房、服务端仍算在房间里。
+    // 和多人房一样，以账号当前的状态为准。
+    String status;
+    try {
+      final current = await _roomRequest('$_flt/status/get', {'clientDeviceId': deviceId});
+      final info = decodeRoomMap(current['roomInfo']);
+      if (info['roomId'] == id && !followRoomClosed(info)) {
+        return await _followState(id, inviter, current, joining: false);
+      }
+      status = describeRoomData(current);
+    } on ApiException catch (e) {
+      status = '$e';
+    }
+    throw RoomJoinException(
+      data['hintType'] == 'VERSION_LIMIT'
+          ? '网易云认为当前客户端版本过低，不能进入主理人房间'
+          : _str(data['message']) ?? _str(data['bizFilterMessage']) ?? '网易云没有确认加入主理人房间',
+      '加入回执：${describeRoomData(data)}\n当前状态：$status',
+    );
+  }
+
+  Future<MultiRoom> followStatus(String id, String inviter) async {
+    final data = await _roomRequest('$_flt/status/get', {'clientDeviceId': deviceId});
+    return _followState(id, inviter, data, joining: false);
+  }
+
+  Future<MultiRoom> _followState(
+    String id,
+    String inviter,
+    RoomData data, {
+    required bool joining,
+  }) async {
+    final info = decodeRoomMap(data['roomInfo']);
+    final error = decodeRoomMap(data['errorMsg']);
+    if (error['isFailure'] == true || info['roomId'] != id) {
+      if (!joining && error['isFailure'] != true) return MultiRoom(data);
+      throw ApiException(
+        _str(error['message']) ??
+            _str(data['message']) ??
+            _str(data['bizFilterMessage']) ??
+            '主理人房间未确认加入，请检查邀请是否有效',
+      );
+    }
+    if (followRoomClosed(info)) {
+      return MultiRoom({'roomId': id, 'roomClosed': true});
+    }
+    if (info['roomCanJoin'] == false && joining) throw const ApiException('主理人暂未开放本场跟听');
+    // 只有入房回执已确认后才补取曲目。补取失败不丢失已建立的会话。
+    RoomData page = data;
+    if (data['playingSong'] == null && data['playingSongId'] == null) {
+      try {
+        page = await followPage(id, 0);
+      } on ApiException catch (e) {
+        if (e.riskControl || e.needsLogin) return MultiRoom.follow(data);
+      }
+      if (page['playingSong'] == null) {
+        try {
+          page = await _followPreview(id, inviter) ?? page;
+        } on ApiException {
+          // 等待后续推送补齐。
+        }
+      }
+    }
+    return MultiRoom.follow({...page, ...data, 'roomInfo': info});
+  }
+
+  /// 主理人房当前的在线人数，取自公开的分享页接口；没有时返回 0。
+  Future<int> followOnline(String id, String inviter) async {
+    final data = await _followPreview(id, inviter);
+    return data == null ? 0 : MultiRoom.follow(data).online;
+  }
+
+  /// 分享页的公开房间信息，不带登录态。返回的不是这个房间时为 null。
+  Future<RoomData?> _followPreview(String id, String inviter) async {
+    final response = await _weapi(
+      '/api/follow/listen/room/info/h5',
+      {'roomId': id, 'inviterUserId': inviter},
+      host: 'https://interface.music.163.com',
+      anonymous: true,
+    );
+    final preview = roomMap(response['data']);
+    return roomMap(preview['roomInfo'])['roomId'] == id ? preview : null;
+  }
+
+  /// 主理人房的待播。[size] 实测可以到 500。
+  Future<RoomData> followPage(String id, int page, {int size = 15}) => _roomRequest(
+    '$_flt/room/playlist/wait/page',
+    {'roomId': id, 'pageNo': page, 'pageSize': size},
+  );
+
+  /// 主理人房心跳。[session] 是入房回执里的 `roomPrivilege.relatedUniqueId`，填错会返回 488。
+  Future<RoomBeat> followHeartbeat(
+    String id,
+    String session,
+    String songId,
+    Duration progress,
+    bool playing,
+    String seq,
+  ) async {
+    final data = await _roomRequest('$_flt/room/heartbeat', {
+      'roomId': id,
+      'bizUniqueId': session,
+      'checkJson': jsonEncode({
+        'songId': songId,
+        'progress': '${progress.inMilliseconds}',
+        'playing': playing,
+        'operateSeq': seq,
+      }),
+    });
+    return RoomBeat.follow(data);
+  }
+
+  Future<void> exitFollow(String id, String session, int count) async {
+    await _roomRequest('$_flt/room/exit', {
+      'roomId': id,
+      'uniqueId': session,
+      'listenSongNums': count,
+      'clientDeviceId': deviceId,
+    });
+  }
+
+  Future<MultiRoom> joinMulti(String roomId, String inviter) async {
+    final uid = int.parse(inviter);
+    final data = await _roomRequest('$_multi/match/ack', {
+      'roomId': roomId,
+      'inviterUid': uid,
+      'agree': true,
+    });
+    final ack = MultiRoom(data);
+    if (ack.closed) throw const ApiException('房间已结束');
+    if (ack.id.isNotEmpty) {
+      if (ack.id == roomId) {
+        return ack;
+      }
+      throw const ApiException('加入回执与邀请房间不一致，请刷新邀请链接');
+    }
+    if (data['success'] != true) {
+      final reason =
+          _str(data['failedMessage']) ?? _str(data['failedMsg']) ?? _str(data['message']);
+      if (reason != null) throw ApiException(reason);
+    }
+    final current = await multiStatus();
+    if (current.id.isEmpty) {
+      throw const ApiException('未收到房间信息，请稍后点「继续已有多人房间」');
+    }
+    if (current.id != roomId) {
+      throw const ApiException('当前账号还在其他房间，请退出后再加入');
+    }
+    return current;
+  }
+
+  Future<void> exitMulti(String roomId) async {
+    await _roomRequest('$_multi/match/exit', {'roomId': roomId, 'exitType': 'NORMAL_END'});
+  }
+
+  /// 多人房心跳。按回执里的 `heartBeatDuration`（默认 5 秒）发送，间隔过长时服务端返回 488。
+  Future<RoomBeat> multiHeartbeat(String roomId) async =>
+      RoomBeat.parse(await _roomRequest('$_multi/match/heartbeat', {'roomId': roomId}));
+
+  Future<void> queueMultiSong(String roomId, String songId, {bool follow = false}) async {
+    if (follow) {
+      await _roomRequest('$_flt/user/rcmd/song', {'roomId': roomId, 'songId': songId});
+      return;
+    }
+    await _roomRequest('$_multi/match/song/operate', {
+      'roomId': roomId,
+      'songId': songId,
+      'bizId': 0,
+      'operate': 1,
+    });
+  }
+
+  Future<({List<RoomTrack> tracks, String? cursor})> multiTracks(
+    String id, {
+    required bool played,
+    String? cursor,
+  }) async {
+    final data = await _roomRequest('$_multi/match/${played ? 'played' : 'wait'}/song/list', {
+      'roomId': id,
+      if (played) 'sort': 1,
+      'page': jsonEncode({'size': 50, 'cursor': ?cursor}),
+    });
+    final page = roomMap(data['page']);
+    final rows = roomRows(data['records'] ?? data['songLists'] ?? data['list']);
+    return (
+      tracks: rows
+          .where((r) => played || r['playing'] != true)
+          .map(RoomTrack.new)
+          .where((s) => roomNumber(s.id) > 0)
+          .toList(),
+      cursor: page['more'] == true ? _str(page['cursor']?.toString()) : null,
+    );
+  }
+
+  Future<({List<RoomMessage> messages, String? cursor})> multiChat(
+    String roomId,
+    int me, {
+    String? followChatId,
+    String? cursor,
+    int limit = 100,
+  }) async {
+    final before = int.tryParse(cursor ?? '') ?? DateTime.now().millisecondsSinceEpoch;
+    final data = followChatId != null
+        ? await _roomRequest('middle/im/chatroom/msg/history/query', {
+            'roomId': followChatId,
+            'uniqueBizId': roomId,
+            'scene': 'listenTogether',
+            'timeStamp': before,
+            'limit': limit,
+            'reverse': false,
+            'queryMsgTypeList': '["text"]',
+          })
+        : await _roomRequest('$_multi/match/msg/history', {
+            'roomId': roomId,
+            'direction': 0,
+            'page': jsonEncode({'size': 50, 'cursor': ?cursor}),
+          });
+    // 新房间一条消息都没有时，请求成功但不带列表。
+    final rows = data['historyMsgDTOList'] ?? data['records'] ?? const <Object?>[];
+    if (rows is! List<Object?>) {
+      throw const ApiException('未收到聊天记录');
+    }
+    final messages =
+        roomRows(rows)
+            .where((row) {
+              final own = roomNumber(row['sendUid'] ?? row['fromUserId']) == me;
+              return visibleInRoom(row, roomId, me, chatId: followChatId, own: own) &&
+                  visibleInRoom(decodeRoomMap(row['serverExt']), roomId, me, own: own) &&
+                  visibleInRoom(decodeRoomMap(row['clientExt']), roomId, me, own: own);
+            })
+            .map(RoomMessage.new)
+            .where((m) => m.text.isNotEmpty)
+            .toList()
+          ..sort((a, b) => a.time.compareTo(b.time));
+    final page = roomMap(data['page']);
+    String? next;
+    if (followChatId != null) {
+      final time = roomNumber(data['nextTimeStamp'] ?? data['nextTimestamp']);
+      if (time > 0 && time < before) next = '$time';
+    } else if (page['more'] == true) {
+      next = _str(page['cursor']?.toString());
+    }
+    return (messages: messages, cursor: rows.isEmpty || next == cursor ? null : next);
+  }
+
+  /// 发聊天消息。[referId] 是被回复的消息的 `msgId`，正文以 `@昵称 ` 开头。
+  ///
+  /// 官方的请求是加密的，引用编号放在哪没有查到，只知道回执和历史记录里叫 `referId` 和
+  /// `referMsgId`，所以三处都带上。返回服务端有没有认出引用：认出时回执的
+  /// `biz.bizCallbackExt` 里有 `referId`。
+  Future<bool> sendMultiChat(
+    String id,
+    String chatId,
+    String text, {
+    bool follow = false,
+    int? referId,
+  }) async {
+    final refer = {'referMsgId': ?referId, 'referId': ?referId};
+    final data = await _roomRequest('middle/im/chatroom/send', {
+      'chatroomId': chatId,
+      'msgType': 0,
+      ...refer,
+      'clientExt': jsonEncode({
+        'bizType': 'listenTogether',
+        'ltType': follow ? 'FOLLOW_LISTEN' : 'MULTI_MATCH_SONG',
+        'roomId': id,
+        ...refer,
+      }),
+      'msgBody': jsonEncode({'msg': text, 'msgType': 0, ...refer}),
+    });
+    final receipt = decodeRoomMap(decodeRoomMap(data['biz'])['bizCallbackExt']);
+    return roomNumber(receipt['referId']) > 0;
+  }
+
+  Future<Map<String, Object>> roomConnection(String chatId) async {
+    final data = await _roomRequest('middle/im/token-and-chatroom-addr/get', {
+      'roomId': chatId,
+      'bizName': 'music_listenTogether',
+      'appType': '6',
+    });
+    final token = _str(data['token']);
+    final account = _str(data['accId']?.toString());
+    if (token == null || account == null) throw const ApiException('云信暂不可用');
+    Object? addresses = data['addr'] ?? data['addresses'];
+    if (addresses == null || addresses == '') {
+      final response = await _roomRequest('middle/im/chatroom/addr/request', {
+        'roomId': chatId,
+        'bizTag': 'music_listenTogether',
+        'appType': '6',
+      });
+      addresses = response['addr'] ?? response['addresses'];
+    }
+    final hosts = (addresses is List<Object?> ? addresses : '$addresses'.split(','))
+        .map((s) => '$s'.trim())
+        .where((s) => RegExp(r'^[\w.-]+:\d{1,5}$').hasMatch(s))
+        .toList();
+    if (hosts.isEmpty) throw const ApiException('未获取到云信聊天室地址');
+    return {'id': chatId, 'account': account, 'token': token, 'hosts': hosts};
+  }
+
+  String? _chatId(RoomData data) {
+    final room = roomMap(data['roomInfo']);
+    return (room['chatRoomId'] ?? room['chatroomId'] ?? data['chatRoomId'] ?? data['chatroomId'])
+        ?.toString();
+  }
+
+  Future<(String, String?)> listenTogetherCreate() async {
     final data = await _eapi('/api/listen/together/room/create', {'refer': 'songplay_more'});
     final room = _obj(_obj(data['data'])['roomInfo']);
     final id = '${room['roomId'] ?? ''}';
     if (id.isEmpty) throw const ApiException('没有拿到房间号');
-    return id;
+    return (id, _chatId(_obj(data['data'])));
   }
 
   /// 房间能不能加入（status 为 AVAILABLE、joinable 为 true）。
@@ -1875,10 +2331,14 @@ class NeteaseApi {
   }
 
   /// 接受邀请，加入别人的房间。
-  Future<void> listenTogetherAccept(String roomId, String inviterId) => _eapi(
-    '/api/listen/together/play/invitation/accept',
-    {'refer': 'inbox_invite', 'roomId': roomId, 'inviterId': inviterId},
-  );
+  Future<String?> listenTogetherAccept(String roomId, String inviterId) async {
+    final response = await _eapi('/api/listen/together/play/invitation/accept', {
+      'refer': 'inbox_invite',
+      'roomId': roomId,
+      'inviterId': inviterId,
+    });
+    return _chatId(_obj(response['data']));
+  }
 
   /// 当前账号的一起听状态：是否在房间里、房间号、房间里的人。
   Future<ListenTogetherStatus> listenTogetherStatus() async {
@@ -1887,6 +2347,7 @@ class NeteaseApi {
     final room = _obj(d['roomInfo']);
     return ListenTogetherStatus(
       inRoom: d['inRoom'] == true,
+      chatId: _chatId(d),
       roomId: _str('${room['roomId'] ?? ''}'),
       creatorId: _int(room['creatorId']),
       users: [
@@ -2019,9 +2480,9 @@ class NeteaseApi {
     bool anonymous = false,
   }) async {
     final header = {
-      ...profile.fields(deviceId),
       'versioncode': '140',
       'buildver': _buildver(),
+      ...profile.fields(deviceId),
       'resolution': '1920x1080',
       'requestId': '${20000000 + _random.nextInt(10000000)}',
       if (!anonymous) 'MUSIC_U': ?_str(_cookies['MUSIC_U']),
@@ -2053,10 +2514,11 @@ class NeteaseApi {
     String apiPath,
     Map<String, Object?> params, {
     bool anonymous = false,
+    String host = 'https://music.163.com',
   }) async {
     final body = jsonEncode({...params, 'csrf_token': anonymous ? '' : (_cookies['__csrf'] ?? '')});
     final res = await _post(
-      Uri.parse('https://music.163.com${apiPath.replaceFirst('/api/', '/weapi/')}'),
+      Uri.parse('$host${apiPath.replaceFirst('/api/', '/weapi/')}'),
       WeapiCrypto.encrypt(body, random: _random),
       ClientProfile.web,
       anonymous: anonymous,
@@ -2218,7 +2680,7 @@ class NeteaseApi {
   static Map<String, Object?> _check(Map<String, Object?> data) {
     final code = data['code'];
     if (code is int && code != 200) {
-      final msg = _str(data['message']) ?? _str(data['msg']) ?? '接口返回错误';
+      final msg = _str(data['message']) ?? _str(data['msg']) ?? _str(data['debugInfo']) ?? '接口返回错误';
       // 风控时 message 只有「关注异常」，具体原因（「您操作太快啦」）在弹窗字段里。
       final dialog = data['dialog'];
       final detail = dialog is Map ? _str(dialog['subtitle']) : null;

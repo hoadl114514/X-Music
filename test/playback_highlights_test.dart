@@ -52,7 +52,9 @@ void main() {
     final f = await fakeServices();
     final player = f.services.player;
     addTearDown(player.dispose);
-    f.services.settings.highlightColor = gold;
+    f.services.settings
+      ..showHighlights = true
+      ..highlightColor = gold;
     f.backend.lyricsMap[('1', LyricSource.netease)] = Lyrics(
       source: LyricSource.netease,
       wordSynced: true,

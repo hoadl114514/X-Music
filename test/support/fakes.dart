@@ -37,6 +37,9 @@ class FakeEngine implements AudioEngine {
   /// 接下来这么多次 load 直接失败（模拟 Source error）。
   int failLoads = 0;
 
+  /// 不为 null 时 load 等它完成（模拟网络慢）。
+  Completer<void>? loadGate;
+
   /// [rebuild] 调用次数。
   int rebuilds = 0;
 
@@ -58,6 +61,7 @@ class FakeEngine implements AudioEngine {
       failLoads--;
       throw Exception('(0) Source error');
     }
+    if (loadGate case final gate?) await gate.future;
     loaded.add(url);
     cacheSlots.add(cacheTo);
     loadStart = start;
@@ -125,6 +129,9 @@ class FakeBackend implements PlaybackBackend {
   bool offline = false;
   int qualityRequests = 0;
 
+  /// 接下来取音质列表先网络失败几次。
+  int qualityFailures = 0;
+
   @override
   Future<void> startPlay(Song song, {String? sourceId}) async => starts.add(song.id);
 
@@ -136,6 +143,10 @@ class FakeBackend implements PlaybackBackend {
   Future<List<QualityInfo>> qualities(String songId) async {
     qualityRequests++;
     if (offline) throw Exception('Failed host lookup');
+    if (qualityFailures > 0) {
+      qualityFailures--;
+      throw const ApiException('网络请求失败：Connection reset', network: true);
+    }
     return _qualities(songId);
   }
 

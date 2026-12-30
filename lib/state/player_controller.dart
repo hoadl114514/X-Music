@@ -19,6 +19,7 @@ import '../data/track_cache.dart';
 import '../lyrics/lyric_service.dart';
 import '../lyrics/qq_lyrics.dart' show QqRateLimitedException;
 import '../widgets/cover_palette.dart';
+import 'app_visibility.dart';
 import 'settings.dart';
 
 /// 播放器需要的数据来源。测试里换成假的实现。
@@ -109,6 +110,8 @@ class PlayerController extends ChangeNotifier {
   }) {
     _highlightOptions = _options;
     _settings.addListener(_onHighlightOptions);
+    appHidden.addListener(_onVisibility);
+    output?.listenRoutes(() => unawaited(refreshBluetooth()));
     _applyMode(_savedMode);
     _subs = [
       if (cache != null)
@@ -210,6 +213,28 @@ class PlayerController extends ChangeNotifier {
 
   static const _tick = Duration(milliseconds: 50);
 
+  /// 没打开播放页时只有迷你播放条的细进度线，不需要 50ms 一次。
+  static const _coarseTick = Duration(milliseconds: 250);
+
+  /// 开着的播放页数。有播放页时进度条、歌词要 [_tick] 的进度，没有时放慢到 [_coarseTick]。
+  int _finePages = 0;
+  bool get _fine => _finePages > 0;
+
+  /// 播放页打开时调用，关闭时调 [releaseFineTicks]。
+  void holdFineTicks() => _setFinePages(_finePages + 1);
+  void releaseFineTicks() => _setFinePages(_finePages - 1);
+
+  void _setFinePages(int pages) {
+    final was = _fine;
+    _finePages = max(0, pages);
+    if (was == _fine || _timer == null) return;
+    _stopTicker();
+    _startTicker();
+  }
+
+  /// 在后台时没有界面要刷新，只需要累计收听时长和发现进度跳变。
+  static const _hiddenTick = Duration(seconds: 1);
+
   final AudioEngine _engine;
   final PlaybackBackend _backend;
   final AppSettings _settings;
@@ -295,7 +320,14 @@ class PlayerController extends ChangeNotifier {
     if (next == _highlightOptions) return;
     final changed = next.$1 != _highlightOptions.$1;
     _highlightOptions = next;
-    if (changed) _syncAnalysis();
+    if (changed) {
+      // 关着的时候没有分析歌词，打开后补上当前这首。分析完会接着处理音频。
+      if (next.$1 && _structure.isEmpty && !_lyrics.isEmpty && !_lyricsLoading) {
+        unawaited(_analyzeLyrics(song, _lyrics, _lyricsRequest));
+      } else {
+        _syncAnalysis();
+      }
+    }
     notifyListeners();
   }
 
@@ -355,6 +387,8 @@ class PlayerController extends ChangeNotifier {
     }
     final resource = _completeAudio;
     if (resource == null || _audioStarted || _lyricsLoading || _analyzingLyrics) return;
+    // 分析要把整首歌再解码一遍，很费电。在后台看不到高潮标记，回到前台再算当前这首。
+    if (appHidden.value) return;
     _audioStarted = true;
     unawaited(_analyzeAudio(resource.file, resource.size));
   }
@@ -383,7 +417,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _analyzeLyrics(Song track, Lyrics lyrics, int request) async {
-    if (lyrics.isEmpty) return;
+    if (lyrics.isEmpty || !_highlightOptions.$1) return;
     _analyzingLyrics = true;
     try {
       final result = await _detector.lyrics(track.id, track.duration.inMilliseconds, lyrics);
@@ -618,11 +652,49 @@ class PlayerController extends ChangeNotifier {
     return ans;
   }
 
+  // ---------------------------------------------------------------- 一起听锁定
+
+  static final _roomZone = Object();
+
+  /// 多人 / 主理人一起听时由房间决定放哪首、放到哪。为 null 时不锁。
+  String? _lock;
+  void Function()? _onLockedEnd;
+
+  /// 播放进度和切歌由一起听房间控制，本地只能暂停和继续。
+  bool get controlsLocked => _lock != null;
+
+  /// 锁定切歌、拖进度和换队列。[reason] 是用户尝试操作时的提示，
+  /// [onEnd] 在这首放完时调用（不自动切到下一首，等房间切歌）。
+  void lockControls(String reason, {void Function()? onEnd}) {
+    _lock = reason;
+    _onLockedEnd = onEnd;
+    notifyListeners();
+  }
+
+  void unlockControls() {
+    if (_lock == null) return;
+    _lock = null;
+    _onLockedEnd = null;
+    notifyListeners();
+  }
+
+  /// 以房间身份操作播放器：锁定时也放行。
+  Future<T> asRoom<T>(Future<T> Function() body) => runZoned(body, zoneValues: {_roomZone: true});
+
+  bool _blocked() {
+    final lock = _lock;
+    if (lock == null || Zone.current[_roomZone] == true) return false;
+    _notices.add(lock);
+    return true;
+  }
+
   // ---------------------------------------------------------------- 队列
 
   /// 替换队列并从 [start] 开始播放。[sourceId] 是来源歌单 / 专辑的 id。
   Future<void> playQueue(List<Song> songs, {int start = 0, String title = '', String? sourceId}) =>
-      _replaceQueue(songs, start: start, title: title, sourceId: sourceId);
+      _blocked()
+      ? Future.value()
+      : _replaceQueue(songs, start: start, title: title, sourceId: sourceId);
 
   /// 换队列。[extend] 不为 null 时是无尽队列（私人 FM）。
   Future<void> _replaceQueue(
@@ -663,6 +735,7 @@ class PlayerController extends ChangeNotifier {
   /// 否则和 [playQueue] 一样从 [start] 开始放。用于一起听同步房间歌单（例如房主的私人 FM 续了一批歌）。
   /// 换成的是普通队列：自己的私人 FM 会停止续歌。
   Future<void> syncQueue(List<Song> songs, {int start = 0, String title = ''}) {
+    if (_blocked()) return Future.value();
     final cur = current;
     final i = cur == null ? -1 : songs.indexWhere((s) => s.id == cur.id);
     if (i < 0) return playQueue(songs, start: start, title: title);
@@ -684,6 +757,7 @@ class PlayerController extends ChangeNotifier {
   /// 播放一个无尽队列（私人 FM）：先取第一批，放到最后一首时再用 [fetch] 取下一批。
   /// 随机播放对它无意义，期间关闭。
   Future<void> playRadio(Future<List<Song>> Function() fetch, {required String title}) async {
+    if (_blocked()) return;
     final first = await fetch();
     if (first.isEmpty) {
       _notices.add('$title 暂时没有可播放的歌曲');
@@ -696,6 +770,7 @@ class PlayerController extends ChangeNotifier {
 
   /// 从队列里去掉当前这首并跳到下一首（私人 FM 的「不喜欢」）。
   Future<void> skipAndRemoveCurrent() async {
+    if (_blocked()) return;
     if (current == null) return;
     final i = _index;
     if (i == _queue.length - 1) await _extendQueue();
@@ -755,6 +830,7 @@ class PlayerController extends ChangeNotifier {
   /// 下一首播放：把 [song] 放到当前这首后面（队列里已有就挪过去）。随机模式下也先放它。
   /// 队列为空时直接播放。
   Future<void> playNext(Song song) async {
+    if (_blocked()) return;
     final cur = current;
     if (cur == null) return playQueue([song], title: '播放列表');
     if (cur.id == song.id) return;
@@ -786,7 +862,7 @@ class PlayerController extends ChangeNotifier {
       _sleepTimer = Timer(after, () {
         _sleepTimer = null;
         _sleepAt = null;
-        pause();
+        asRoom(pause);
         _notices.add('定时关闭：已暂停播放');
       });
     }
@@ -795,16 +871,18 @@ class PlayerController extends ChangeNotifier {
 
   /// 跳到队列里的第 [i] 首。
   Future<void> jumpTo(int i) {
+    if (_blocked()) return Future.value();
     if (i < 0 || i >= _queue.length) return Future.value();
     _history.add(_index);
     return _load(i);
   }
 
-  Future<void> next() => _advance(auto: false);
+  Future<void> next() => _blocked() ? Future.value() : _advance(auto: false);
 
   /// 上一首。[restart] 为 true 时和多数播放器一致：播放超过 3 秒先回到开头。
   /// 通知栏、耳机的「上一首」传 false，直接切歌，免得看起来像卡在这一首。
   Future<void> previous({bool restart = true}) {
+    if (_blocked()) return Future.value();
     if (_queue.length <= 1 || (restart && _position > const Duration(seconds: 3))) {
       return seek(Duration.zero);
     }
@@ -914,6 +992,14 @@ class PlayerController extends ChangeNotifier {
     if (!_playing) return;
     // 放完就上报，单曲循环或只有一首时不会走到换歌那一步。
     _reportListened();
+    if (_lock != null) {
+      // 房间控制切歌：停在这首末尾，等房间放下一首，不在本地循环同一首。
+      _playing = false;
+      _stopTicker();
+      notifyListeners();
+      _onLockedEnd?.call();
+      return;
+    }
     _advance(auto: true);
   }
 
@@ -992,7 +1078,7 @@ class PlayerController extends ChangeNotifier {
         try {
           _qualities = await _fetchQualities(song.id);
         } on ApiException {
-          _qualities = const []; // 取不到就直接按偏好请求，由服务端降级。
+          _qualities = const []; // 取不到就直接按偏好请求，由服务端降级，放起来之后再补取。
         }
         if (token != _token) return;
       }
@@ -1044,8 +1130,19 @@ class PlayerController extends ChangeNotifier {
       _trial = url.trial;
       if (url.trial != null) {
         _notices.add('「${song.title}」只能试听片段，登录会员账号后可完整播放');
-      } else if (_quality != null && _quality!.index < target.index) {
-        _notices.add('当前账号最高可用 ${_quality!.label}');
+      } else if (_qualities.isNotEmpty) {
+        _noticeCapped(target);
+      }
+      if (_qualities.isEmpty) {
+        // 不知道这首歌有哪几档，拿到的比要的低也可能是歌本身没有，等补到列表再判断。
+        unawaited(
+          _loadQualities(song, token).then((_) {
+            if (token != _token || _qualities.isEmpty || _trial != null) return;
+            _noticeCapped(
+              AudioQuality.pick(_qualities.map((q) => q.quality), preferred) ?? preferred,
+            );
+          }),
+        );
       }
       await _loaded();
     } catch (e) {
@@ -1092,14 +1189,43 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  /// 放缓存时在后台取一下音质列表，给播放页切音质用。取不到就算了。
+  /// 歌有 [target] 这一档，账号却只拿到更低的：说明是账号权益不够。
+  void _noticeCapped(AudioQuality target) {
+    if (_quality case final got? when got.index < target.index) {
+      _notices.add('当前账号最高可用 ${got.label}');
+    }
+  }
+
+  /// 正在取音质列表的那次加载，为 null 时没有在取。
+  int? _qualitiesFor;
+  bool get loadingQualities => _qualitiesFor == _token;
+
+  /// 在后台取音质列表，给播放页切音质用。移动网络容易抖，失败了隔一会儿再试几次。
   Future<void> _loadQualities(Song song, int token) async {
+    if (_qualitiesFor == token) return;
+    _qualitiesFor = token;
     try {
-      final q = await _fetchQualities(song.id);
-      if (token != _token) return;
-      _qualities = q;
-      notifyListeners();
-    } catch (_) {}
+      final q = await withRetry(
+        () => _fetchQualities(song.id),
+        delays: [...retryDelays, for (final d in retryDelays) d * 4],
+        retryIf: (e) => token == _token && _isRetryable(e),
+        shouldStop: () => token != _token,
+      );
+      if (token == _token) _qualities = q;
+    } catch (_) {
+      // 几次都没取到：打开歌曲菜单时会再取。
+    } finally {
+      if (_qualitiesFor == token) _qualitiesFor = null;
+      if (token == _token) notifyListeners();
+    }
+  }
+
+  /// 当前这首还没有音质列表时再取一次。
+  void ensureQualities() {
+    final song = current;
+    if (song == null || _loading || _qualities.isNotEmpty || loadingQualities) return;
+    unawaited(_loadQualities(song, _token));
+    notifyListeners();
   }
 
   Future<void> _loadLyrics(
@@ -1266,6 +1392,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> toggle() => isPlaying ? pause() : play();
 
   Future<void> seek(Duration to) async {
+    if (_blocked()) return;
     _position = Duration(microseconds: to.inMicroseconds.clamp(0, duration.inMicroseconds));
     notifyListeners();
     await _engine.seek(_position);
@@ -1327,17 +1454,27 @@ class PlayerController extends ChangeNotifier {
 
   void _startTicker() {
     unawaited(refreshBluetooth());
-    _timer ??= Timer.periodic(_tick, (timer) {
-      // 系统切换音频路由时重新匹配，暂停后随进度计时器停止。
-      if (timer.tick % 60 == 0) unawaited(refreshBluetooth());
+    final hidden = appHidden.value;
+    final every = hidden ? _hiddenTick : (_fine ? _tick : _coarseTick);
+    // 设备接上、断开由系统回调通知；这里只兜底系统自己切换路由的情况，30 秒查一次。
+    final routeEvery = const Duration(seconds: 30).inMilliseconds ~/ every.inMilliseconds;
+    _timer ??= Timer.periodic(every, (timer) {
+      if (timer.tick % routeEvery == 0) unawaited(refreshBluetooth());
       final p = _engine.position;
       // 只累计正常播放推进的时间，拖动进度造成的跳变不算。
       final step = p - _position;
-      if (step > Duration.zero && step < const Duration(seconds: 2)) _listened += step;
+      if (step > Duration.zero && step < const Duration(seconds: 3)) _listened += step;
       _position = p;
       // 只通知关心进度的（进度条、歌词）；普通监听者不跟着每 50ms 重建，列表滚动才不卡。
       _ticks.fire();
     });
+  }
+
+  void _onVisibility() {
+    if (!appHidden.value) _syncAnalysis();
+    if (_timer == null) return;
+    _stopTicker();
+    _startTicker();
   }
 
   void _stopTicker() {
@@ -1355,6 +1492,7 @@ class PlayerController extends ChangeNotifier {
     _artwork.dispose();
     _resetAudio();
     _settings.removeListener(_onHighlightOptions);
+    appHidden.removeListener(_onVisibility);
     _ticks.dispose();
     _retryTimer?.cancel();
     _sleepTimer?.cancel();
@@ -1381,8 +1519,11 @@ class PlayerScope extends InheritedNotifier<PlayerController> {
       context.dependOnInheritedWidgetOfExactType<PlayerScope>()!.notifier!;
 
   /// 同 [of]，另外在播放进度推进时（约 50ms 一次）也重建。只给进度条、歌词这类用。
+  ///
+  /// 在被盖住的页面里（[TickerMode] 关闭）不跟着进度重建，重新显示时重建一次。
   static PlayerController ticking(BuildContext context) {
     context.dependOnInheritedWidgetOfExactType<PlayerTickScope>();
+    TickerMode.valuesOf(context);
     return of(context);
   }
 
@@ -1392,7 +1533,69 @@ class PlayerScope extends InheritedNotifier<PlayerController> {
 }
 
 /// 播放进度的通知，放在 [PlayerScope] 下面，见 [PlayerScope.ticking]。
-class PlayerTickScope extends InheritedNotifier<Listenable> {
+///
+/// 和 [InheritedNotifier] 一样跟着进度通知依赖者，但跳过 [TickerMode] 关闭的：
+/// 压在下面的路由、收起的控件不会在看不见时每秒重建 20 次。
+class PlayerTickScope extends InheritedWidget {
   PlayerTickScope({super.key, required PlayerController controller, required super.child})
-    : super(notifier: controller.ticks);
+    : ticks = controller.ticks;
+
+  final Listenable ticks;
+
+  @override
+  bool updateShouldNotify(PlayerTickScope oldWidget) => oldWidget.ticks != ticks;
+
+  @override
+  InheritedElement createElement() => _PlayerTickElement(this);
+}
+
+class _PlayerTickElement extends InheritedElement {
+  _PlayerTickElement(PlayerTickScope super.widget) {
+    _listen(widget.ticks);
+  }
+
+  @override
+  PlayerTickScope get widget => super.widget as PlayerTickScope;
+
+  Listenable? _ticks;
+  bool _dirty = false;
+
+  void _listen(Listenable ticks) {
+    _ticks?.removeListener(_onTick);
+    _ticks = ticks..addListener(_onTick);
+  }
+
+  void _onTick() {
+    _dirty = true;
+    markNeedsBuild();
+  }
+
+  @override
+  void update(PlayerTickScope newWidget) {
+    if (newWidget.ticks != _ticks) _listen(newWidget.ticks);
+    super.update(newWidget);
+  }
+
+  @override
+  Widget build() {
+    if (_dirty) {
+      _dirty = false;
+      notifyClients(widget);
+    }
+    return super.build();
+  }
+
+  @override
+  void notifyDependent(covariant InheritedWidget oldWidget, Element dependent) {
+    // 看不见的不重建；TickerMode 重新打开时它们因为依赖 TickerMode 会自己重建。
+    if (!TickerMode.getValuesNotifier(dependent).value.enabled) return;
+    super.notifyDependent(oldWidget, dependent);
+  }
+
+  @override
+  void unmount() {
+    _ticks?.removeListener(_onTick);
+    _ticks = null;
+    super.unmount();
+  }
 }

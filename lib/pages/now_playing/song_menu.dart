@@ -37,6 +37,7 @@ double _listHeight(BuildContext context, double fraction) {
 /// 播放页 / 歌词页右上角「更多」：音质、歌词来源与显示、歌词偏移、歌曲操作。
 /// [onWiki] 给了时多一项「歌曲百科」，点了收起菜单再调用它。
 Future<void> showSongMenu(BuildContext context, {VoidCallback? onWiki}) {
+  PlayerScope.read(context).ensureQualities();
   unawaited(PlayerScope.read(context).refreshBluetooth());
   return _sheet(context, _SongMenu(onWiki: onWiki));
 }
@@ -370,13 +371,19 @@ class _SongMenu extends StatelessWidget {
                 leading: Icon(Icons.graphic_eq_rounded, color: context.colors.textPrimary),
                 title: const Text('音质'),
                 subtitle: Text(
-                  player.qualities.isEmpty ? '暂无可选音质' : '${player.qualities.length} 档可选',
+                  player.qualities.isNotEmpty
+                      ? '${player.qualities.length} 档可选'
+                      : player.loadingQualities || player.isLoading
+                      ? '正在获取可选音质…'
+                      : '没有取到可选音质，点按重试',
                 ),
                 trailing: Text(
                   player.quality?.label ?? '—',
                   style: TextStyle(color: context.colors.accent),
                 ),
-                onTap: player.qualities.isEmpty ? null : () => showQualitySheet(context),
+                onTap: player.qualities.isEmpty
+                    ? player.ensureQualities
+                    : () => showQualitySheet(context),
               ),
               ListTile(
                 leading: Icon(Icons.lyrics_outlined, color: context.colors.textPrimary),
@@ -848,7 +855,11 @@ class _ListenTogetherTile extends StatelessWidget {
           color: listen.active ? context.colors.accent : context.colors.textPrimary,
         ),
         title: const Text('一起听'),
-        subtitle: Text(listen.active ? '在房间里 · ${listen.users.length} 人' : '开个房间，和好友同步听歌'),
+        subtitle: Text(switch ((listen.active, listen.memberCount)) {
+          (false, _) => '开个房间，和好友同步听歌',
+          (true, final n?) => '在房间里 · $n 人',
+          (true, null) => '在房间里',
+        }),
         onTap: onTap,
       ),
     );

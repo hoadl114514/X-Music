@@ -1081,12 +1081,14 @@ class StatusRcmd {
 class ListenTogetherStatus {
   const ListenTogetherStatus({
     required this.inRoom,
+    this.chatId,
     this.roomId,
     this.creatorId = 0,
     this.users = const [],
   });
 
   final bool inRoom;
+  final String? chatId;
   final String? roomId;
   final int creatorId;
   final List<SocialUser> users;

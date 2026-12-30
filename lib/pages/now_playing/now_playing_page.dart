@@ -43,21 +43,27 @@ Route<void> slideUpRoute(Widget page, {bool still = false}) => PageRouteBuilder<
 );
 
 /// 打开播放页；[showLyrics] 为 true 时直接显示歌词。
-Future<void> openNowPlaying(BuildContext context, {bool showLyrics = false}) {
-  final page = NowPlayingPage(initialLyrics: showLyrics);
-  return Navigator.of(context).push(
-    slideUpRoute(
-      Builder(
-        builder: (context) => AnimatedTheme(
-          data: PlayerTheme.of(context),
-          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppTheme.transition,
-          curve: Curves.easeInOutCubic,
-          child: page,
+Future<void> openNowPlaying(BuildContext context, {bool showLyrics = false}) async {
+  final services = AppScope.of(context);
+  services.playerPages++;
+  try {
+    final page = NowPlayingPage(initialLyrics: showLyrics);
+    await Navigator.of(context).push(
+      slideUpRoute(
+        Builder(
+          builder: (context) => AnimatedTheme(
+            data: PlayerTheme.of(context),
+            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppTheme.transition,
+            curve: Curves.easeInOutCubic,
+            child: page,
+          ),
         ),
+        still: MediaQuery.disableAnimationsOf(context),
       ),
-      still: MediaQuery.disableAnimationsOf(context),
-    ),
-  );
+    );
+  } finally {
+    services.playerPages--;
+  }
 }
 
 /// 全屏播放页：竖屏为三页左右滑动（百科 ← 封面 → 歌词），横屏自动切换为左右分栏（左封面控制、右歌词/百科）。
@@ -96,10 +102,18 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     });
   }
 
+  /// 持着细粒度进度的播放器，关页面时放开。
+  PlayerController? _fineTicks;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     unawaited(AccountScope.of(context).loadSavedSongs());
+    final player = PlayerScope.read(context);
+    if (player != _fineTicks) {
+      _fineTicks?.releaseFineTicks();
+      _fineTicks = player..holdFineTicks();
+    }
   }
 
   Future<void> _goTo(int page) async {
@@ -117,6 +131,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
   @override
   void dispose() {
     AppOrientation.lockPortrait();
+    _fineTicks?.releaseFineTicks();
     _pages.dispose();
     super.dispose();
   }
@@ -196,7 +211,11 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                           ? Duration.zero
                           : const Duration(milliseconds: 200),
                       opacity: _controlsHidden ? 0 : 1,
-                      child: IgnorePointer(ignoring: _controlsHidden, child: controlsBlock),
+                      // 收起时关掉 TickerMode：看不见的进度条不再跟着每 50ms 的进度重建。
+                      child: IgnorePointer(
+                        ignoring: _controlsHidden,
+                        child: TickerMode(enabled: !_controlsHidden, child: controlsBlock),
+                      ),
                     ),
                   ),
                 ),
@@ -216,7 +235,12 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
           onVerticalDragEnd: (d) {
             if ((d.primaryVelocity ?? 0) > 700) Navigator.of(context).maybePop();
           },
-          child: FlowBackground(palette: player.palette, imageUrl: song.coverUrl, child: body),
+          child: FlowBackground(
+            palette: player.palette,
+            imageUrl: song.coverUrl,
+            animate: player.isPlaying,
+            child: body,
+          ),
         ),
       ),
     );
@@ -896,7 +920,12 @@ class _QualityPill extends StatelessWidget {
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: player.qualities.isEmpty ? null : () => showQualitySheet(context),
+        onTap: player.qualities.isEmpty
+            ? () {
+                player.ensureQualities();
+                AppScope.toast('正在获取可选音质，请稍后再点');
+              }
+            : () => showQualitySheet(context),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
           child: Text(
@@ -991,7 +1020,8 @@ class _Controls extends StatelessWidget {
         icon: icon,
         onPressed: onPressed,
         tooltip: tooltip,
-        color: Colors.white,
+        // 一起听房间控制切歌时变暗，点按时提示原因。
+        color: player.controlsLocked ? Colors.white38 : Colors.white,
         size: compact ? 48 : 60,
         iconSize: compact ? 32 : 40,
       );

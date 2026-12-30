@@ -33,3 +33,6 @@ flutter:
 dependency_overrides:
   just_audio:
     path: third_party/just_audio
+  # 暂停后放开唤醒锁，见 third_party/audio_service/NOTICE_X_MUSIC.md。
+  audio_service:
+    path: third_party/audio_service

@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/app.dart';
 import '../app/app_info.dart';
@@ -163,6 +165,7 @@ class SettingsPage extends StatelessWidget {
                 value: settings.keepScreenOn,
                 onChanged: (v) => settings.keepScreenOn = v,
               ),
+              const _BackgroundTile(),
               SwitchListTile(
                 secondary: const Icon(Icons.history_rounded),
                 title: const Text('同步最近播放到网易云'),
@@ -221,6 +224,7 @@ class SettingsPage extends StatelessWidget {
                   title: const Text('检查更新'),
                   onTap: () => updates.checkManually(context, AppScope.toast),
                 ),
+              const _LastExitTile(),
             ],
           ),
         ],
@@ -859,5 +863,82 @@ class _OptionsDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SimpleDialog(title: Text(title), children: children);
+  }
+}
+
+/// 上次异常退出的系统记录，点按复制，方便反馈后台被结束或崩溃的问题。没有记录时不显示。
+class _LastExitTile extends StatefulWidget {
+  const _LastExitTile();
+
+  @override
+  State<_LastExitTile> createState() => _LastExitTileState();
+}
+
+class _LastExitTileState extends State<_LastExitTile> {
+  late final _exit = SystemMediaBridge.lastExit();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _exit,
+    builder: (context, snapshot) {
+      final exit = snapshot.data;
+      if (exit == null) return const SizedBox.shrink();
+      return ListTile(
+        leading: const Icon(Icons.bug_report_outlined),
+        title: const Text('上次异常退出'),
+        subtitle: Text(exit.split('\n').first),
+        trailing: const Icon(Icons.copy_rounded, size: 18),
+        onTap: () async {
+          await Clipboard.setData(ClipboardData(text: exit));
+          AppScope.toast('已复制退出记录');
+        },
+      );
+    },
+  );
+}
+
+/// 后台运行：没允许时点按弹系统对话框，已允许时打开应用详情，方便再开自启动。非 Android 不显示。
+class _BackgroundTile extends StatefulWidget {
+  const _BackgroundTile();
+
+  @override
+  State<_BackgroundTile> createState() => _BackgroundTileState();
+}
+
+class _BackgroundTileState extends State<_BackgroundTile> {
+  late final AppLifecycleListener _lifecycle;
+  bool? _allowed;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _check);
+    _check();
+  }
+
+  Future<void> _check() async {
+    final allowed = await SystemMediaBridge.backgroundAllowed();
+    if (mounted) setState(() => _allowed = allowed);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final allowed = _allowed;
+    if (allowed == null || defaultTargetPlatform != TargetPlatform.android) {
+      return const SizedBox.shrink();
+    }
+    return ListTile(
+      leading: const Icon(Icons.battery_saver_rounded),
+      title: const Text('后台运行'),
+      subtitle: Text(allowed ? '已允许。仍被结束时，点这里打开系统设置，开启「自启动」并取消耗电限制' : '未允许，熄屏或切到后台后可能被系统结束。点按允许'),
+      trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+      onTap: allowed ? SystemMediaBridge.openAppSettings : SystemMediaBridge.requestBackground,
+    );
   }
 }

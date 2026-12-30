@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netease_client/data/models.dart';
+import 'package:netease_client/state/app_visibility.dart';
 import 'package:netease_client/state/player_controller.dart';
 import 'package:netease_client/state/settings.dart';
 
@@ -19,12 +20,15 @@ void main() {
     engine = FakeEngine();
     backend = FakeBackend();
     settings = await testSettings();
-    player = PlayerController(
-      engine: engine,
-      backend: backend,
-      settings: settings,
-      retryDelays: const [Duration(milliseconds: 1), Duration(milliseconds: 1)],
-    );
+    player =
+        PlayerController(
+            engine: engine,
+            backend: backend,
+            settings: settings,
+            retryDelays: const [Duration(milliseconds: 1), Duration(milliseconds: 1)],
+          )
+          // 这些用例按播放页开着时 50ms 一次的进度来等。
+          ..holdFineTicks();
   });
   tearDown(() => player.dispose());
 
@@ -51,6 +55,60 @@ void main() {
     expect(player.isPlaying, isTrue);
   });
 
+  test('a failed quality list is fetched again and does not blame the account', () async {
+    settings.preferredQuality = AudioQuality.jymaster;
+    final notices = <String>[];
+    player.notices.listen(notices.add);
+    Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 60));
+
+    // 歌本身最高就是 exhigh：补到列表后可以切换，不提示账号权益。
+    backend
+      ..qualityFailures = 2
+      ..accountMax = AudioQuality.exhigh;
+    await player.playQueue(queue);
+    expect(player.isPlaying, isTrue);
+    expect(player.quality, AudioQuality.exhigh);
+    await settle();
+    expect(player.qualities, hasLength(2));
+    expect(notices, isEmpty);
+
+    // 歌有更高的档位，账号拿不到：补到列表后才提示。
+    backend
+      ..qualityFailures = 1
+      ..qualityMap['2'] = [AudioQuality.exhigh, AudioQuality.lossless];
+    await player.next();
+    await settle();
+    expect(player.qualities, hasLength(2));
+    expect(notices, ['当前账号最高可用 ${AudioQuality.exhigh.label}']);
+
+    // 一直失败：停下来，打开菜单时再取。
+    backend.qualityFailures = 100;
+    await player.next();
+    await settle();
+    expect(player.qualities, isEmpty);
+    expect(player.loadingQualities, isFalse);
+    backend.qualityFailures = 0;
+    player.ensureQualities();
+    expect(player.loadingQualities, isTrue);
+    await settle();
+    expect(player.qualities, isNotEmpty);
+  });
+
+  test('progress ticks slow down when no player page is open', () async {
+    player.releaseFineTicks();
+    await player.playQueue(queue, title: '测试歌单');
+    var ticks = 0;
+    player.ticks.addListener(() => ticks++);
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    expect(ticks, 0);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(ticks, greaterThan(0));
+    player.holdFineTicks();
+    ticks = 0;
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    expect(ticks, greaterThan(1));
+  });
+
   test('progress ticks notify ticks listeners only', () async {
     await player.playQueue(queue, title: '测试歌单');
     var changes = 0;
@@ -62,6 +120,19 @@ void main() {
     expect(ticks, greaterThan(0));
     expect(changes, 0);
     expect(player.position, const Duration(seconds: 1));
+  });
+
+  test('progress ticks slow down in the background and resume in the foreground', () async {
+    addTearDown(() => appHidden.value = false);
+    await player.playQueue(queue, title: '测试歌单');
+    var ticks = 0;
+    player.ticks.addListener(() => ticks++);
+    appHidden.value = true;
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(ticks, 0);
+    appHidden.value = false;
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    expect(ticks, greaterThan(0));
   });
 
   test('AudioQuality.pick falls back to the lowest when everything is above', () {
@@ -242,6 +313,11 @@ void main() {
       if (player.highlights.isNotEmpty && !ready.isCompleted) ready.complete();
     });
     await player.playQueue(queue, title: '测试歌单');
+    await pumpEventQueue();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(player.highlights, isEmpty, reason: '默认关闭');
+    // 播放途中打开，当前这首也要补上。
+    settings.showHighlights = true;
     await ready.future.timeout(const Duration(seconds: 5));
     expect(player.highlightsLine(player.lyrics.lines.first), isTrue);
     expect(player.highlightsLine(player.lyrics.lines.last), isTrue);
@@ -295,6 +371,35 @@ void main() {
 
     await player.previous();
     expect(player.song.id, '3');
+  });
+
+  test('room lock blocks skipping and seeking, and waits for the room at the end', () async {
+    await player.playQueue(queue);
+    var ended = 0;
+    final notices = <String>[];
+    final sub = player.notices.listen(notices.add);
+    player.lockControls('房间控制播放', onEnd: () => ended++);
+    await player.next();
+    await player.jumpTo(2);
+    await player.seek(const Duration(seconds: 30));
+    await player.playQueue([song('9')]);
+    expect(player.song.id, '1');
+    expect(player.position, Duration.zero);
+    await pumpEventQueue();
+    expect(notices, everyElement('房间控制播放'));
+    expect(notices, hasLength(4));
+    await player.asRoom(() => player.playQueue([song('8')]));
+    expect(player.song.id, '8');
+    engine.complete();
+    await pumpEventQueue();
+    // 放完不在本地循环或切歌，交给房间决定下一首。
+    expect(player.song.id, '8');
+    expect(player.isPlaying, isFalse);
+    expect(ended, 1);
+    player.unlockControls();
+    await player.playQueue(queue);
+    expect(player.song.id, '1');
+    await sub.cancel();
   });
 
   test('completion advances; repeat-one replays the same song', () async {

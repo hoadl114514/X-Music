@@ -5,10 +5,15 @@ import 'package:flutter/material.dart';
 import '../app/app.dart';
 import '../app/deep_link.dart';
 import '../pages/home_page.dart';
+import '../pages/listen_together_page.dart';
+import '../pages/now_playing/now_playing_page.dart';
 import '../pages/library/library_page.dart';
 import '../pages/music/discover_page.dart';
 import '../pages/search_page.dart';
+import '../state/app_visibility.dart';
+import '../state/listen_together.dart';
 import '../state/player_controller.dart';
+import '../state/settings.dart';
 
 import '../widgets/motion.dart';
 import 'destinations.dart';
@@ -25,7 +30,99 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with RestorationMixin, WidgetsBindingObserver {
+  final _tab = RestorableInt(0);
+  bool _paused = false;
+  bool _navigated = false;
+
+  @override
+  String get restorationId => 'shell';
+
+  @override
+  void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
+    registerForRestoration(_tab, 'tab');
+    _current = Destination.values[_tab.value.clamp(0, Destination.values.length - 1)];
+    _visited.add(_current);
+  }
+
+  /// 进程被系统结束后重新打开：回到原来的一起听房间和页面。
+  ///
+  /// 记录存在本地设置里，不用系统的状态恢复：后台不再出帧时它不会写出，进程崩溃时也拿不到。
+  Future<void> _restorePages(RoomSession saved) async {
+    final services = AppScope.of(context);
+    final listen = services.listen;
+    await services.accountReady;
+    if (!mounted || _navigated || listen.busy || listen.active) return;
+    if (services.account.profile?.userId != saved.owner) return;
+    try {
+      await listen.restoreRoom(saved.link, saved.owner, saved.tab);
+      if (!mounted) return;
+      if (!listen.active) {
+        services.settings.roomSession = null;
+        AppScope.toast('原来的一起听房间已结束');
+        return;
+      }
+    } catch (_) {
+      if (mounted) AppScope.toast('暂时无法恢复一起听，请检查网络');
+      return;
+    }
+    if (_navigated || ModalRoute.of(context)?.isCurrent != true) return;
+    if (saved.roomOpen) {
+      unawaited(ListenTogetherPage.open(context));
+    } else if (saved.playerOpen && services.player.current != null) {
+      unawaited(openNowPlaying(context));
+    }
+  }
+
+  ListenTogether? _listen;
+  String? _savedRoom;
+  DateTime _savedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 在房间里时定期记下房间，正常退出房间时清掉。
+  void _onListen() {
+    final room = _listen?.roomId;
+    if (room == null) {
+      if (_savedRoom != null) AppScope.of(context).settings.roomSession = null;
+      _savedRoom = null;
+    } else if (room != _savedRoom ||
+        DateTime.now().difference(_savedAt) > const Duration(minutes: 1)) {
+      _saveRoom();
+    }
+  }
+
+  void _saveRoom() {
+    final services = AppScope.of(context);
+    final listen = services.listen;
+    final link = listen.inviteLink;
+    if (link == null) return;
+    _savedRoom = listen.roomId;
+    _savedAt = DateTime.now();
+    services.settings.roomSession = RoomSession(
+      link: link,
+      owner: services.account.profile?.userId ?? 0,
+      tab: listen.feed?.tab ?? 0,
+      roomOpen: services.roomPages > 0,
+      playerOpen: services.playerPages > 0,
+      savedAt: _savedAt,
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    appHidden.value = switch (state) {
+      AppLifecycleState.resumed || AppLifecycleState.inactive => false,
+      _ => true,
+    };
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      _saveRoom();
+      if (state == AppLifecycleState.paused) _paused = true;
+    } else if (state == AppLifecycleState.resumed && _paused) {
+      _paused = false;
+      final listen = AppScope.of(context).listen;
+      if (listen.active) unawaited(listen.retrySync());
+    }
+  }
+
   Destination _current = Destination.forYou;
 
   /// 进过的页面。切走后不销毁，回来时数据、图片和滚动位置都还在，不用重新加载。
@@ -64,11 +161,16 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 启动后查一次新版本，有就弹窗；同时接入系统传入的外部链接（冷启动与热启动）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      final services = AppScope.of(context);
+      _listen = services.listen..addListener(_onListen);
+      if (services.settings.roomSession case final saved?) unawaited(_restorePages(saved));
       AppScope.of(context).updates?.checkOnLaunch(context);
       AppLinksBridge.attach((link) {
+        _navigated = true;
         if (mounted) unawaited(openAppLink(context, link));
       });
     });
@@ -83,6 +185,9 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tab.dispose();
+    _listen?.removeListener(_onListen);
     AppLinksBridge.detach();
     _notices?.cancel();
     _collapse.dispose();
@@ -99,6 +204,8 @@ class _AppShellState extends State<AppShell> {
   void _go(Destination d) => setState(() {
     // 从别的页面切回已经建过的页面：通知它刷新。
     if (d != _current && !_visited.add(d)) _visits[d] = (_visits[d] ?? 0) + 1;
+    _navigated = true;
+    _tab.value = d.index;
     _current = d;
 
     _syncCollapse();

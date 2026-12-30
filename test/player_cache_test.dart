@@ -1,8 +1,10 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netease_client/audio/audio_cache.dart';
 import 'package:netease_client/data/models.dart';
+import 'package:netease_client/state/app_visibility.dart';
 import 'package:netease_client/state/player_controller.dart';
 import 'package:netease_client/state/settings.dart';
 
@@ -39,6 +41,36 @@ void main() {
   });
 
   File put(String name) => File('${dir.path}/$name')..writeAsBytesSync([1, 2, 3]);
+
+  test('highlight analysis waits for the foreground', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('x_music/highlights');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final decoded = <Object?>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'spectrum') decoded.add(call.arguments);
+      return null;
+    });
+    addTearDown(() {
+      appHidden.value = false;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 200));
+    settings
+      ..preferredQuality = AudioQuality.exhigh
+      ..showHighlights = true;
+    put('1_exhigh_exhigh.mp3');
+    final second = put('2_exhigh_exhigh.mp3');
+    appHidden.value = true;
+    await player.playQueue(queue);
+    await settle();
+    await player.next();
+    await settle();
+    expect(decoded, isEmpty);
+    appHidden.value = false;
+    await settle();
+    expect(decoded, [second.path], reason: '回到前台只分析当前这首');
+  });
 
   test('default cache limit is 5 GB', () {
     expect(settings.audioCacheLimit, 5 << 30);
